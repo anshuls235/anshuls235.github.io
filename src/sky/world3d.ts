@@ -733,11 +733,13 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
+      uniform vec3 uSunDir;
       attribute vec2 corner;
       attribute vec2 meta;
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
+      varying float vCrown;
       void main() {
         vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
         float size = meta.x;
@@ -746,6 +748,9 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         vec2 cell = vec2(mod(v, 2.0), 1.0 - floor(v / 2.0));
         vUv = (cell + corner * 0.5 + 0.5) * 0.5;
         vWP = (inverse(viewMatrix) * mv).xyz;
+        // A broad highlight on the sunward shoulder and a shaded cloud base.
+        float sunSide = (viewMatrix * vec4(uSunDir, 0.0)).x;
+        vCrown = 0.5 + 0.32 * corner.y + 0.18 * sunSide * corner.x;
         // Fade clouds the plane is about to fly through, so they never fill the screen.
         vFade = smoothstep(180.0, 700.0, -mv.z);
         gl_Position = projectionMatrix * mv;
@@ -758,6 +763,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
+      varying float vCrown;
       ${"" /* atmosphere functions */}
       ATMOS
       void main() {
@@ -767,9 +773,9 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         vec3 rd = normalize(vWP - cameraPosition);
         float toward = pow(max(dot(rd, uSunDir), 0.0), 4.0);
         float light = t.r;
-        vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light));
+        vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light) * (0.65 + 0.55 * vCrown));
         // At night: moonlit tops, and bases lit orange by the city below.
-        vec3 nightLit = mix(vec3(0.16, 0.08, 0.035), vec3(0.06, 0.07, 0.11), smoothstep(0.0, 0.85, light));
+        vec3 nightLit = mix(vec3(0.16, 0.08, 0.035), vec3(0.10, 0.13, 0.22), vCrown * (0.4 + 0.6 * light));
         lit = mix(lit, nightLit, uNight);
         vec3 col = applyAtmos(lit * 1.6, vWP);
         gl_FragColor = vec4(col, a * 0.92);
@@ -790,6 +796,54 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   };
 }
 
+/** Drifting flecks show the leaning column at flying height, under its cloud cap. */
+function thermalTracers(city: City, atmo: Atmosphere) {
+  const geo = new THREE.InstancedBufferGeometry();
+  const rand = seeded(473);
+  const seeds = Float32Array.from({ length: 64 * 3 }, rand);
+  geo.setAttribute("position", new THREE.BufferAttribute(seeds, 3));
+  const columns = city.thermals.flatMap(t => [t.x, t.z, t.radius, t.top]);
+  geo.setAttribute("column", new THREE.InstancedBufferAttribute(new Float32Array(columns), 4));
+  geo.setAttribute("strength", new THREE.InstancedBufferAttribute(Float32Array.from(city.thermals, t => t.strength), 1));
+  geo.instanceCount = city.thermals.length;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: atmo.uTime, uBreeze: { value: new THREE.Vector2(city.breeze.x, city.breeze.z) } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      uniform float uTime;
+      uniform vec2 uBreeze;
+      attribute vec4 column;
+      attribute float strength;
+      varying float alpha;
+      void main() {
+        float phase = fract(position.y + uTime * strength / column.w);
+        float y = phase * column.w;
+        vec2 core = column.xy + uBreeze * (y / max(0.5, strength));
+        float theta = position.x * 6.283 + uTime * 0.09;
+        vec2 xz = core + vec2(cos(theta), sin(theta)) * sqrt(position.z) * column.z * 0.85;
+        vec4 mv = viewMatrix * vec4(xz.x, y, xz.y, 1.0);
+        float dist = length(mv.xyz);
+        alpha = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.91, 1.0, phase))
+              * smoothstep(6.0, 24.0, dist) * (1.0 - smoothstep(120.0, 340.0, dist));
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(480.0 / max(1.0, dist), 3.0, 9.0);
+      }`,
+    fragmentShader: `
+      varying float alpha;
+      void main() {
+        vec2 p = (gl_PointCoord - 0.5) * vec2(2.8, 2.0);
+        float soft = 1.0 - smoothstep(0.1, 1.0, dot(p, p));
+        gl_FragColor = vec4(0.72, 0.96, 0.76, soft * alpha * 0.7);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false; // Positions are displaced to their city's columns in the shader.
+  points.visible = false;
+  return { points, dispose() { geo.dispose(); mat.dispose(); } };
+}
+
 interface ActiveTile {
   key: string;
   tx: number;
@@ -808,6 +862,7 @@ export interface BuiltWorld {
   environment: THREE.Texture | null;
   environmentIntensity: number;
   setNight(night: boolean): void;
+  setPlaying(playing: boolean): void;
   setQuality(quality: number): void;
   ensureAround(x: number, z: number): Promise<void>;
   /** Load every tile in view at full detail before flying, reporting 0…1. */
@@ -1017,6 +1072,8 @@ export async function buildWorld(
   }
   const clouds = keep(createClouds(city, atmo, await cloudTexture(base)));
   group.add(clouds.mesh);
+  const lift = keep(thermalTracers(city, atmo));
+  group.add(lift.points);
 
   // Street lamps: glowing points, sized in metres so they shrink with distance,
   // never below a steady 1.5 px (smaller points shimmer as they cross pixels).
@@ -1435,6 +1492,7 @@ export async function buildWorld(
       // at night glass mirrors mostly darkness.
       return night ? 0.35 : 1;
     },
+    setPlaying(playing) { lift.points.visible = playing; },
     setNight(isNight: boolean) {
       if (isNight !== night) applyTheme(isNight);
     },

@@ -254,13 +254,19 @@ export function thermalCore(t: Thermal, y: number, breeze: { x: number; z: numbe
 
 /**
  * The air over a city: a steady breeze, thermals over hot ground, and ridge
- * lift where the breeze is forced up a facade. Vertical speeds stay within
+ * lift at windward faces and a smaller band of sinking air in their lee. Vertical speeds stay within
  * what glider pilots meet in practice (≤ 4 m/s).
  */
 export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], obstacles: Obstacle[]): WindField {
-  const speed = Math.hypot(breeze.x, breeze.z) || 1;
-  const bx = breeze.x / speed;
-  const bz = breeze.z / speed;
+  const speed = Math.hypot(breeze.x, breeze.z);
+  const bx = speed ? breeze.x / speed : 0;
+  const bz = speed ? breeze.z / speed : 0;
+  // The breeze and tower dimensions are fixed for the life of this city.
+  const faces = obstacles.map(o => ({
+    ...o,
+    halfFace: (Math.abs(bx) * o.d + Math.abs(bz) * o.w) / 2 + 4,
+    halfDepth: (Math.abs(bx) * o.w + Math.abs(bz) * o.d) / 2,
+  }));
   return (p, out) => {
     let lift = 0;
     for (const t of thermals) {
@@ -272,19 +278,27 @@ export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], 
       lift += t.strength * profile * fade;
     }
     // Ridge lift: upwind of a tower, within ~1.5 widths, below its roof.
-    for (const o of obstacles) {
+    for (const o of faces) {
       if (p.y > o.h + 20) continue;
       const dx = p.x - o.x;
       const dz = p.z - o.z;
       const along = dx * bx + dz * bz; // negative = upwind
       const across = Math.abs(-dx * bz + dz * bx);
-      const halfFace = (Math.abs(bx) * o.d + Math.abs(bz) * o.w) / 2 + 4;
-      const halfDepth = (Math.abs(bx) * o.w + Math.abs(bz) * o.d) / 2;
+      const { halfFace, halfDepth } = o;
+      const lee = along - halfDepth;
+      if (lee > 0 && lee < 80 && across < halfFace) {
+        // Air spilling over a roof descends on the sheltered side. Taper at
+        // both ends, across the face and above the roof so entry stays gentle.
+        const alongWeight = Math.sin(Math.PI * lee / 80);
+        const acrossWeight = 1 - (across / halfFace) ** 2;
+        const roofWeight = Math.max(0, 1 - Math.abs(p.y - o.h) / Math.max(1, Math.min(20, o.h)));
+        lift -= speed * 0.30 * alongWeight * acrossWeight * roofWeight;
+      }
       if (along > -halfDepth || along < -halfDepth - 40 || across > halfFace) continue;
       const gap = -halfDepth - along; // metres in front of the face
       const height = p.y < o.h ? 1 : Math.exp(-(p.y - o.h) / 8);
       lift += speed * 0.7 * Math.exp(-gap / 14) * height;
     }
-    return out.set(breeze.x, Math.min(lift, 4.5), breeze.z);
+    return out.set(breeze.x, Math.max(-1.5, Math.min(lift, 4.5)), breeze.z);
   };
 }

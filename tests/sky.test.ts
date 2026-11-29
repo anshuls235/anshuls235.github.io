@@ -1,3 +1,4 @@
+import { Vec3 } from "cannon-es";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -260,6 +261,47 @@ test("following the rings keeps a pilot over the built city and never leads off 
       }
       // Delhi has big parks and the Yamuna inside the city: rings over them are fine.
       assert.ok(over / total > 0.8, `${id} seed ${seed}: only ${over}/${total} rings over the city`);
+    }
+  }
+});
+
+
+test("a tower lifts windward, sinks gently downwind near its roof, and leaves clear air alone", () => {
+  const tower = { x: 0, z: 0, w: 30, d: 20, h: 100 };
+  const point = new Vec3();
+  const wind = cityWind({ x: 4, z: 0 }, [], [tower]);
+  const sample = (x: number, y: number, z: number) => wind(point.set(x, y, z), new Vec3()).y;
+  assert.ok(sample(-20, 100, 0) > 1);
+  assert.ok(sample(55, 100, 0) < -1);
+  assert.ok(sample(55, 100, 0) >= -1.5);
+  assert.equal(sample(55, 121, 0), 0);
+  assert.equal(sample(55, 100, 24), 0);
+  assert.equal(sample(96, 100, 0), 0);
+  assert.equal(cityWind({ x: 0, z: 0 }, [], [tower])(point, new Vec3()).y, 0);
+});
+
+test("at every city launch, boost closes on a forward target and a push trades height for speed", () => {
+  for (const id of ["dubai", "bengaluru", "delhi"] as CityId[]) {
+    const city = load(id);
+    const wind = cityWind(city.breeze, city.thermals, city.obstacles);
+    for (const spot of launchSpots(city)) {
+      const target = new Vec3(spot.x + 250 * Math.sin(spot.heading), spot.y, spot.z - 250 * Math.cos(spot.heading));
+      const flyLine = (pitch: number, boost: boolean) => {
+        const world = createWorld();
+        const g = createGlider(world);
+        g.launch(spot.x, spot.y, spot.z, -spot.heading, 20);
+        g.setWind(wind);
+        for (let i = 0; i < 360; i++) {
+          assist(g, { pitch, roll: 0 }, boost);
+          g.controls.thrust = boost ? 300 * Math.max(0, 1 - g.telemetry.airspeed / 58) : 0;
+          world.step(1 / 120);
+        }
+        return { remaining: target.distanceTo(g.body.position), height: g.body.position.y, speed: g.telemetry.airspeed };
+      };
+      const glide = flyLine(0, false);
+      const dive = flyLine(-1, false);
+      assert.ok(flyLine(0, true).remaining < glide.remaining - 15, `${id}: boost closes distance`);
+      assert.ok(dive.height < glide.height - 8 && dive.speed > glide.speed + 2, `${id}: dive exchanges height for speed`);
     }
   }
 });

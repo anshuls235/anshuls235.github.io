@@ -174,6 +174,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const pointerDistance = q("[data-sky-pointer-distance]");
   const soundButton = q<HTMLButtonElement>("[data-sky-sound]");
   const meter = q("[data-sky-meter]");
+  const streakUnit = hud.get("rings")?.nextElementSibling;
+  let streak = 0;
+  let flightStreak = 0;
+  let bestStreak = 0;
+  let streakTarget = 3;
 
   // Smooth tapering ribbon contrails from the wing tips
   const contrails = createContrails(96);
@@ -375,6 +380,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       built.dispose();
     }
     built = next;
+    built.setPlaying(mode === "play");
     built.sun.castShadow = renderer.shadowMap.enabled;
     scene.add(built.group);
     buildLabels();
@@ -476,6 +482,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (over) over.hidden = true;
     clearGates();
     if (mode === "play") {
+      streak = flightStreak = 0;
+      bestStreak = stored(`sky-streak-${city.data.id}`);
+      streakTarget = Math.max(3, bestStreak + 1);
       rand = seeded(Math.floor(Math.random() * 1e9));
       tail = { x: start.x, y: start.y, z: start.z, heading: start.heading };
       tailFrom = { x: start.x, z: start.z };
@@ -499,7 +508,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       };
       set("cause", cause);
       set("score", String(score()));
-      set("rings", String(ringsPassed));
+      set("rings", `${ringsPassed} · ${flightStreak} clean`);
       set("distance", `${(distance / 1000).toFixed(1)} km`);
       set("time", `${Math.floor(flightTime / 60)}:${String(Math.floor(flightTime % 60)).padStart(2, "0")}`);
       set("best", String(best));
@@ -700,6 +709,14 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       const kmh = glider.telemetry.airspeed * 3.6;
       const fast = head.gate.kind === "speed" && kmh >= SPEED_RING_KMH;
       ringsPassed++;
+      streak++;
+      const cleanBonus = streak === streakTarget && flightStreak < streakTarget;
+      flightStreak = Math.max(streak, flightStreak);
+      if (streak > bestStreak) {
+        bestStreak = streak;
+        stored(`sky-streak-${city.data.id}`, bestStreak);
+      }
+      if (cleanBonus) ringPoints += 150;
       combo++;
       comboTimer = COMBO_WINDOW;
       const extra = (perfect ? 2 : 0) + (fast ? 3 : 0);
@@ -712,13 +729,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       bursts.emit(head.mesh.position, tmpN.set(head.gate.nx, head.gate.ny, head.gate.nz), head.gate.radius, perfect || fast ? 0xffd25a : head.gate.kind === "climb" || head.gate.kind === "lift" ? 0x7cf0b8 : 0xff6a30, perfect || fast ? 140 : 90);
       kick = perfect ? 1 : 0.6;
       const label = head.gate.kind === "lift" ? "Updraft! " : head.gate.kind === "speed" ? (fast ? `Speed ${Math.round(kmh)} km/h! ` : `Too slow (${SPEED_RING_KMH}+ km/h) `) : perfect ? "Perfect! " : "";
-      flash(`${label}+${head.gate.bonus + extra}s${multiplier() > 1 ? `  ×${multiplier()}` : ""}`);
+      if (cleanBonus) say(`${streak} rings without a miss. Clean run bonus, 150 points.`);
+      flash(`${cleanBonus ? `${streak} clean! +150 pts  ` : ""}${label}+${head.gate.bonus + extra}s${multiplier() > 1 ? `  ×${multiplier()}` : ""}`);
       dropGate(head);
       gates.shift();
       fillGates();
       lowTime = 0;
     } else if (result === "missed" || strayed || tooLow) {
       sound?.miss();
+      streak = 0;
       combo = 0;
       clock = Math.max(5, clock - 3);
       flash(result === "missed" ? "Missed  −3s" : tooLow ? "Too low  −3s" : "Lost the ring  −3s", "bad");
@@ -856,11 +875,13 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     set("time", `${Math.ceil(clock)}`);
     set("score", `${score()}`);
     set("rings", `${ringsPassed}`);
+    const clean = flightStreak >= streakTarget ? `Best ${flightStreak} clean` : `Clean ${streak}/${streakTarget}`;
+    if (streakUnit && streakUnit.textContent !== clean) streakUnit.textContent = clean;
     const holding = countdown > 0;
     set("speed", `${holding ? 72 : Math.round(t.airspeed * 3.6)}`);
     set("alt", `${Math.max(0, Math.round(holding ? glider.body.position.y : t.altitude))}`);
     set("vario", `${t.vario >= 0 ? "+" : "−"}${Math.abs(t.vario).toFixed(1)}`);
-    root.classList.toggle("is-rising", t.vario > 0.3 && !crashed && countdown <= 0);
+    root.classList.toggle("is-rising", t.vario - t.airVy > 1 && !crashed && countdown <= 0);
     root.classList.toggle("is-stalling", t.stalled && !crashed);
     root.classList.toggle("is-hurry", mode === "play" && clock < 10 && !crashed);
     root.classList.toggle("is-boosting", boosting && !crashed);
@@ -1107,7 +1128,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     preparingFlight = false;
     root.classList.remove("is-preparing");
     if (progressLabel) progressLabel.textContent = "Loading the city…";
-    launch();
+    // The countdown was held during preparation. Fly the exact course we warmed.
     updateHud();
   }
 
@@ -1119,6 +1140,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
 
   function setMode(next: "attract" | "play") {
     mode = next;
+    built?.setPlaying(next === "play");
     if (next !== "play" && preparing) {
       preparing++;
       preparingFlight = false;
@@ -1140,7 +1162,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (next === "play") {
       say(`You have the controls over ${city?.data.name ?? "the city"}. Fly through the rings before the clock runs out. Arrow keys or WASD, or aim with the mouse. Hold Space to boost, R to relaunch, Escape to land.`);
       q("[data-sky-exit]")?.focus();
-    } else say("");
+    } else {
+      boostHeld = false;
+      updateHud();
+      say("");
+    }
     requestAnimationFrame(resize);
   }
   const onKey = (event: KeyboardEvent) => {
