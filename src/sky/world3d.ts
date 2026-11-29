@@ -1112,7 +1112,7 @@ export async function buildWorld(
   );
   lampMat.visible = night;
 
-  let post: { composer: EffectComposer; pass: RenderPass; bloom: UnrealBloomPass; fxaa: ShaderPass } | null = null;
+  let post: { composer: EffectComposer; pass: RenderPass; bloom?: UnrealBloomPass; output: OutputPass; fxaa: ShaderPass } | null = null;
   const activeTiles = new Map<string, ActiveTile>();
   const environment = { current: envFor(night).env };
 
@@ -1518,8 +1518,9 @@ export async function buildWorld(
     },
     render(scene, camera) {
       const cam = camera as THREE.PerspectiveCamera;
-      if (night && quality >= 2) {
-        // Night on a capable GPU: lit windows, lamps and landmarks bloom.
+      if (night) {
+        // Even on phones the city needs a single-sample target: the canvas used
+        // for direct daylight rendering has MSAA. Only the final quad touches it.
         if (!post) {
           const size = renderer.getSize(tmpSize);
           // No multisampling here (it halves the frame rate on integrated GPUs);
@@ -1529,16 +1530,21 @@ export async function buildWorld(
           composer.setPixelRatio(renderer.getPixelRatio());
           composer.setSize(size.x, size.y);
           const pass = new RenderPass(scene, camera);
-          const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.75, 0.55, 0.55);
+          const output = new OutputPass();
           const fxaa = new ShaderPass(FXAAShader);
           composer.addPass(pass);
-          composer.addPass(bloom);
-          composer.addPass(new OutputPass());
+          composer.addPass(output);
           composer.addPass(fxaa);
           const px = renderer.getPixelRatio();
           fxaa.material.uniforms.resolution.value.set(1 / (size.x * px), 1 / (size.y * px));
-          post = { composer, pass, bloom, fxaa };
+          post = { composer, pass, output, fxaa };
         }
+        if (quality >= 2 && !post.bloom) {
+          const size = renderer.getSize(tmpSize);
+          post.bloom = new UnrealBloomPass(size, 0.75, 0.55, 0.55);
+          post.composer.insertPass(post.bloom, 1);
+        }
+        if (post.bloom) post.bloom.enabled = quality >= 2;
         post.pass.scene = scene;
         post.pass.camera = camera;
         lampUniforms.uScale.value = renderer.getDrawingBufferSize(tmpSize).y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
@@ -1569,9 +1575,9 @@ export async function buildWorld(
       for (const tile of activeTiles.values()) disposeTile(tile);
       activeTiles.clear();
       if (post) {
-        post.composer.renderTarget1.dispose();
-        post.composer.renderTarget2.dispose();
-        post.bloom.dispose();
+        post.output.dispose();
+        post.fxaa.dispose();
+        post.bloom?.dispose();
         post.composer.dispose();
       }
       disposables.forEach((d) => d.dispose());
