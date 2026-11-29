@@ -96,11 +96,6 @@ function loadCity(base: string, id: CityId) {
   return pending;
 }
 
-/** Fetch and prepare the first city index and facade atlas while the visitor is still reading. */
-export async function warmSky(base: string) {
-  await loadCity(base, "dubai");
-}
-
 export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | null {
   const canvas = root.querySelector<HTMLCanvasElement>("[data-sky-canvas]");
   if (!canvas) return null;

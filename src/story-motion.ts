@@ -487,17 +487,8 @@ export function initStory({ still, lenis, headerOffset }: Options): StoryControl
           })
           .catch(() => skyRoot.classList.add("is-unsupported"));
       },
-      { rootMargin: "1600px 0px" },
     );
     loader.observe(skyRoot);
-    // While the visitor reads, fetch and prepare the city in idle time.
-    const warm = () =>
-      void import("./sky/game")
-        .then(({ warmSky }) => warmSky(import.meta.env.BASE_URL))
-        .catch(() => undefined);
-    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    const warmTimer = window.setTimeout(() => (idle ? idle(warm, { timeout: 4000 }) : warm()), 2500);
-    cleanups.push(() => clearTimeout(warmTimer));
     cleanups.push(() => loader.disconnect());
     skyRoot.querySelectorAll<HTMLElement>("[data-interactive]").forEach((el) => (el.hidden = false));
   }

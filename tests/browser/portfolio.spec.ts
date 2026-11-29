@@ -588,3 +588,16 @@ test('scrolling through the pinned work visits every project in order', async ({
     expect(seen.size).toBe(total);
   }
 });
+
+test('the landing page stays free of flight downloads until the city enters view', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', r => {
+    if (/\/game-[^/]+\.js|\/assets\/sky\//.test(r.url())) requests.push(r.url());
+  });
+  await page.clock.install();
+  await page.goto('./');
+  await page.clock.runFor(8000);
+  expect(requests).toEqual([]);
+  await page.locator('[data-sky]').scrollIntoViewIfNeeded();
+  await expect.poll(() => requests.some(url => /\/game-[^/]+\.js/.test(url))).toBe(true);
+});
