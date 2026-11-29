@@ -594,6 +594,9 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
     crown = mergeGeometries(blobs)!;
     blobs.forEach((b) => b.dispose());
   }
+  // At the middle LOD the three overlapping broadleaf lobes occupy a few pixels.
+  // Keep their combined silhouette, centre and instance colours with one crown.
+  const midCrown = palm ? crown : new THREE.IcosahedronGeometry(1, 0).scale(4.2, 3.6, 3.6).translate(0, 6, 0);
   const crownMat = withAtmosphere(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: true }), atmo, "tree-crown");
   const trunkMat = withAtmosphere(new THREE.MeshStandardMaterial({ color: palm ? 0x8a6f4e : 0x5a4636, roughness: 1 }), atmo, "tree-trunk");
 
@@ -606,6 +609,7 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
 
   return {
     crown,
+    midCrown,
     trunk,
     crownMat,
     trunkMat,
@@ -615,6 +619,7 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
       trunkMat.color.setHex(isNight ? 0x282424 : palm ? 0x8a6f4e : 0x5a4636);
     },
     dispose() {
+      if (midCrown !== crown) midCrown.dispose();
       crown.dispose();
       trunk.dispose();
       crownMat.dispose();
@@ -1209,6 +1214,7 @@ export async function buildWorld(
     if (data.buildings) {
       const b = data.buildings;
       const geo = track(new THREE.BufferGeometry());
+      geo.setIndex(new THREE.BufferAttribute(b.index, 1));
       geo.setAttribute("position", new THREE.BufferAttribute(b.pos, 3));
       geo.setAttribute("normal", new THREE.BufferAttribute(b.nrm, 3));
       geo.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2));
@@ -1231,7 +1237,7 @@ export async function buildWorld(
     }
     if (data.trees && data.trees.length >= 5 && quality > 0) {
       const count = data.trees.length / 5;
-      const crowns = track(new THREE.InstancedMesh(treeProto.crown, treeProto.crownMat, count));
+      const crowns = track(new THREE.InstancedMesh(data.lod === 0 ? treeProto.crown : treeProto.midCrown, treeProto.crownMat, count));
       const trunks = track(new THREE.InstancedMesh(treeProto.trunk, treeProto.trunkMat, count));
       for (let i = 0; i < count; i++) {
         const x = data.trees[i * 5];

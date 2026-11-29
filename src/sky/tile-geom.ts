@@ -21,6 +21,7 @@ export interface SeaMaskInfo {
 
 /** Every building in a tile, walls and roofs together, for the one facade shader. */
 export interface BuildingBuffers {
+  index: Uint16Array | Uint32Array;
   pos: Float32Array;
   nrm: Float32Array;
   /** Metres: along the wall and up it (walls), or world x/z (roofs). */
@@ -278,6 +279,7 @@ function pointInRingF32(x: number, z: number, ring: Float32Array): boolean {
 
 /** Streams of vertex data for the facade shader. */
 class BuildingSink {
+  index: number[] = [];
   pos: number[] = [];
   nrm: number[] = [];
   uv: number[] = [];
@@ -289,9 +291,11 @@ class BuildingSink {
     const nx = (z1 - z0) / len;
     const nz = -(x1 - x0) / len;
     const u1 = u0 + len;
-    this.pos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
-    this.uv.push(u0, y0, u1, y0, u1, y1, u0, y0, u1, y1, u0, y1);
-    for (let k = 0; k < 6; k++) {
+    const first = this.pos.length / 3;
+    this.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    this.pos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0);
+    this.uv.push(u0, y0, u1, y0, u1, y1, u0, y1);
+    for (let k = 0; k < 4; k++) {
       this.nrm.push(nx, 0, nz);
       this.col.push(c[0], c[1], c[2]);
       this.info.push(style, h, seed);
@@ -301,17 +305,20 @@ class BuildingSink {
   }
   roof(ring: Float32Array, y: number, c: [number, number, number], style: number, h: number, seed: number) {
     const tris = triangulateFlat(ring);
+    if (!tris.length) return;
+    const first = this.pos.length / 3;
+    for (let k = 0; k < ring.length; k += 2) {
+      const x = ring[k];
+      const z = ring[k + 1];
+      this.pos.push(x, y, z);
+      this.uv.push(x, z);
+      this.nrm.push(0, 1, 0);
+      this.col.push(c[0], c[1], c[2]);
+      this.info.push(style, h, seed);
+      this.edge.push(0, 0, 0, 0);
+    }
     for (let i = 0; i < tris.length; i += 3) {
-      for (const k of [tris[i], tris[i + 2], tris[i + 1]]) {
-        const x = ring[k * 2];
-        const z = ring[k * 2 + 1];
-        this.pos.push(x, y, z);
-        this.uv.push(x, z);
-        this.nrm.push(0, 1, 0);
-        this.col.push(c[0], c[1], c[2]);
-        this.info.push(style, h, seed);
-        this.edge.push(0, 0, 0, 0);
-      }
+      this.index.push(first + tris[i], first + tris[i + 2], first + tris[i + 1]);
     }
   }
   prism(ring: Float32Array, y0: number, y1: number, wall: [number, number, number], roof: [number, number, number], style: number, h: number, seed: number) {
@@ -341,6 +348,7 @@ class BuildingSink {
   build(): BuildingBuffers | undefined {
     if (!this.pos.length) return undefined;
     return {
+      index: this.pos.length / 3 <= 65535 ? new Uint16Array(this.index) : new Uint32Array(this.index),
       pos: new Float32Array(this.pos),
       nrm: new Float32Array(this.nrm),
       uv: new Float32Array(this.uv),

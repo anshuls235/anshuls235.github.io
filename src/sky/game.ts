@@ -163,6 +163,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   printPlane(plane, options.base, renderer.capabilities.getMaxAnisotropy());
   scene.add(plane);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
+  const hud = new Map(Array.from(root.querySelectorAll<HTMLElement>("[data-hud]"), el => [el.dataset.hud, el]));
+  let viewWidth = root.clientWidth;
+  let viewHeight = root.clientHeight;
   const status = q("[data-sky-status]");
   const over = q("[data-sky-over]");
   const count = q("[data-sky-count]");
@@ -750,7 +753,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     camSide.set(-forward.z, 0, forward.x);
     const swing = attract ? Math.sin(elapsed * 0.06) * 0.7 : 0;
     // Hands off, the plane sits in the right third, clear of the words.
-    const frameRight = attract && root.clientWidth > 900 ? 1 : 0;
+    const frameRight = attract && viewWidth > 900 ? 1 : 0;
     const speed = glider.telemetry.airspeed;
     const back = attract ? -15 : -11 - Math.max(0, speed - 20) * 0.12;
     camWantPos
@@ -785,7 +788,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     camera.lookAt(camLook);
     // Speed widens the view.
     kick = Math.max(0, kick - dt * 1.8);
-    const fov = clamp(60 + (speed - 20) * 0.6 + (boosting ? 8 : 0), 56, 88) + kick * 7 + (root.clientWidth < root.clientHeight ? 12 : 0);
+    const fov = clamp(60 + (speed - 20) * 0.6 + (boosting ? 8 : 0), 56, 88) + kick * 7 + (viewWidth < viewHeight ? 12 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * ease(5);
       camera.updateProjectionMatrix();
@@ -833,8 +836,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       x *= scale;
       y *= scale;
     }
-    const w = root.clientWidth;
-    const h = root.clientHeight;
+    const w = viewWidth;
+    const h = viewHeight;
     const angle = Math.atan2(-y, x);
     pointer.style.transform = `translate(${((x + 1) / 2) * w}px, ${((1 - y) / 2) * h}px)`;
     pointer.style.setProperty("--angle", `${angle}rad`);
@@ -847,7 +850,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   function updateHud() {
     const t = glider.telemetry;
     const set = (name: string, text: string) => {
-      const el = q(`[data-hud="${name}"]`);
+      const el = hud.get(name);
       if (el && el.textContent !== text) el.textContent = text;
     };
     set("time", `${Math.ceil(clock)}`);
@@ -990,7 +993,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         }
       }
     }
-    updateHud();
+    if (mode === "play") updateHud();
     updatePointer();
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled;
     if (built) built.render(scene, camera);
@@ -1011,6 +1014,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const w = root.clientWidth;
     const h = root.clientHeight;
     if (!w || !h) return;
+    viewWidth = w;
+    viewHeight = h;
     renderer.setSize(w, h, false);
     built?.setSize(w, h);
     camera.aspect = w / h;
