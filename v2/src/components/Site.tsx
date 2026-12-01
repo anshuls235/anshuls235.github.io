@@ -34,7 +34,8 @@ function useMeta(content: Content) {
     set('meta[name="twitter:description"]', profile.introduction);
     const site = (import.meta.env.VITE_SITE_URL || window.location.origin).replace(/\/$/, "");
     set('meta[property="og:url"]', `${site}/`);
-    set('meta[property="og:image"]', `${site}/assets/social-preview.png`);
+    set('meta[property="og:image"]', `${site}/media/og.jpg`);
+    set('meta[name="twitter:image"]', `${site}/media/og.jpg`);
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement("link");
@@ -170,7 +171,7 @@ export function Site({
           reduced={reduced}
           onToggle={() => setPaused((value) => !value)}
         />
-        <Journey experiences={content.experiences} years={careerYears(content.experiences)} reduced={reduced} />
+        <Journey experiences={content.experiences} years={careerYears(content.experiences)} />
         <Craft content={content} />
         <Work content={content} />
         <Impact projects={content.projects} />

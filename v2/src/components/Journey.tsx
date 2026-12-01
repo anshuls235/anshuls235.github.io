@@ -6,11 +6,9 @@ import type { Experience } from "../lib/types";
 export function Journey({
   experiences,
   years,
-  reduced,
 }: {
   experiences: Experience[];
   years: number;
-  reduced: boolean;
 }) {
   const stops = journeyStops(experiences);
   const first = stops[0] ? CITIES[stops[0].city].name : "";
@@ -37,7 +35,7 @@ export function Journey({
           <article className="city" key={stop.city} id={`city-${stop.city}`}>
             <div className="city-visual">
               <p className="city-code">{CITIES[stop.city].short}</p>
-              <CityPlate id={stop.city as CityId} reduced={reduced} />
+              <CityPlate id={stop.city as CityId} />
               <p className="mono city-years">{yearSpan(stop.start, stop.end)}</p>
               <p className="city-name">{CITIES[stop.city].name}</p>
             </div>

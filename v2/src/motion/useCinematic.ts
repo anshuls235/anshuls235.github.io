@@ -77,6 +77,22 @@ export function useCinematic(enabled: boolean, revision: number) {
       });
 
       const ctx = gsap.context(() => {
+        gsap.utils.toArray<HTMLElement>(".plate-shift").forEach((el) => {
+          gsap.fromTo(
+            el,
+            { yPercent: -7 },
+            {
+              yPercent: 7,
+              ease: "none",
+              scrollTrigger: {
+                trigger: el.closest(".city") ?? el,
+                start: "top bottom",
+                end: "bottom top",
+                scrub: true,
+              },
+            },
+          );
+        });
         gsap.utils.toArray<HTMLElement>(".reveal").forEach((el) => {
           if (el.getBoundingClientRect().top < window.innerHeight * 0.92) return;
           gsap.from(el, {

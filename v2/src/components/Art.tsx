@@ -34,11 +34,11 @@ function hash(value: string) {
 }
 
 const tones: Record<VisualKind, [string, string, string]> = {
-  search: ["#14343f", "#ff4d1c", "#f4efe6"],
-  retrieval: ["#241c16", "#e7d3b1", "#ff4d1c"],
-  pipeline: ["#161513", "#d7b06a", "#f4efe6"],
-  chart: ["#10241c", "#f4efe6", "#d7b06a"],
-  vision: ["#2a1412", "#ff4d1c", "#f4efe6"],
+  search: ["#0c1424", "#e8a84a", "#f4efe6"],
+  retrieval: ["#101828", "#f2d7a2", "#e8a84a"],
+  pipeline: ["#0b1018", "#e8a84a", "#f4efe6"],
+  chart: ["#101820", "#f4efe6", "#e8a84a"],
+  vision: ["#141820", "#e8a84a", "#f4efe6"],
 };
 
 export function ProceduralCover({ kind, slug }: { kind: VisualKind; slug: string }) {
@@ -126,32 +126,23 @@ export function SlotVideo({ slot, reduced }: { slot: MediaSlot; reduced: boolean
   );
 }
 
-export function CityPlate({ id, reduced }: { id: CityId; reduced: boolean }) {
+const CHAPTERS: Record<CityId, { webp: string; jpg: string; width: number; height: number }> = {
+  bengaluru: { webp: "/media/section-lattice.webp", jpg: "/media/section-lattice.jpg", width: 2560, height: 1428 },
+  delhi: { webp: "/media/section-desert.webp", jpg: "/media/section-desert.jpg", width: 2560, height: 1428 },
+  dubai: { webp: "/media/section-coast.webp", jpg: "/media/section-coast.jpg", width: 2560, height: 1448 },
+};
+
+export function CityPlate({ id }: { id: CityId }) {
   const city = CITIES[id];
-  const slot: MediaSlot = id === "bengaluru" ? "cityBengaluru" : id === "delhi" ? "cityDelhi" : "cityDubai";
-  const rand = hash(id);
-  const buildings = Array.from({ length: 18 }, (_, i) => {
-    const w = 6 + rand() * 10;
-    const h = 16 + rand() * 48;
-    const x = 8 + i * 8.2;
-    return <rect key={i} x={x} y={112 - h} width={w} height={h} fill={i % 4 === 0 ? "#f4efe6" : "#1a120e"} opacity={0.88} />;
-  });
+  const plate = CHAPTERS[id];
   return (
     <div className={`plate plate-${id}`}>
-      <SlotVideo slot={slot} reduced={reduced} />
-      <svg viewBox="0 0 160 120" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <linearGradient id={`sky-${id}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={city.dawn[0]} />
-            <stop offset="0.55" stopColor={city.dawn[1]} />
-            <stop offset="1" stopColor={city.dawn[2]} />
-          </linearGradient>
-        </defs>
-        <rect width="160" height="120" fill={`url(#sky-${id})`} />
-        <circle cx={id === "dubai" ? 28 : 118} cy={id === "dubai" ? 28 : 36} r="10" fill="#f4efe6" opacity={id === "dubai" ? 0.85 : 0.95} />
-        {buildings}
-        <rect y="108" width="160" height="12" fill="#120e0c" />
-      </svg>
+      <div className="plate-shift">
+        <picture>
+          <source srcSet={plate.webp} type="image/webp" />
+          <img src={plate.jpg} alt="" width={plate.width} height={plate.height} loading="lazy" decoding="async" />
+        </picture>
+      </div>
       <span className="plate-caption mono">
         {city.short}
         {city.pos ? ` · ${city.pos}` : ""}
@@ -165,10 +156,10 @@ export function ContactStill({ reduced }: { reduced: boolean }) {
     <div className="plate plate-contact">
       <SlotVideo slot="contactLoop" reduced={reduced} />
       <svg viewBox="0 0 160 200" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-        <rect width="160" height="200" fill="#16130f" />
-        <rect y="150" width="160" height="50" fill="#2a2118" />
-        <circle cx="80" cy="78" r="22" fill="#ff4d1c" opacity="0.9" />
-        <rect x="76" y="98" width="8" height="52" fill="#d7b06a" />
+        <rect width="160" height="200" fill="#0c1424" />
+        <rect y="150" width="160" height="50" fill="#070910" />
+        <circle cx="80" cy="78" r="22" fill="#e8a84a" opacity="0.92" />
+        <rect x="76" y="98" width="8" height="52" fill="#c9d0dc" />
         <rect x="48" y="146" width="64" height="6" rx="2" fill="#f4efe6" />
       </svg>
     </div>

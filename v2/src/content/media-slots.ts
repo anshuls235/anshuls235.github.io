@@ -1,12 +1,12 @@
 /**
- * Optional cinematic clips. Drop the file at the listed public path and
- * flip the matching flag. Until then, each section keeps its procedural art.
+ * The night film is wired directly:
+ *   hero-loop.mp4 / .webm and hero-poster.jpg
+ *   hero-loop-mobile.mp4 / .webm and hero-poster-mobile.jpg
+ *   section-lattice, section-desert, section-coast (.webp + .jpg)
+ *   og.jpg
  *
- * heroLoop        public/media/hero-loop.mp4
- * cityBengaluru   public/media/city-bengaluru.mp4
- * cityDelhi       public/media/city-delhi.mp4
- * cityDubai       public/media/city-dubai.mp4
- * contactLoop     public/media/contact-loop.mp4
+ * contactLoop stays optional. Drop public/media/contact-loop.mp4 and
+ * flip the flag; until then the contact plate keeps its gold lamp.
  */
 export const mediaSlots = {
   heroLoop: false,
