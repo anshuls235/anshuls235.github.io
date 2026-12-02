@@ -156,6 +156,8 @@ html.has-gl .grain-fallback { opacity: 0; transition: opacity 1s; }
 .theme-toggle, .menu-toggle { display: inline-grid; place-items: center; height: 42px; min-width: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; cursor: pointer; transition: border-color 0.3s, color 0.3s; }
 .theme-toggle:hover, .menu-toggle:hover { border-color: var(--gold); color: var(--gold); }
 .theme-toggle[hidden], .menu-toggle[hidden] { display: none; }
+/* Hold the place of the script-only toggles so the header and hero don't jump when they appear. */
+.site-header .theme-toggle[hidden], .hero-bottom .motion-toggle[hidden] { display: inline-grid !important; visibility: hidden; }
 .icon-sun { display: none; }
 :root[data-theme="dark"] .icon-moon { display: none; }
 :root[data-theme="dark"] .icon-sun { display: block; }
@@ -214,7 +216,7 @@ html.has-cursor .sky[data-sky-mode="play"], html.has-cursor .sky[data-sky-mode="
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .now-card { position: absolute; z-index: 3; top: calc(var(--header) + 48px); right: var(--gutter); display: grid; gap: 10px; width: min(300px, 40vw); padding: 18px 20px; }
 .now-card .mono { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 10px; }
-.now-card b { margin-left: auto; color: var(--gold); font-weight: 500; font-variant-numeric: tabular-nums; }
+.now-card b { min-width: 9ch; text-align: right; margin-left: auto; color: var(--gold); font-weight: 500; font-variant-numeric: tabular-nums; }
 .now-focus { font-family: var(--serif); font-size: 22px; line-height: 1.15; }
 .now-card .now-link { display: inline-flex; color: var(--gold); }
 .now-link .icon { width: 13px; height: 13px; transition: transform 0.4s var(--ease); }
@@ -258,9 +260,9 @@ html.has-cursor .sky[data-sky-mode="play"], html.has-cursor .sky[data-sky-mode="
 .journey-hud { position: absolute; left: 0; bottom: 12vh; display: grid; gap: 6px; }
 .journey-hud > .mono { color: var(--ink-2); }
 .journey-year { font-family: var(--serif); font-size: clamp(96px, 12vw, 210px); line-height: 0.8; font-weight: 400; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.journey-route { display: flex; gap: 18px; margin-top: 10px; color: var(--muted); }
+.journey-route { display: flex; gap: 18px; margin-top: 10px; color: var(--ink-2); }
 .journey-route li { display: grid; gap: 2px; transition: color 0.4s; }
-.journey-route li i { font-style: normal; font-size: 9px; opacity: 0.7; }
+.journey-route li i { font-style: normal; font-size: 10px; }
 .journey-route li.is-on { color: var(--gold-text); }
 .journey-hint { margin-top: 12px; color: var(--muted); }
 .journey-hint[hidden] { display: none; }
