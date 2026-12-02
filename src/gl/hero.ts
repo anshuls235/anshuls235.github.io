@@ -1,0 +1,408 @@
+// Prologue: a night planet with city lights, a ring of orbiting particles and
+// a paper plane circling it. It recedes as the about card slides over, and
+// comes back for the last chapter.
+import * as THREE from "three";
+import { NOISE } from "./noise";
+import { paperPlaneGeometry, paperPlaneMaterial, Contrail } from "./plane";
+import { clamp, damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
+
+const GOLD = hex("#f2b45a");
+const HOT = hex("#ff5a24");
+const CREAM = hex("#fff1dc");
+const INK_GOLD = hex("#9a5a12");
+const INK_HOT = hex("#c2380e");
+const INK = hex("#2a2320");
+
+function planetMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+      uLightDir: { value: new THREE.Vector3(-0.6, 0.45, 0.65).normalize() },
+      uLight: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vObj;
+      varying vec3 vN;
+      varying vec3 vView;
+      void main() {
+        vObj = position;
+        vN = normalize(normalMatrix * normal);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uLightDir;
+      uniform float uLight;
+      varying vec3 vObj;
+      varying vec3 vN;
+      varying vec3 vView;
+      ${NOISE}
+      void main() {
+        vec3 p = normalize(vObj);
+        float c = cos(uTime * 0.05), s = sin(uTime * 0.05);
+        vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+        float land = fbm(q * 1.7 + 3.0);
+        float swirl = fbm(q * 3.4 + vec3(0.0, uTime * 0.03, land * 1.5));
+        float lit = dot(normalize(vN), uLightDir);
+        float day = smoothstep(-0.08, 0.55, lit);
+        vec3 ocean = vec3(0.035, 0.045, 0.075);
+        vec3 ground = mix(vec3(0.2, 0.13, 0.09), vec3(0.62, 0.4, 0.2), smoothstep(0.0, 0.5, swirl));
+        float isLand = smoothstep(0.02, 0.08, land);
+        vec3 base = mix(ocean, ground, isLand);
+        // Cloud wisps catch the light on the day side.
+        float cloud = smoothstep(0.15, 0.55, fbm(q * 2.6 + vec3(uTime * 0.02, 0.0, 0.0)));
+        base = mix(base, vec3(0.92, 0.86, 0.76), cloud * 0.55 * day);
+        vec3 col = base * (0.035 + 1.05 * day);
+        // City lights on the night side: sparse warm dots on land.
+        vec2 sph = vec2(atan(q.z, q.x), asin(clamp(q.y, -1.0, 1.0)));
+        vec2 cell = floor(sph * vec2(70.0, 70.0));
+        vec2 f = fract(sph * vec2(70.0, 70.0)) - 0.5;
+        float h = hash12(cell);
+        float dotMask = step(0.86, h) * smoothstep(0.32, 0.0, length(f)) * isLand;
+        float night = 1.0 - smoothstep(-0.25, 0.2, lit);
+        col += vec3(1.0, 0.62, 0.25) * dotMask * night * (1.4 + 1.6 * step(0.97, h));
+        // Thin bright rim and a terminator glow.
+        float fres = pow(1.0 - max(dot(normalize(vN), vView), 0.0), 3.0);
+        col += mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.55), day) * fres * (0.12 + 1.1 * day);
+        col += vec3(1.0, 0.35, 0.1) * smoothstep(0.2, 0.0, abs(lit)) * 0.08;
+        gl_FragColor = vec4(col, uOpacity);
+      }`,
+  });
+}
+
+function atmosphereMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: { value: 1 }, uLightDir: { value: new THREE.Vector3(-0.6, 0.45, 0.65).normalize() }, uLight: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN;
+      varying vec3 vView;
+      void main() {
+        vN = normalize(normalMatrix * normal);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform vec3 uLightDir;
+      uniform float uLight;
+      varying vec3 vN;
+      varying vec3 vView;
+      void main() {
+        float rim = pow(max(0.0, 0.62 + dot(normalize(vN), vView)), 5.0);
+        float side = 0.15 + 0.85 * smoothstep(-0.3, 0.9, dot(-normalize(vN), uLightDir));
+        vec3 col = mix(vec3(1.0, 0.42, 0.12), vec3(1.0, 0.72, 0.38), side);
+        gl_FragColor = vec4(col * rim * side * mix(1.3, 0.8, uLight), rim * uOpacity);
+      }`,
+  });
+}
+
+/** A banded, translucent ring disk under the particles, for structure. */
+function diskMaterial(inner: number, outer: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 }, uInner: { value: inner }, uOuter: { value: outer }, uColor: { value: GOLD.clone() }, uLight: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform float uTime;
+      uniform float uInner;
+      uniform float uOuter;
+      uniform vec3 uColor;
+      uniform float uLight;
+      varying vec2 vP;
+      ${NOISE}
+      void main() {
+        float r = length(vP);
+        float t = (r - uInner) / (uOuter - uInner);
+        float bands = 0.5 + 0.5 * sin(t * 62.0 + snoise(vec3(t * 9.0, 0.0, 1.0)) * 4.0);
+        bands = mix(bands, 1.0, 0.25) * (0.55 + 0.45 * snoise(vec3(t * 23.0, 2.0, 0.0)));
+        float gap = smoothstep(0.0, 0.015, abs(t - 0.62) - 0.025);
+        float edge = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.82, 1.0, t));
+        float a = clamp(bands, 0.0, 1.0) * gap * edge;
+        vec3 col = mix(uColor, vec3(1.0, 0.9, 0.75), smoothstep(0.6, 1.0, bands) * 0.5);
+        float k = mix(0.32, 0.5, uLight);
+        gl_FragColor = vec4(col * a * k * uOpacity, a * k * uOpacity);
+      }`,
+  });
+}
+
+/** Instanced camera-facing quads orbiting in a disk. */
+function ring(count: number, inner: number, outer: number, thickness: number, sizes: [number, number], seed: number) {
+  const base = new THREE.PlaneGeometry(1, 1);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = base.index;
+  geometry.setAttribute("position", base.getAttribute("position"));
+  geometry.setAttribute("uv", base.getAttribute("uv"));
+  const params = new Float32Array(count * 4);
+  const extra = new Float32Array(count * 2);
+  let s = seed;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < count; i++) {
+    // Bias towards a few bright bands, like real rings.
+    const pick = rand();
+    const centre = pick < 0.45 ? 0.3 : pick < 0.8 ? 0.78 : rand();
+    const spread = pick < 0.8 ? 0.16 : 0.5;
+    const t = Math.min(1, Math.max(0, centre + (rand() + rand() + rand() - 1.5) * spread));
+    const r = inner + (outer - inner) * t;
+    params.set([r, rand() * Math.PI * 2, sizes[0] + (sizes[1] - sizes[0]) * Math.pow(rand(), 4), rand()], i * 4);
+    extra.set([(rand() - 0.5) * thickness * (0.3 + r / outer), rand()], i * 2);
+  }
+  geometry.setAttribute("aParams", new THREE.InstancedBufferAttribute(params, 4));
+  geometry.setAttribute("aExtra", new THREE.InstancedBufferAttribute(extra, 2));
+  geometry.instanceCount = count;
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+      uScatter: { value: 0 },
+      uA: { value: GOLD.clone() },
+      uB: { value: HOT.clone() },
+      uC: { value: CREAM.clone() },
+      uInner: { value: inner },
+      uOuter: { value: outer },
+      uMouse: { value: new THREE.Vector2() },
+      uUnit: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aParams;
+      attribute vec2 aExtra;
+      uniform float uTime;
+      uniform float uScatter;
+      uniform float uInner;
+      uniform float uOuter;
+      uniform vec2 uMouse;
+      uniform float uUnit;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying float vFade;
+      void main() {
+        float r = aParams.x;
+        float speed = 0.55 * pow(r, -1.5);
+        float a = aParams.y + uTime * speed;
+        float wob = sin(a * 3.0 + aExtra.y * 40.0 + uTime * 0.6) * 0.025;
+        float rr = r + wob + uScatter * (aExtra.y - 0.3) * 1.6;
+        vec3 p = vec3(cos(a) * rr, aExtra.x + uScatter * (aExtra.y - 0.5) * 1.2, sin(a) * rr);
+        // The pointer stirs the dust like a hand through smoke.
+        vec4 world = modelMatrix * vec4(p, 1.0);
+        vec4 mv = viewMatrix * world;
+        vec2 d = mv.xy - uMouse;
+        float rad = 0.7 * uUnit;
+        float push = exp(-dot(d, d) / (rad * rad)) * 0.4 * uUnit;
+        mv.xy += normalize(d + 0.0001) * push;
+        float tw = 0.65 + 0.35 * sin(uTime * (1.0 + aExtra.y * 3.0) + aExtra.y * 60.0);
+        mv.xy += position.xy * aParams.z * tw * uUnit;
+        vUv = uv;
+        vSeed = aParams.w;
+        vFade = smoothstep(uInner - 0.05, uInner + 0.25, r) * (1.0 - smoothstep(uOuter - 0.4, uOuter + 0.05, r)) * tw;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform vec3 uA;
+      uniform vec3 uB;
+      uniform vec3 uC;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying float vFade;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        float a = smoothstep(1.0, 0.0, d);
+        a *= a;
+        vec3 col = vSeed < 0.6 ? uA : (vSeed < 0.82 ? uB : uC);
+        col *= 0.75 + 1.6 * smoothstep(0.35, 0.0, d) * step(0.95, vSeed);
+        gl_FragColor = vec4(col * a * vFade * uOpacity, a * vFade * uOpacity);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return { mesh, material, geometry, count };
+}
+
+export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, tier: number): Layer {
+  const root = new THREE.Group();
+  const spin = new THREE.Group();
+  root.add(spin);
+  scene.add(root);
+
+  const pMat = planetMaterial();
+  const planet = new THREE.Mesh(new THREE.SphereGeometry(1, tier > 1 ? 112 : 64, tier > 1 ? 80 : 48), pMat);
+  spin.add(planet);
+  const aMat = atmosphereMaterial();
+  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.14, 64, 48), aMat);
+  spin.add(atmosphere);
+
+  const tilt = new THREE.Group();
+  tilt.rotation.set(0.34, 0, -0.32);
+  spin.add(tilt);
+  const many = tier >= 2 ? 1 : 0.55;
+  const main = ring(Math.round(14000 * many), 1.4, 2.1, 0.04, [0.011, 0.04], 7);
+  const dust = ring(Math.round(2600 * many), 1.25, 2.7, 0.35, [0.01, 0.045], 13);
+  dust.material.uniforms.uA.value.copy(hex("#ffd9a0"));
+  const dMat = diskMaterial(1.4, 2.1);
+  const disk = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.1, 160, 1), dMat);
+  disk.rotation.x = -Math.PI / 2;
+  tilt.add(disk, main.mesh, dust.mesh);
+
+  // The paper plane on an inclined orbit, trailing a contrail.
+  const orbit = new THREE.Group();
+  orbit.rotation.set(0.42, 0, 0.36);
+  spin.add(orbit);
+  const planeMat = paperPlaneMaterial();
+  const plane = new THREE.Mesh(paperPlaneGeometry(), planeMat);
+  plane.scale.setScalar(0.17);
+  orbit.add(plane);
+  const trail = new Contrail(90, 0.05);
+  root.add(trail.mesh);
+
+  const hero = () => document.querySelector<HTMLElement>("#home");
+  const about = () => document.querySelector<HTMLElement>("#about");
+  const contact = () => document.querySelector<HTMLElement>("#contact");
+  let els = { hero: hero(), about: about(), contact: contact() };
+  const anchor = new THREE.Vector3();
+  const head = new THREE.Vector3();
+  const toCam = new THREE.Vector3();
+  const lightDir = new THREE.Vector3();
+  const mouseWorld = new THREE.Vector2();
+  const far = new THREE.Vector2(999, 999);
+  const next = new THREE.Vector3();
+  const probe = new THREE.Vector3();
+  let rx = 0;
+  let ry = 0;
+  let planeAngle = 0;
+
+  function setTheme(light: boolean) {
+    const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+    for (const r of [main, dust]) {
+      r.material.blending = blending;
+      r.material.needsUpdate = true;
+      r.material.uniforms.uA.value.copy(light ? INK_GOLD : r === dust ? hex("#ffd9a0") : GOLD);
+      r.material.uniforms.uB.value.copy(light ? INK_HOT : HOT);
+      r.material.uniforms.uC.value.copy(light ? INK : CREAM);
+    }
+    trail.color = light ? INK_GOLD : new THREE.Color(1, 0.72, 0.36);
+    (trail.mesh.material as THREE.ShaderMaterial).blending = blending;
+    (trail.mesh.material as THREE.ShaderMaterial).needsUpdate = true;
+    dMat.blending = blending;
+    dMat.needsUpdate = true;
+    dMat.uniforms.uColor.value.copy(light ? INK_GOLD : GOLD);
+    dMat.uniforms.uLight.value = light ? 1 : 0;
+    pMat.uniforms.uLight.value = aMat.uniforms.uLight.value = planeMat.uniforms.uLight.value = light ? 1 : 0;
+  }
+
+  return {
+    setTheme,
+    rebind() {
+      els = { hero: hero(), about: about(), contact: contact() };
+    },
+    update(f: Frame, place: Placement) {
+      const { width: W, height: H } = f;
+      const mobile = W < 760;
+      const heroRect = els.hero?.getBoundingClientRect();
+      const aboutRect = els.about?.getBoundingClientRect();
+      const contactRect = els.contact?.getBoundingClientRect();
+      // 0 at the top, 1 once the about chapter has slid over the planet.
+      const span = (heroRect?.height ?? H) + (aboutRect?.height ?? H) * 0.85;
+      const p = heroRect ? clamp(-heroRect.top / span) : 1;
+      const out = smooth(0.78, 1, p);
+      // The last chapter brings the planet back, rising behind the hello.
+      const back = contactRect ? smooth(H * 1.05, H * 0.35, contactRect.top) * smooth(-H * 0.1, H * 0.5, contactRect.bottom) : 0;
+      const weight = Math.max(1 - out, back);
+      root.visible = weight > 0.002;
+      if (!root.visible) return;
+
+      let x: number, y: number, z: number, radius: number;
+      if (back > 1 - out) {
+        const rise = smooth(0, 1, back);
+        x = W * 0.5;
+        y = (contactRect?.top ?? 0) + H * (mobile ? 0.12 : 0.02) + (1 - rise) * H * 0.15;
+        z = -2.5;
+        radius = Math.min(W, H) * (mobile ? 0.3 : 0.26);
+      } else {
+        const e = smooth(0, 1, p);
+        x = mobile ? W * 0.5 : W * (0.7 + 0.06 * e);
+        y = mobile ? H * (0.34 - 0.1 * e) : H * (0.46 - 0.08 * e);
+        z = -5.5 * e;
+        radius = (mobile ? W * 0.36 : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
+      }
+      place.at(x, y, z, anchor);
+      root.position.copy(anchor);
+      const scale = radius * place.unit(z);
+      root.scale.setScalar(scale);
+
+      rx = damp(rx, f.mouse.y * 0.22 + p * 0.5, 3, f.dt || 1 / 60);
+      ry = damp(ry, f.mouse.x * 0.35, 3, f.dt || 1 / 60);
+      spin.rotation.set(rx * 0.6, ry + f.time * 0.03, 0);
+      tilt.rotation.z = -0.32 + p * 0.5;
+      lightDir.set(0.8 + f.mouse.x * 0.35, 0.45 + f.mouse.y * 0.3, 0.12 + f.mouse.x * 0.2).normalize();
+      pMat.uniforms.uLightDir.value.copy(lightDir);
+      aMat.uniforms.uLightDir.value.copy(lightDir);
+      pMat.uniforms.uTime.value = f.time;
+      pMat.uniforms.uOpacity.value = aMat.uniforms.uOpacity.value = weight;
+      dMat.uniforms.uOpacity.value = weight * (1 - smooth(0, 0.5, p));
+
+      // The pointer in the planet's view space, for the dust to part around.
+      place.at(f.pointer.x, f.pointer.y, z, probe);
+      mouseWorld.set(probe.x - camera.position.x, probe.y - camera.position.y);
+      const scatter = p * 0.6 + Math.min(0.4, Math.abs(f.velocity) * 0.004);
+      for (const r of [main, dust]) {
+        r.material.uniforms.uTime.value = f.time;
+        r.material.uniforms.uOpacity.value = weight * (f.light ? 0.85 : 1);
+        r.material.uniforms.uScatter.value = scatter;
+        r.material.uniforms.uMouse.value.copy(f.pointer.inside ? mouseWorld : far);
+        r.material.uniforms.uUnit.value = scale;
+        r.geometry.instanceCount = f.tier === 0 ? Math.round(r.count * 0.45) : r.count;
+      }
+
+      // Fly the plane around its orbit, banking into the turn.
+      planeAngle += (f.dt || 0) * 0.42;
+      const a = planeAngle;
+      const R = 2.05;
+      plane.position.set(Math.cos(a) * R, Math.sin(a * 2) * 0.08, -Math.sin(a) * R);
+      next.set(Math.cos(a + 0.05) * R, Math.sin((a + 0.05) * 2) * 0.08, -Math.sin(a + 0.05) * R);
+      orbit.updateWorldMatrix(true, false);
+      plane.lookAt(orbit.localToWorld(next));
+      plane.rotateZ(-0.5);
+      planeMat.uniforms.uOpacity.value = weight;
+      plane.updateWorldMatrix(true, false);
+      head.set(0, 0, -0.3).applyMatrix4(plane.matrixWorld);
+      root.worldToLocal(head);
+      toCam.copy(camera.position).sub(anchor).normalize();
+      trail.push(head, toCam);
+      trail.opacity = weight * (f.light ? 0.8 : 0.9);
+    },
+    destroy() {
+      scene.remove(root);
+      planet.geometry.dispose();
+      atmosphere.geometry.dispose();
+      pMat.dispose();
+      aMat.dispose();
+      disk.geometry.dispose();
+      dMat.dispose();
+      main.geometry.dispose();
+      main.material.dispose();
+      dust.geometry.dispose();
+      dust.material.dispose();
+      plane.geometry.dispose();
+      planeMat.dispose();
+      trail.dispose();
+    },
+  };
+}

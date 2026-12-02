@@ -20,7 +20,7 @@
     "seed:generate": "node --import tsx scripts/generate-seed.ts",
     "security:scan": "python3 scripts/security-scan.py",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "map:build": "node --import tsx scripts/build-map-dots.ts",
+    "land:build": "node --import tsx scripts/build-land-points.ts",
     "cities:build": "node --import tsx scripts/build-cities.ts"
   },
   "devDependencies": {

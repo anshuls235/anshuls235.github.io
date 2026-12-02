@@ -228,7 +228,7 @@ function workCard(project: Project, index: number, total: number, place: string)
   const metric = headlineMetric(project.summary);
   const kind = visualKind(project);
   return `<article class="work-card" id="project-${e(project.slug)}" data-index="${index}" data-kind="${e(kind)}">
-    <a class="work-media kind-${e(kind)}" href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-work-media="${index}" data-cursor="View" tabindex="-1" aria-hidden="true"><span class="work-count mono">${pad(index + 1)}<i>/${pad(total)}</i></span>${metric ? `<strong class="work-metric">${e(metric)}</strong>` : `<strong class="work-metric is-word">${e(project.technologies[0] ?? project.category)}</strong>`}<span class="work-kind mono">${e(kind)}</span></a>
+    <a class="work-media kind-${e(kind)}" href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-work-media="${index}" data-cursor="View" tabindex="-1" aria-hidden="true"><span class="work-count mono">${pad(index + 1)}<i>/${pad(total)}</i></span>${metric ? `<strong class="work-metric">${e(metric)}</strong>` : `<strong class="work-metric is-word">${e(shortName(project.slug))}</strong>`}<span class="work-kind mono">${e(kind)}</span></a>
     <div class="work-info"><p class="mono work-place">${e(place)}</p><h3><a href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-cursor="View">${e(project.title)}</a></h3><p class="work-summary">${e(project.summary)}</p><ul class="tags" aria-label="Technologies">${project.technologies
       .slice(0, 4)
       .map((t) => `<li>${e(t)}</li>`)

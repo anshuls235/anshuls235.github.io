@@ -6,6 +6,7 @@
 //   Parliament House, Connaught Place, Jama Masjid, Red Fort, Humayun's Tomb, Spire Towers)
 // - Flowering Gulmohar/Jacaranda canopy in Bengaluru, instanced superyachts in Dubai, 1-draw-call clouds.
 import * as THREE from "three";
+import { boardingPassTexture, cloudAtlasTexture } from "./procedural";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { ATMOS_GLSL, captureSky, createAtmosphere, createBuildingMaterial, createWaterMaterial, withAtmosphere, type Atmosphere } from "./look";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -674,17 +675,11 @@ function createDubaiYachts(city: City, atmo: Atmosphere) {
 /** Single-draw-call cumulus clouds capping thermals (replaces 80 individual Sprites with 1 Points!). */
 let cloudAtlas: Promise<THREE.Texture> | null = null;
 /**
- * Four photographed-looking cumulus in a 2×2 atlas (generated once, cut from
- * black): alpha is the cloud, the grey is how lit each part is.
+ * Four cumulus in a 2×2 atlas, painted procedurally on first use: alpha is
+ * the cloud, the grey is how lit each part is.
  */
-function cloudTexture(base: string) {
-  cloudAtlas ??= new THREE.TextureLoader().loadAsync(`${base}assets/sky/clouds.webp`).then((t) => {
-    t.generateMipmaps = true;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    return t;
-  });
-  cloudAtlas.catch(() => (cloudAtlas = null));
+function cloudTexture() {
+  cloudAtlas ??= Promise.resolve(cloudAtlasTexture());
   return cloudAtlas;
 }
 
@@ -1070,7 +1065,7 @@ export async function buildWorld(
     const yachts = keep(createDubaiYachts(city, atmo));
     group.add(yachts.mesh);
   }
-  const clouds = keep(createClouds(city, atmo, await cloudTexture(base)));
+  const clouds = keep(createClouds(city, atmo, await cloudTexture()));
   group.add(clouds.mesh);
   const lift = keep(thermalTracers(city, atmo));
   group.add(lift.points);
@@ -1640,19 +1635,17 @@ export function paperPlane() {
   return plane;
 }
 
-/** Print the boarding pass onto the paper plane once its texture arrives (~95 KB, fetched only with the game). */
-export function printPlane(plane: THREE.Object3D, base: string, anisotropy: number) {
-  new THREE.TextureLoader().load(`${base}assets/sky/plane.webp`, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, anisotropy);
-    plane.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m && "map" in m) {
-        m.map = tex;
-        m.emissiveMap = tex;
-        m.needsUpdate = true;
-      }
-    });
+/** Print the boarding pass (painted procedurally) onto the paper plane. */
+export function printPlane(plane: THREE.Object3D, anisotropy: number) {
+  const tex = boardingPassTexture();
+  tex.anisotropy = Math.min(8, anisotropy);
+  plane.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && "map" in m) {
+      m.map = tex;
+      m.emissiveMap = tex;
+      m.needsUpdate = true;
+    }
   });
 }
 

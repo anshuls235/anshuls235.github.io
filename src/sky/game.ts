@@ -160,7 +160,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   // A 4 m near plane: four times the depth precision of 1 m, so distant surfaces never fight.
   const camera = new THREE.PerspectiveCamera(62, 1, 4, 26000);
   const plane = paperPlane();
-  printPlane(plane, options.base, renderer.capabilities.getMaxAnisotropy());
+  printPlane(plane, renderer.capabilities.getMaxAnisotropy());
   scene.add(plane);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
   const hud = new Map(Array.from(root.querySelectorAll<HTMLElement>("[data-hud]"), el => [el.dataset.hud, el]));
