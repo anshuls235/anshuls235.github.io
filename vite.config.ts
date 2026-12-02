@@ -13,6 +13,8 @@ export default defineConfig(({ mode, command }) => {
   for (const name of Object.keys(env))
     if (
       name.startsWith("VITE_") &&
+      // Vercel's own system variables (VITE_VERCEL_ENV, VITE_VERCEL_URL, ...) are public metadata.
+      !name.startsWith("VITE_VERCEL_") &&
       ![
         "VITE_SUPABASE_URL",
         "VITE_SUPABASE_PUBLISHABLE_KEY",
