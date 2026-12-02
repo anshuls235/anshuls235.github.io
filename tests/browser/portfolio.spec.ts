@@ -128,6 +128,9 @@ test("one WebGL stage goes live behind the page", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./");
+  // On a software renderer (as in CI) the stage waits for the visitor to move.
+  await expect(page.locator("[data-preloader]")).toBeHidden({ timeout: 10000 });
+  await page.mouse.move(400, 300);
   const stage = page.locator("canvas[data-stage]");
   await expect(stage).toHaveClass(/is-live/, { timeout: 30000 });
   await expect(page.locator("html")).toHaveClass(/has-gl/);

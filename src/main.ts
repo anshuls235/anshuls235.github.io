@@ -119,8 +119,35 @@ function startStage() {
         stage = createStage(canvas, { base, still });
       })
       .catch(() => {});
+  if (softwareGL()) {
+    // Drawn on the CPU, the scene would hold up the first seconds of the
+    // page, so it waits for the visitor to move, scroll or touch.
+    const events = ["pointermove", "pointerdown", "wheel", "touchstart", "keydown", "scroll"] as const;
+    const once = () => {
+      events.forEach((e) => removeEventListener(e, once));
+      go();
+    };
+    events.forEach((e) => addEventListener(e, once, { passive: true }));
+    return;
+  }
   if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 600 });
   else setTimeout(go, 120);
+}
+
+/** True when WebGL is drawn in software (no usable graphics card). */
+function softwareGL() {
+  if (new URLSearchParams(location.search).has("fullgl")) return false;
+  try {
+    const probe = document.createElement("canvas");
+    const gl = (probe.getContext("webgl2") || probe.getContext("webgl")) as WebGLRenderingContext | null;
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "");
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
+  }
 }
 onMotionChange(() => stage?.invalidate());
 

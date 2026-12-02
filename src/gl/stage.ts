@@ -91,7 +91,13 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   const gl = renderer.getContext();
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const gpu = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "");
-  const software = /swiftshader|llvmpipe|software/i.test(gpu);
+  const params = new URLSearchParams(location.search);
+  // `?fullgl` runs the full scene even on a software renderer (for recordings).
+  const software = !params.has("fullgl") && /swiftshader|llvmpipe|software|basic render/i.test(gpu);
+  // Without a graphics card every frame is drawn on the CPU and would starve
+  // the page, so the scene holds a still frame and redraws only on scroll,
+  // pointer or theme changes, at most a few times a second. `?lite` forces it.
+  const lite = software || params.has("lite");
   const coarse = matchMedia("(pointer: coarse)").matches;
   let tier = software ? 0 : coarse || innerWidth < 760 ? 1 : 2;
   const forced = new URLSearchParams(location.search).get("tier");
@@ -226,11 +232,13 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     resize();
   }
 
+  let lastDraw = 0;
   function tick() {
     const now = performance.now();
+    if (lite && now - lastDraw < 180) return;
     const rawDt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const still = options.still();
+    const still = options.still() || lite;
     const flying = root.classList.contains("is-flying");
     if (document.hidden || flying || skyCover > 0.85) return;
     const sy = scrollY;
@@ -241,6 +249,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
       velocity = 0;
     } else velocity = damp(velocity, dy / Math.max(0.25, rawDt * 60), 10, rawDt);
     dirty = false;
+    lastDraw = now;
     const dt = still ? 0 : rawDt;
     time = still ? 14 : time + dt;
     mouse.x = still ? mouseTarget.x : damp(mouse.x, mouseTarget.x, 4, dt);
