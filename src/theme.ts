@@ -1,4 +1,3 @@
-const preference = window.matchMedia("(prefers-color-scheme: dark)");
 let chosen: string | null = null;
 try {
   chosen = localStorage.getItem("portfolio-theme");
@@ -27,9 +26,10 @@ const apply = (dark: boolean) => {
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute("content", dark ? "#07080c" : "#f1ece2");
 };
-apply(chosen ? chosen === "dark" : preference.matches);
+// Night is the house look; light is an option the visitor picks.
+apply(chosen ? chosen === "dark" : true);
 document.addEventListener("DOMContentLoaded", () => {
-  apply(chosen ? chosen === "dark" : preference.matches);
+  apply(chosen ? chosen === "dark" : true);
   document.querySelector(".theme-toggle")?.addEventListener("click", () => {
     chosen =
       document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -41,6 +41,4 @@ document.addEventListener("DOMContentLoaded", () => {
     apply(chosen === "dark");
   });
 });
-preference.addEventListener("change", (event) => {
-  if (!chosen) apply(event.matches);
-});
+

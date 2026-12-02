@@ -155,10 +155,19 @@ void main() {
     col.b = scene(uv - vec2(split, 0.0)).b;
   }
   col += GOLD * 0.12 * uHover * exp(-r * 5.0);
-  // Rounded corners to match the card.
+  // A glint of light sweeps the glass every few seconds, and on hover it
+  // follows the pointer.
+  float diag = (vUv.x * aspect + vUv.y) * 0.5;
+  float sweepAt = mix(fract((uTime + uSeed * 7.0) * 0.11) * 3.0 - 1.0, (m.x * aspect + m.y) * 0.5, uHover);
+  col += vec3(1.0, 0.86, 0.62) * exp(-pow((diag - sweepAt) * 9.0, 2.0)) * mix(0.05, 0.16, uHover) * (1.0 - uLight * 0.7);
+  // Lens falloff, so each picture reads as lit from within.
+  col *= 1.0 - 0.35 * pow(length((vUv - 0.5) * vec2(1.0, 1.15)), 2.0) * (1.0 - uLight);
+  // Rounded corners to match the card, with a warm rim of light on the edge.
   vec2 q = abs(vUv - 0.5) * uSize;
   float rad = 18.0;
   float corner = box(q, uSize * 0.5 - rad) - rad;
+  float rim = smoothstep(-6.0, -0.5, corner) * (0.25 + 0.75 * exp(-r * 2.2) * uHover);
+  col += mix(GOLD, CREAM, 0.3) * rim * mix(0.18, 0.5, uHover) * (1.0 - uLight * 0.8);
   float alpha = smoothstep(1.0, -1.0, corner) * uOpacity;
   gl_FragColor = vec4(col, alpha);
 }

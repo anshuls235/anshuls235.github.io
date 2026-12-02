@@ -233,7 +233,7 @@ export function bindPage() {
     const stage = document.querySelector<HTMLElement>(".journey-stage");
     if (stage) {
       const mm = gsap.matchMedia();
-      mm.add("(max-width: 760px)", () => {
+      mm.add("(max-width: 960px)", () => {
         gsap.fromTo(stage, { autoAlpha: 1 }, { autoAlpha: 0, ease: "none", immediateRender: false, scrollTrigger: { trigger: body, start: "bottom 80%", end: "bottom 40%", scrub: true } });
       });
       offs.push(() => mm.revert());

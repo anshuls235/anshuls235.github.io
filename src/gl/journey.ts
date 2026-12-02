@@ -89,6 +89,8 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       varying float vGlow;
       varying float vWave;
       varying float vRand;
+      varying float vSweep;
+      varying float vSun;
       void main() {
         vec3 p = position;
         float glow = 0.0;
@@ -99,10 +101,16 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
           float r = uRipple[i] * 2.2;
           wave += step(0.001, uRipple[i]) * (1.0 - uRipple[i]) * smoothstep(0.08, 0.0, abs(d - r));
         }
-        p.z += glow * 0.05 + wave * 0.08 + sin(uTime * 0.8 + aRand * 20.0 + p.x * 3.0) * 0.006;
+        // A scan of light rolls across the land, raising the dots it passes.
+        float band = p.x * 0.8 - p.y * 0.45 - (mod(uTime * 0.32, 4.6) - 2.3);
+        float sweep = exp(-band * band * 18.0);
+        p.z += glow * 0.05 + wave * 0.08 + sweep * 0.035 + sin(uTime * 0.8 + aRand * 20.0 + p.x * 3.0) * 0.006;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = uPx * uDpr * (0.85 + glow * 0.9 + wave * 1.2) * (10.0 / -mv.z);
+        gl_PointSize = uPx * uDpr * (0.85 + glow * 0.9 + wave * 1.2 + sweep * 0.45) * (10.0 / -mv.z);
+        vSweep = sweep;
+        // Warm light falls from the north-west, so the map has relief and depth.
+        vSun = smoothstep(-1.6, 1.4, -p.x * 0.4 + p.y * 0.9);
         vec2 e = min(position.xy - uBounds.xy, uBounds.zw - position.xy);
         vEdge = smoothstep(0.0, 0.9, e.x) * smoothstep(0.0, 0.7, e.y);
         vGlow = glow;
@@ -117,18 +125,21 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       varying float vGlow;
       varying float vWave;
       varying float vRand;
+      varying float vSweep;
+      varying float vSun;
       void main() {
         if (vEdge < 0.01) discard;
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
         float a = smoothstep(1.0, 0.55, d);
-        vec3 dim = mix(vec3(0.62, 0.56, 0.5), vec3(0.3, 0.25, 0.2), uLight);
+        vec3 dim = mix(mix(vec3(0.4, 0.33, 0.26), vec3(0.9, 0.74, 0.54), vSun), vec3(0.3, 0.25, 0.2), uLight);
         vec3 gold = mix(vec3(1.0, 0.7, 0.32), vec3(0.65, 0.38, 0.08), uLight);
         vec3 hot = mix(vec3(1.0, 0.36, 0.12), vec3(0.8, 0.22, 0.05), uLight);
         float tw = 0.75 + 0.25 * sin(uTime * 1.5 + vRand * 40.0);
         vec3 col = mix(dim * tw, gold * (0.85 + 0.35 * vGlow), clamp(vGlow, 0.0, 1.0));
         col = mix(col, hot * 1.6, clamp(vWave, 0.0, 1.0));
-        float alpha = a * uOpacity * vEdge * mix(0.62, 0.85, uLight) * (0.6 + 0.4 * clamp(vGlow + vWave, 0.0, 1.0)) / 0.6;
+        col += gold * vSweep * 0.55 * (1.0 - uLight * 0.6);
+        float alpha = a * uOpacity * vEdge * mix(0.62, 0.85, uLight) * (0.6 + 0.4 * clamp(vGlow + vWave + vSweep, 0.0, 1.0)) / 0.6;
         gl_FragColor = vec4(col, alpha);
       }`,
   });

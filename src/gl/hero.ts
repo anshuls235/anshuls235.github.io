@@ -13,6 +13,41 @@ const INK_GOLD = hex("#9a5a12");
 const INK_HOT = hex("#c2380e");
 const INK = hex("#2a2320");
 
+// Shared by every ring material: where the planet is, how big, and where the
+// sun is, so the planet can cast its shadow across the ring.
+const SHADOW = {
+  centre: { value: new THREE.Vector3() },
+  radius: { value: 1 },
+  sun: { value: new THREE.Vector3(1, 0, 0) },
+};
+
+/** The sun breaking over the limb: a hot core with an anamorphic streak. */
+function flareMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(2.0, 2.0);
+        float r = length(p);
+        float core = exp(-r * r * 900.0) * 1.4 + exp(-r * r * 60.0) * 0.16 + exp(-r * 7.0) * 0.05;
+        float streak = exp(-abs(p.y) * 320.0) * exp(-abs(p.x) * 3.2) * 0.7;
+        float flicker = 0.92 + 0.08 * sin(uTime * 1.7) * sin(uTime * 2.9);
+        vec3 col = vec3(1.0, 0.86, 0.62) * core + vec3(1.0, 0.62, 0.3) * streak;
+        gl_FragColor = vec4(col * flicker * uOpacity, 1.0);
+      }`,
+  });
+}
+
 function planetMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -48,28 +83,47 @@ function planetMaterial() {
         vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
         float land = fbm(q * 1.7 + 3.0);
         float swirl = fbm(q * 3.4 + vec3(0.0, uTime * 0.03, land * 1.5));
-        float lit = dot(normalize(vN), uLightDir);
+        vec3 N = normalize(vN);
+        float lit = dot(N, uLightDir);
         float day = smoothstep(-0.08, 0.55, lit);
-        vec3 ocean = vec3(0.035, 0.045, 0.075);
-        vec3 ground = mix(vec3(0.2, 0.13, 0.09), vec3(0.62, 0.4, 0.2), smoothstep(0.0, 0.5, swirl));
         float isLand = smoothstep(0.02, 0.08, land);
-        vec3 base = mix(ocean, ground, isLand);
-        // Cloud wisps catch the light on the day side.
-        float cloud = smoothstep(0.15, 0.55, fbm(q * 2.6 + vec3(uTime * 0.02, 0.0, 0.0)));
-        base = mix(base, vec3(0.92, 0.86, 0.76), cloud * 0.55 * day);
-        vec3 col = base * (0.035 + 1.05 * day);
-        // City lights on the night side: sparse warm dots on land.
+        float fres = pow(1.0 - max(dot(N, vView), 0.0), 3.0);
         vec2 sph = vec2(atan(q.z, q.x), asin(clamp(q.y, -1.0, 1.0)));
-        vec2 cell = floor(sph * vec2(70.0, 70.0));
-        vec2 f = fract(sph * vec2(70.0, 70.0)) - 0.5;
+
+        // Night is the default: the sun sits behind the planet, so the disc is
+        // dark and only a burning crescent of the day side shows.
+        float crescent = smoothstep(-0.02, 0.5, lit);
+        vec3 sun = vec3(1.0, 0.8, 0.52);
+        vec3 ocean = vec3(0.010, 0.012, 0.020);
+        vec3 ground = mix(vec3(0.045, 0.032, 0.024), vec3(0.15, 0.10, 0.06), smoothstep(0.0, 0.6, swirl));
+        float ridge = 1.0 - abs(snoise(q * 9.0 + land * 3.0));
+        ground += pow(ridge, 7.0) * 0.06;
+        vec3 base = mix(ocean, ground, isLand);
+        vec3 col = base * (0.3 + 2.2 * crescent);
+        col += sun * crescent * crescent * mix(0.03, 0.1, isLand);
+        // The terminator burns ember orange, like dusk seen from orbit.
+        col += vec3(1.0, 0.36, 0.08) * smoothstep(0.16, 0.0, abs(lit - 0.03)) * 0.12;
+        // Sunlight glints off the oceans near the limb.
+        vec3 H = normalize(uLightDir + vView);
+        col += sun * pow(max(dot(N, H), 0.0), 70.0) * (1.0 - isLand) * crescent * 1.6;
+
+        // City lights cluster into metros and the roads between them.
+        float metro = smoothstep(0.0, 0.35, fbm(q * 5.0 + 11.0)) * isLand;
+        float roads = smoothstep(0.85, 1.0, 1.0 - abs(snoise(q * 14.0 + 4.0))) * metro;
+        vec2 grid = sph * vec2(210.0, 210.0);
+        vec2 cell = floor(grid);
+        vec2 f = fract(grid) - 0.5;
         float h = hash12(cell);
-        float dotMask = step(0.86, h) * smoothstep(0.32, 0.0, length(f)) * isLand;
-        float night = 1.0 - smoothstep(-0.25, 0.2, lit);
-        col += vec3(1.0, 0.62, 0.25) * (1.4 + 1.6 * step(0.97, h)) * dotMask * night;
-        // Thin bright rim and a terminator glow.
-        float fres = pow(1.0 - max(dot(normalize(vN), vView), 0.0), 3.0);
-        col += mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.55), day) * fres * (0.12 + 1.1 * day);
-        col += vec3(1.0, 0.35, 0.1) * smoothstep(0.2, 0.0, abs(lit)) * 0.08;
+        float dotMask = step(1.0 - 0.42 * metro, h) * smoothstep(0.3, 0.0, length(f));
+        float night = 1.0 - smoothstep(-0.18, 0.12, lit);
+        col += vec3(1.0, 0.64, 0.28) * dotMask * night * (0.8 + 1.8 * step(0.985, h));
+        col += vec3(1.0, 0.52, 0.18) * (metro * metro * 0.035 + roads * 0.16) * night;
+
+        // The air at the limb: hottest where it faces the sun, a cool hairline
+        // elsewhere so the silhouette still reads against the stars.
+        float sunward = smoothstep(-0.35, 0.55, lit);
+        col += mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.88, 0.64), sunward) * (fres * fres * 2.0 + fres * 0.18) * sunward * sunward;
+        col += vec3(0.42, 0.46, 0.62) * pow(fres, 2.0) * 0.12 * (1.0 - sunward);
 
         // Light theme: an engraved paper globe. Warm paper, a fine graticule,
         // inked coastlines, contour lines over the land and a halftone stipple.
@@ -125,10 +179,11 @@ function atmosphereMaterial() {
       varying vec3 vN;
       varying vec3 vView;
       void main() {
-        float rim = pow(max(0.0, 0.62 + dot(normalize(vN), vView)), 5.0);
-        float side = 0.15 + 0.85 * smoothstep(-0.3, 0.9, dot(-normalize(vN), uLightDir));
-        vec3 col = mix(vec3(1.0, 0.42, 0.12), vec3(1.0, 0.72, 0.38), side);
-        gl_FragColor = vec4(col * rim * side * mix(1.3, 0.8, uLight), rim * uOpacity);
+        float rim = pow(max(0.0, 0.66 + dot(normalize(vN), vView)), 4.0);
+        float side = smoothstep(-0.45, 0.85, dot(-normalize(vN), uLightDir));
+        vec3 col = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.82, 0.55), side);
+        float k = mix(0.06 + 1.3 * side * side * side, 0.8 * (0.15 + 0.85 * side), uLight);
+        gl_FragColor = vec4(col * rim * k, rim * uOpacity);
       }`,
   });
 }
@@ -140,10 +195,16 @@ function diskMaterial(inner: number, outer: number) {
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 }, uInner: { value: inner }, uOuter: { value: outer }, uColor: { value: GOLD.clone() }, uLight: { value: 0 } },
+    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 }, uInner: { value: inner }, uOuter: { value: outer }, uColor: { value: GOLD.clone() }, uLight: { value: 0 }, uCentre: SHADOW.centre, uR: SHADOW.radius, uSun: SHADOW.sun },
     vertexShader: /* glsl */ `
       varying vec2 vP;
-      void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      varying vec3 vWorld;
+      void main() {
+        vP = position.xy;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
     fragmentShader: /* glsl */ `
       uniform float uOpacity;
       uniform float uTime;
@@ -151,9 +212,16 @@ function diskMaterial(inner: number, outer: number) {
       uniform float uOuter;
       uniform vec3 uColor;
       uniform float uLight;
+      uniform vec3 uCentre;
+      uniform float uR;
+      uniform vec3 uSun;
       varying vec2 vP;
+      varying vec3 vWorld;
       ${NOISE}
       void main() {
+        vec3 rel = vWorld - uCentre;
+        float along = dot(rel, uSun);
+        float shade = along > 0.0 ? 1.0 : smoothstep(uR * 0.94, uR * 1.08, length(rel - along * uSun));
         float r = length(vP);
         float t = (r - uInner) / (uOuter - uInner);
         float bands = 0.5 + 0.5 * sin(t * 62.0 + snoise(vec3(t * 9.0, 0.0, 1.0)) * 4.0);
@@ -162,7 +230,9 @@ function diskMaterial(inner: number, outer: number) {
         float edge = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.82, 1.0, t));
         float a = clamp(bands, 0.0, 1.0) * gap * edge;
         vec3 col = mix(uColor, vec3(1.0, 0.9, 0.75), smoothstep(0.6, 1.0, bands) * 0.5);
-        float k = mix(0.32, 0.5, uLight);
+        float k = mix(0.42, 0.5, uLight) * mix(mix(0.08, 1.0, uLight), 1.0, shade);
+        // A hairline of light along the outer edge of the bright band.
+        a += smoothstep(0.012, 0.0, abs(t - 0.58)) * 0.9 * shade * (1.0 - uLight);
         gl_FragColor = vec4(col * a * k * uOpacity, a * k * uOpacity);
       }`,
   });
@@ -207,6 +277,9 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
       uOuter: { value: outer },
       uMouse: { value: new THREE.Vector2() },
       uUnit: { value: 1 },
+      uCentre: SHADOW.centre,
+      uR: SHADOW.radius,
+      uSun: SHADOW.sun,
     },
     vertexShader: /* glsl */ `
       attribute vec4 aParams;
@@ -217,6 +290,9 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
       uniform float uOuter;
       uniform vec2 uMouse;
       uniform float uUnit;
+      uniform vec3 uCentre;
+      uniform float uR;
+      uniform vec3 uSun;
       varying vec2 vUv;
       varying float vSeed;
       varying float vFade;
@@ -230,6 +306,12 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
         // The pointer stirs the dust like a hand through smoke.
         vec4 world = modelMatrix * vec4(p, 1.0);
         vec4 mv = viewMatrix * world;
+        // The planet throws its shadow across the ring; dust facing the sun
+        // scatters more light.
+        vec3 rel = world.xyz - uCentre;
+        float along = dot(rel, uSun);
+        float lit = along > 0.0 ? 1.0 : smoothstep(uR * 0.94, uR * 1.08, length(rel - along * uSun));
+        float glow = 0.75 + 0.55 * max(0.0, dot(normalize(rel), uSun));
         vec2 d = mv.xy - uMouse;
         float rad = 0.7 * uUnit;
         float push = exp(-dot(d, d) / (rad * rad)) * 0.4 * uUnit;
@@ -238,7 +320,7 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
         mv.xy += position.xy * aParams.z * tw * uUnit;
         vUv = uv;
         vSeed = aParams.w;
-        vFade = smoothstep(uInner - 0.05, uInner + 0.25, r) * (1.0 - smoothstep(uOuter - 0.4, uOuter + 0.05, r)) * tw;
+        vFade = smoothstep(uInner - 0.05, uInner + 0.25, r) * (1.0 - smoothstep(uOuter - 0.4, uOuter + 0.05, r)) * tw * mix(0.12, glow, lit);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -273,7 +355,13 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const planet = new THREE.Mesh(new THREE.SphereGeometry(1, tier > 1 ? 112 : 64, tier > 1 ? 80 : 48), pMat);
   spin.add(planet);
   const aMat = atmosphereMaterial();
-  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.14, 64, 48), aMat);
+  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.2, 64, 48), aMat);
+  atmosphere.renderOrder = 1;
+  const fMat = flareMaterial();
+  const flare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fMat);
+  flare.scale.set(5.2, 5.2, 1);
+  flare.renderOrder = 5;
+  root.add(flare);
   spin.add(atmosphere);
 
   const tilt = new THREE.Group();
@@ -356,40 +444,61 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       if (!root.visible) return;
 
       let x: number, y: number, z: number, radius: number;
-      if (back > 1 - out) {
+      const returning = back > 1 - out;
+      // When the planet comes back for the last chapter it is whole again:
+      // ring gathered, sun rising over its top edge.
+      const pv = returning ? 0.08 : p;
+      if (returning) {
         const rise = smooth(0, 1, back);
-        x = mobile ? W * 0.5 : W * 0.74;
-        y = (contactRect?.top ?? 0) + H * (mobile ? 0.2 : 0.1) + (1 - rise) * H * 0.15;
+        x = mobile ? W * 0.56 : W * 0.8;
+        y = (contactRect?.top ?? 0) + H * (mobile ? 0.2 : 0.32) + (1 - rise) * H * 0.15;
         z = -2.5;
-        radius = Math.min(W, H) * (mobile ? 0.26 : 0.26);
+        radius = Math.min(W * (mobile ? 0.3 : 0.16), H * 0.24);
       } else {
         const e = smooth(0, 1, p);
         // On a phone the planet takes the band above the headline.
-        x = mobile ? W * 0.58 : W * (0.7 + 0.06 * e);
-        y = mobile ? H * (0.2 - 0.06 * e) : H * (0.46 - 0.08 * e);
+        // On a phone the planet rises big behind the top of the headline,
+        // cropped by the edge of the screen.
+        x = mobile ? W * 0.7 : W * (0.7 + 0.06 * e);
+        y = mobile ? H * (0.25 - 0.1 * e) : H * (0.46 - 0.08 * e);
         z = -5.5 * e;
-        radius = (mobile ? W * 0.27 : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
+        radius = (mobile ? Math.min(W * 0.36, H * 0.18) : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
       }
       place.at(x, y, z, anchor);
       root.position.copy(anchor);
       const scale = radius * place.unit(z);
       root.scale.setScalar(scale);
 
-      rx = damp(rx, f.mouse.y * 0.22 + p * 0.5, 3, f.dt || 1 / 60);
+      rx = damp(rx, f.mouse.y * 0.22 + pv * 0.5, 3, f.dt || 1 / 60);
       ry = damp(ry, f.mouse.x * 0.35, 3, f.dt || 1 / 60);
       spin.rotation.set(rx * 0.6, ry + f.time * 0.03, 0);
-      tilt.rotation.z = -0.32 + p * 0.5;
-      lightDir.set(0.8 + f.mouse.x * 0.35, 0.45 + f.mouse.y * 0.3, 0.12 + f.mouse.x * 0.2).normalize();
+      tilt.rotation.z = -0.32 + pv * 0.5;
+      // The sun sits behind the planet, up and towards the headline, and the pointer swings it a
+      // little, so the crescent breathes as you move. Paper keeps it in front.
+      if (f.light) lightDir.set(0.8 + f.mouse.x * 0.35, 0.45 + f.mouse.y * 0.3, 0.12 + f.mouse.x * 0.2).normalize();
+      else if (returning) lightDir.set(0.12 + f.mouse.x * 0.3, 0.9 + f.mouse.y * 0.1, -0.45).normalize();
+      else if (mobile) lightDir.set(0.5 + f.mouse.x * 0.3, 0.75 + f.mouse.y * 0.2, -0.5).normalize();
+      else lightDir.set(-0.42 + f.mouse.x * 0.3, 0.72 + f.mouse.y * 0.2, -0.62).normalize();
       pMat.uniforms.uLightDir.value.copy(lightDir);
+      SHADOW.centre.value.copy(anchor);
+      SHADOW.radius.value = scale;
+      SHADOW.sun.value.copy(lightDir);
+      // The flare rides the sunlit limb.
+      const lx = lightDir.x, ly = lightDir.y;
+      const ll = Math.hypot(lx, ly) || 1;
+      flare.position.set((lx / ll) * 1.0, (ly / ll) * 1.0, 0.4);
+      flare.visible = !f.light;
+      fMat.uniforms.uTime.value = f.time;
+      fMat.uniforms.uOpacity.value = weight * (1 - smooth(0, 0.6, pv)) * (0.65 + 0.35 * clamp(-lightDir.z * 2));
       aMat.uniforms.uLightDir.value.copy(lightDir);
       pMat.uniforms.uTime.value = f.time;
       pMat.uniforms.uOpacity.value = aMat.uniforms.uOpacity.value = weight;
-      dMat.uniforms.uOpacity.value = weight * (1 - smooth(0, 0.5, p));
+      dMat.uniforms.uOpacity.value = weight * (1 - smooth(0, 0.5, pv));
 
       // The pointer in the planet's view space, for the dust to part around.
       place.at(f.pointer.x, f.pointer.y, z, probe);
       mouseWorld.set(probe.x - camera.position.x, probe.y - camera.position.y);
-      const scatter = p * 0.6 + Math.min(0.4, Math.abs(f.velocity) * 0.004);
+      const scatter = pv * 0.6 + Math.min(0.4, Math.abs(f.velocity) * 0.004);
       for (const r of [main, dust]) {
         r.material.uniforms.uTime.value = f.time;
         r.material.uniforms.uOpacity.value = weight * (f.light ? 0.85 : 1);
@@ -420,6 +529,8 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       scene.remove(root);
       planet.geometry.dispose();
       atmosphere.geometry.dispose();
+      flare.geometry.dispose();
+      fMat.dispose();
       pMat.dispose();
       aMat.dispose();
       disk.geometry.dispose();
