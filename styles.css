@@ -30,6 +30,7 @@
   --line: rgb(236 230 218 / 14%);
   --line-2: rgb(236 230 218 / 26%);
   --gold: #f2b45a;
+  --gold-text: #f2b45a;
   --gold-2: #ffd79a;
   --hot: #ff4d1c;
   --mint: #7cf0b8;
@@ -50,6 +51,7 @@
   --line: rgb(18 18 24 / 13%);
   --line-2: rgb(18 18 24 / 24%);
   --gold: #b9741c;
+  --gold-text: #8a520f;
   --gold-2: #8f5510;
   --hot: #d93a12;
   --mint: #138a5a;
@@ -115,6 +117,7 @@ em { font-style: italic; }
 [data-magnetic] { will-change: transform; }
 
 /* ---------- Preloader ---------- */
+[hidden] { display: none !important; }
 .preloader { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: var(--bg); color: var(--ink); }
 .preloader-inner { display: grid; gap: 22px; width: min(520px, 82vw); }
 .preloader-name { font-size: clamp(54px, 9vw, 112px); }
@@ -162,6 +165,7 @@ html.has-gl .grain-fallback { opacity: 0; transition: opacity 1s; }
 .menu-toggle[aria-expanded="true"] .menu-lines i:first-child { transform: translateY(3.25px) rotate(45deg); }
 .menu-toggle[aria-expanded="true"] .menu-lines i:last-child { transform: translateY(-3.25px) rotate(-45deg); }
 html.is-hidden-header .site-header { transform: translateY(-140%); }
+html.is-hidden-header .site-header:focus-within { transform: none; }
 
 /* ---------- Chapter rail ---------- */
 .rail { position: fixed; z-index: 90; right: 18px; top: 50%; transform: translateY(-50%); transition: opacity 0.4s; }
@@ -228,7 +232,7 @@ html.has-cursor .sky[data-sky-mode="play"], html.has-cursor .sky[data-sky-mode="
 /* ---------- Ticker ---------- */
 .ticker { position: relative; z-index: 2; border-block: 1px solid var(--line); overflow: hidden; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-mask: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
 .ticker-track { display: flex; align-items: center; gap: 28px; width: max-content; padding: 18px 0; font-family: var(--serif); font-size: clamp(22px, 2.4vw, 34px); white-space: nowrap; animation: ticker 60s linear infinite; }
-.ticker-track span:nth-of-type(3n + 2) { font-style: italic; color: var(--gold); }
+.ticker-track span:nth-of-type(3n + 2) { font-style: italic; color: var(--gold-text); }
 .ticker-track i { font-style: normal; font-size: 14px; color: var(--gold); }
 @keyframes ticker { to { transform: translateX(-50%); } }
 :root[data-motion="paused"] .ticker-track, :root[data-motion="paused"] .live-dot, :root[data-motion="paused"] .scroll-cue-line::after { animation-play-state: paused; }
@@ -257,7 +261,7 @@ html.has-cursor .sky[data-sky-mode="play"], html.has-cursor .sky[data-sky-mode="
 .journey-route { display: flex; gap: 18px; margin-top: 10px; color: var(--muted); }
 .journey-route li { display: grid; gap: 2px; transition: color 0.4s; }
 .journey-route li i { font-style: normal; font-size: 9px; opacity: 0.7; }
-.journey-route li.is-on { color: var(--gold); }
+.journey-route li.is-on { color: var(--gold-text); }
 .journey-hint { margin-top: 12px; color: var(--muted); }
 .journey-hint[hidden] { display: none; }
 .stops { display: grid; gap: 22vh; padding-block: 18vh 30vh; }
@@ -406,7 +410,7 @@ html.has-gl .work-media { background: transparent; }
 .postcard h3 .icon { display: inline; width: 0.7em; height: 0.7em; vertical-align: 0.05em; margin-left: 4px; color: var(--gold); }
 .postcard > p:last-child { color: var(--ink-2); font-size: 15px; }
 .tag-card { position: relative; border: 1px dashed var(--line-2); border-radius: var(--radius); background: rgb(242 180 90 / 8%); }
-.tag-card > .mono { color: var(--gold); }
+.tag-card > .mono { color: var(--gold-text); }
 .tag-card > p:not(.mono) { color: var(--ink-2); }
 .tag-hole { position: absolute; top: 18px; right: 18px; width: 16px; height: 16px; border: 1px solid var(--line-2); border-radius: 50%; }
 .tag-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
@@ -633,7 +637,7 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
   .journey-year { font-size: clamp(64px, 18vw, 120px); }
   .stops { position: relative; z-index: 1; padding-block: 52vh 20vh; gap: 40vh; }
   .model-grid { min-height: 0; }
-  .model-stage { height: 64vh; order: -1; margin-top: -20px; }
+  .model-stage { height: 60vh; margin-top: 8px; }
   .now-card { display: none; }
   .passport { grid-template-columns: 1fr; }
   .passport-id { grid-template-columns: 140px 1fr; align-items: start; }

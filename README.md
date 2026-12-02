@@ -38,13 +38,17 @@ The owner project’s public URL and publishable key are deliberately checked in
 
 No database password, PAT, SMTP credential or admin key is required to build or read this site. The database password was generated inside Supabase's project-creation UI and not copied into the repository. Reset it through Supabase and save it in your password manager before using a direct database connection.
 
-## The story and the 3D finale
+## The story, the WebGL stage and the city game
 
-The page is one story: a paper plane flies the career from Bengaluru to Delhi NCR to Dubai (`src/lib/story.ts`, `src/story-motion.ts`) and lands in a glider game over the real cities (`src/sky/`). The glider is flown by real forces (`src/sky/glider.ts`: cannon-es for the rigid body, thin-airfoil lift, drag, stall, stability derivatives, wind, leaning thermals and ridge lift), covered by `tests/glider.test.ts` and `tests/sky.test.ts`.
+The page is one story: a paper plane flies the career from Bengaluru to Delhi NCR to Dubai and lands in a glider game over the real cities. Everything visual is drawn in the browser; the site ships no generated images or video.
 
-- `npm run map:build` regenerates the journey map's landmass from Natural Earth (public domain) into `public/assets/journey-land.svg`. Land only, no political borders.
-- `npm run cities:build -- <folder>` converts Overpass extracts (`<city>.json`, `out geom`) into `public/assets/sky/<city>.json`. Buildings, roads and water are © OpenStreetMap contributors (ODbL); the game shows that credit.
-- Facade textures in `public/assets/sky/*.webp` were generated with Codex image generation for this site.
+- **One WebGL stage** (`src/gl/stage.ts`) sits behind the whole page. Each chapter owns a layer anchored to its part of the page: the planet hero (`hero.ts`), the journey map (`journey.ts`), the skills constellation (`model.ts`) and the project gallery planes (`gallery.ts`), with the folded paper plane in `plane.ts`. Bloom, grain, vignette and speed-driven chromatic aberration finish the frame (`post.ts`). Resolution and effects adapt to the frame rate in four tiers; `?tier=0..3` pins one and `?gldebug` shows the meter.
+- **Scroll choreography** lives in `src/motion/` (GSAP ScrollTrigger and Lenis). Under `prefers-reduced-motion` or the on-page motion switch there is no smooth scrolling, no pinning, and counters show their final values. Without JavaScript or WebGL the full HTML snapshot stays readable.
+- **The city game** (`src/sky/`) is the last chapter. It is imported only as it approaches, and the main stage stands down while the game fills the screen. The glider is flown by real forces (`src/sky/glider.ts`: cannon-es for the rigid body, thin-airfoil lift, drag, stall, stability derivatives, wind, leaning thermals and ridge lift), covered by `tests/glider.test.ts` and `tests/sky.test.ts`. Facades are painted procedurally in `src/sky/facade-paint.ts`.
+- `npm run land:build` regenerates the journey map's land points from Natural Earth (public domain) into `public/assets/gl/land.bin`. Land only, no political borders.
+- `npm run cities:build -- <folder>` converts Overpass extracts (`<city>.json`, `out geom`) into the tiled city data in `public/assets/sky/<city>/`. Buildings, roads and water are © OpenStreetMap contributors (ODbL); the game shows that credit.
+
+See [docs/cinematic-media.md](docs/cinematic-media.md) for what each chapter draws.
 
 ## Documentation
 
@@ -54,6 +58,7 @@ The page is one story: a paper plane flies the career from Bengaluru to Delhi NC
 - [Security, accessibility, performance and verification](docs/REVIEW.md)
 - [Implementation decisions](docs/IMPLEMENTATION-PLAN.md)
 - [Exact changed-file inventory and handoff](docs/HANDOFF.md)
+- [The WebGL stage, chapter by chapter](docs/cinematic-media.md)
 
 ## GitHub Pages
 

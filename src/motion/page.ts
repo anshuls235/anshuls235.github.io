@@ -96,6 +96,8 @@ export function bindPage() {
     });
     /* ----- Supporting pieces fade up ----- */
     document.querySelectorAll<HTMLElement>("[data-reveal]").forEach((el) => {
+      // Pieces with their own scrubbed entrance would fight a second tween.
+      if (el.matches(".stats, [data-tilt], .passport-id")) return;
       gsap.from(el, { y: 46, opacity: 0, duration: 1.1, ease: "power3.out", scrollTrigger: { trigger: el, start: "top 90%", once: true }, clearProps: "transform,opacity" });
     });
     /* ----- Reading lights the words as you go ----- */
@@ -136,7 +138,7 @@ export function bindPage() {
     /* ----- Impact: the board opens like an iris ----- */
     const iris = document.querySelector<HTMLElement>("[data-iris]");
     if (iris) {
-      gsap.fromTo(iris, { clipPath: "circle(8% at 50% 60%)" }, { clipPath: "circle(120% at 50% 60%)", ease: "none", scrollTrigger: { trigger: iris, start: "top 95%", end: "top 15%", scrub: true } });
+      gsap.fromTo(iris, { clipPath: "circle(24% at 50% 32%)" }, { clipPath: "circle(125% at 50% 32%)", ease: "none", scrollTrigger: { trigger: iris, start: "top 95%", end: "top 30%", scrub: true } });
       gsap.from(iris.querySelectorAll(".arrival"), { y: 60, opacity: 0, stagger: 0.12, duration: 1, ease: "power3.out", scrollTrigger: { trigger: iris.querySelector(".board"), start: "top 75%", once: true } });
     }
 

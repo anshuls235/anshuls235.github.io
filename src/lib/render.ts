@@ -126,7 +126,7 @@ export function renderImpact(projects: Project[]) {
       ${stories
         .map(({ project, label }, i) => {
           const metric = headlineMetric(project.summary);
-          return `<article class="arrival" data-reveal><span class="arrival-flight mono" aria-hidden="true">AS ${pad(i + 1)}${pad(i * 3 + 4)}</span><div class="arrival-metric"><strong class="metric">${counter(metric)}</strong><p class="mono">${e(label)}</p></div><div class="arrival-what"><h3><a href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-cursor="Read">${e(project.title)}</a></h3><p class="impact-result">${e(project.summary)}</p></div><span class="arrival-status mono"><i aria-hidden="true"></i>Landed</span></article>`;
+          return `<article class="arrival"><span class="arrival-flight mono" aria-hidden="true">AS ${pad(i + 1)}${pad(i * 3 + 4)}</span><div class="arrival-metric"><strong class="metric">${counter(metric)}</strong><p class="mono">${e(label)}</p></div><div class="arrival-what"><h3><a href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-cursor="Read">${e(project.title)}</a></h3><p class="impact-result">${e(project.summary)}</p></div><span class="arrival-status mono"><i aria-hidden="true"></i>Landed</span></article>`;
         })
         .join("")}
     </div>
