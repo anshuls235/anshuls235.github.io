@@ -35,7 +35,7 @@ const expectedTitle = "Making intelligence work in the real world.";
 const scrollTo = (page: import("@playwright/test").Page, selector: string, offset = 0) =>
   page.locator(selector).first().evaluate((el, off) => window.scrollTo(0, el.getBoundingClientRect().top + scrollY + off), offset);
 
-test("desktop project, deep link, CV and theme flows", async ({ page }) => {
+test("desktop project, deep link and CV flows", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./");
@@ -54,13 +54,8 @@ test("desktop project, deep link, CV and theme flows", async ({ page }) => {
   // The header tucks away while scrolling down and comes back on the way up.
   await page.mouse.wheel(0, -600);
   await expect(page.locator("html")).not.toHaveClass(/is-hidden-header/);
-  const toggle = page.locator(".theme-toggle");
-  const before = await page.locator("html").getAttribute("data-theme");
-  await toggle.click();
-  const after = before === "dark" ? "light" : "dark";
-  await expect(page.locator("html")).toHaveAttribute("data-theme", after);
-  await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", after);
+  // One look for everyone: the dusk palette, whatever the system prefers.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const cv = await page.request.get(new URL("resume.pdf", previewUrl).href);
   expect(cv.status()).toBe(200);
   expect(cv.headers()["content-type"]).toContain("pdf");
@@ -92,7 +87,7 @@ test("mobile and tablet: no overflow, keyboard navigation and menu", async ({ pa
   await expect(page.locator("#main-nav")).not.toHaveClass(/is-open/);
 });
 
-test("WCAG checks on desktop, mobile, both themes and open dialog", async ({ page }) => {
+test("WCAG checks on desktop, mobile, both system schemes and open dialog", async ({ page }) => {
   for (const [width, scheme] of [
     [1440, "light"],
     [1440, "dark"],

@@ -3,8 +3,8 @@
   "short_name": "Anshul",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#06070a",
-  "theme_color": "#06070a",
+  "background_color": "#151033",
+  "theme_color": "#151033",
   "icons": [
     {
       "src": "/assets/icon-192.png",

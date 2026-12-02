@@ -1,7 +1,8 @@
 /* ==========================================================================
    Anshul Sharma — portfolio, third edition
-   A night sky with a golden light. One WebGL stage sits behind the page and
-   changes scene with each chapter; frosted glass panels slide over it.
+   A Dubai dusk: indigo overhead, violet and rose to a warm horizon, a golden
+   planet. One WebGL stage sits behind the page and changes scene with each
+   chapter; frosted glass tinted by the sky slides over it.
    Display type is Instrument Serif against Inter and JetBrains Mono.
    ========================================================================== */
 
@@ -21,24 +22,25 @@
   --radius: 22px;
   --header: 76px;
 
-  /* Night: the default. */
-  --bg: #07080c;
-  --bg-2: #0d0f16;
-  --ink: #ece6da;
-  --ink-2: #b9b2a5;
-  --muted: #8c8679;
-  --line: rgb(236 230 218 / 14%);
-  --line-2: rgb(236 230 218 / 26%);
+  /* Dusk: the one look. */
+  --bg: #151033;
+  --bg-2: #1e1742;
+  --ink: #fbf3e6;
+  --ink-2: #ddd3c5;
+  --muted: #bdb2c6;
+  --line: rgb(255 236 222 / 16%);
+  --line-2: rgb(255 236 222 / 30%);
   --gold: #f2b45a;
   --gold-text: #f2b45a;
   --gold-2: #ffd79a;
   --hot: #ff4d1c;
   --mint: #7cf0b8;
-  --glass: rgb(18 19 26 / 46%);
-  --glass-2: rgb(28 29 38 / 62%);
-  --glass-edge: rgb(255 240 214 / 16%);
-  --glass-shine: rgb(255 240 214 / 7%);
-  --shadow: 0 30px 80px -30px rgb(0 0 0 / 75%);
+  --glass: rgb(32 22 66 / 44%);
+  --glass-2: rgb(56 34 92 / 46%);
+  --glass-edge: rgb(255 214 190 / 22%);
+  --glass-shine: rgb(255 228 206 / 14%);
+  --shadow: 0 30px 80px -30px rgb(12 4 34 / 70%);
+  --sky: radial-gradient(60% 45% at 74% 34%, rgb(255 138 76 / 24%), transparent 70%), radial-gradient(120% 40% at 50% 108%, rgb(150 58 72 / 55%), transparent 70%), linear-gradient(180deg, #120d30 0%, #24184e 38%, #3f1f5e 70%, #5c2556 90%, #6e2a50 100%);
   --selection: rgb(242 180 90 / 35%);
   color-scheme: dark;
 }
@@ -66,6 +68,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
+:root[data-theme="dark"] .preloader { background: var(--sky); }
 html.lenis, html.lenis body { height: auto; }
 .lenis.lenis-smooth { scroll-behavior: auto !important; }
 .lenis.lenis-stopped { overflow: clip; }
@@ -99,7 +102,7 @@ em { font-style: italic; }
 
 /* ---------- Glass ---------- */
 .glass { position: relative; background: linear-gradient(160deg, var(--glass-2), var(--glass)); border: 1px solid var(--glass-edge); border-radius: var(--radius); box-shadow: var(--shadow), inset 0 1px 0 var(--glass-shine); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
-.glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(120% 80% at 0% 0%, rgb(255 230 190 / 9%), transparent 55%); }
+.glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(120% 80% at 0% 0%, rgb(255 214 196 / 12%), transparent 55%), linear-gradient(0deg, rgb(255 140 110 / 5%), transparent 40%); }
 :root[data-theme="light"] .glass::after { background: radial-gradient(120% 80% at 0% 0%, rgb(255 255 255 / 55%), transparent 55%); }
 
 /* ---------- Buttons ---------- */
@@ -134,7 +137,7 @@ html:not(.js) .preloader { animation: pre-out 0.6s 3s forwards; }
 /* ---------- The WebGL stage behind everything ---------- */
 .stage { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; height: 100lvh; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
 .stage.is-live { opacity: 1; }
-.grain-fallback { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(80% 60% at 70% 30%, rgb(242 180 90 / 14%), transparent 60%), radial-gradient(60% 50% at 20% 90%, rgb(255 77 28 / 8%), transparent 60%); }
+.grain-fallback { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: var(--sky); }
 :root[data-theme="light"] .grain-fallback { background: radial-gradient(80% 60% at 70% 30%, rgb(185 116 28 / 16%), transparent 60%); }
 html.has-gl .grain-fallback { opacity: 0; transition: opacity 1s; }
 #portfolio, .site-footer { position: relative; z-index: 1; }
@@ -158,9 +161,6 @@ html.has-gl .grain-fallback { opacity: 0; transition: opacity 1s; }
 .theme-toggle[hidden], .menu-toggle[hidden] { display: none; }
 /* Hold the place of the script-only toggles so the header and hero don't jump when they appear. */
 .site-header .theme-toggle[hidden], .hero-bottom .motion-toggle[hidden] { display: inline-grid !important; visibility: hidden; }
-.icon-sun { display: none; }
-:root[data-theme="dark"] .icon-moon { display: none; }
-:root[data-theme="dark"] .icon-sun { display: block; }
 .menu-toggle { display: none; grid-auto-flow: column; gap: 10px; }
 .menu-lines { display: grid; gap: 5px; width: 18px; }
 .menu-lines i { height: 1.5px; background: currentColor; transition: transform 0.4s var(--ease); }
@@ -348,8 +348,8 @@ details[open] .role-toggle::after { transform: translate(-50%, -50%) rotate(0deg
 .work-track { position: relative; }
 .work-rail { display: flex; gap: clamp(16px, 2vw, 28px); width: max-content; padding-inline: var(--gutter); will-change: transform; }
 .work-card { display: grid; grid-template-rows: auto 1fr; gap: 16px; width: clamp(280px, min(28vw, 44vh), 440px); }
-.work-media { position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: radial-gradient(120% 120% at 30% 20%, rgb(242 180 90 / 22%), transparent 60%), #0d0f16; isolation: isolate; }
-.work-media::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 4%), inset 0 -90px 80px -40px rgb(0 0 0 / 50%); }
+.work-media { position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: radial-gradient(120% 120% at 30% 20%, rgb(242 180 90 / 22%), transparent 60%), #1e1742; isolation: isolate; }
+.work-media::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 4%), inset 0 -90px 80px -40px rgb(14 8 36 / 55%); }
 html.has-gl .work-media { background: transparent; }
 .work-count { position: absolute; z-index: 2; top: 14px; left: 16px; color: #f6efe3; }
 .work-count i { font-style: normal; opacity: 0.55; }
@@ -465,7 +465,7 @@ html.has-gl .work-media { background: transparent; }
 .social:hover { border-color: var(--gold); color: var(--gold); }
 
 /* ---------- Footer ---------- */
-.site-footer { margin-top: clamp(20px, 3vw, 40px); border-top: 1px solid var(--line); background: var(--bg); }
+.site-footer { margin-top: clamp(20px, 3vw, 40px); border-top: 1px solid var(--line); background: linear-gradient(180deg, rgb(21 16 51 / 35%), rgb(14 10 36 / 88%)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .footer-inner { display: grid; grid-template-columns: 1fr auto auto; gap: 20px 40px; align-items: end; padding-block: 40px 34px; }
 .footer-name { font-size: clamp(40px, 6vw, 96px); }
 .footer-inner .mono { color: var(--muted); }
@@ -489,7 +489,7 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
 .detail-intro { font-size: 18px; color: var(--ink-2); }
 .detail-art { margin: 0; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); }
 .detail-art img { width: 100%; height: auto; }
-.detail-kind { position: relative; aspect-ratio: 16 / 7; display: grid; place-items: end start; padding: 22px; background: radial-gradient(90% 120% at 80% 0%, rgb(242 180 90 / 35%), transparent 60%), radial-gradient(60% 90% at 0% 100%, rgb(255 77 28 / 22%), transparent 60%), #0d0f16; }
+.detail-kind { position: relative; aspect-ratio: 16 / 7; display: grid; place-items: end start; padding: 22px; background: radial-gradient(90% 120% at 80% 0%, rgb(242 180 90 / 35%), transparent 60%), radial-gradient(60% 90% at 0% 100%, rgb(255 77 28 / 22%), transparent 60%), #1e1742; }
 .detail-kind strong { position: relative; font-family: var(--serif); font-weight: 400; font-size: clamp(56px, 8vw, 110px); line-height: 0.85; color: #fff3df; }
 .detail-glyph { position: absolute; inset: 0; background: repeating-radial-gradient(circle at 78% 30%, rgb(255 230 190 / 12%) 0 1px, transparent 1px 22px); }
 .kind-chart .detail-glyph { background: repeating-linear-gradient(90deg, rgb(255 230 190 / 10%) 0 1px, transparent 1px 28px); }
@@ -517,7 +517,7 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
 .sky { position: relative; isolation: isolate; display: grid; align-items: end; min-height: max(680px, 100vh); min-height: max(680px, 100svh); overflow: hidden; color: #f6efe3; margin-inline: clamp(0px, 1.4vw, 20px); border-radius: clamp(0px, 2vw, 32px); background: #050609; }
 .sky canvas { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity 1.2s ease; }
 .sky.is-ready canvas { opacity: 1; }
-.sky-poster { position: absolute; inset: 0; z-index: -1; background: radial-gradient(80% 60% at 60% 40%, rgb(242 180 90 / 30%), transparent 60%), linear-gradient(180deg, #0a0d1d 0%, #2b2140 55%, #0a0a12 56%); }
+.sky-poster { position: absolute; inset: 0; z-index: -1; background: radial-gradient(80% 60% at 60% 40%, rgb(242 180 90 / 30%), transparent 60%), linear-gradient(180deg, #120d30 0%, #3f1f5e 55%, #0e0a1f 56%); }
 :root[data-theme="light"] .sky-poster { background: radial-gradient(80% 60% at 60% 40%, rgb(255 210 140 / 50%), transparent 60%), linear-gradient(180deg, #5d82c0 0%, #f2b27e 56%, #cdb38a 57%); }
 .sky-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(0deg, rgb(5 6 9 / 90%) 0%, rgb(5 6 9 / 55%) 32%, rgb(5 6 9 / 0%) 62%), linear-gradient(90deg, rgb(5 6 9 / 45%), transparent 50%); }
 .sky-invite { position: relative; z-index: 3; display: grid; gap: 18px; max-width: 760px; padding: clamp(28px, 5vw, 72px); }
@@ -659,6 +659,10 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
   .arrival-status { justify-self: start; }
   .footer-inner { grid-template-columns: 1fr; }
 }
+/* Phones and upright tablets: the planet takes the band under the header. */
+@media (max-width: 760px), (max-width: 1099px) and (orientation: portrait) {
+  .hero { padding-top: calc(var(--header) + 2.2 * min(28vw, 15vh) + 28px); }
+}
 @media (max-width: 760px) {
   .work-pin { min-height: 0; padding-block: 90px 60px; }
   .work-track { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -667,6 +671,7 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
   .work-end { width: 70vw; scroll-snap-align: center; }
   .work-status .work-hint { display: none; }
   .hero { padding-bottom: 110px; }
+  .hero-title { font-size: clamp(48px, 15.5vw, 92px); }
   html.has-gl .contact-inner { padding-top: 30vh; }
   .hero-coords { display: none; }
   .hero-actions .button { min-height: 46px; padding: 0 18px; }
@@ -684,7 +689,6 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
 }
 @media (max-width: 480px) {
   .wordmark-text { display: none; }
-  .hero-title { font-size: clamp(52px, 18.5vw, 92px); }
   .passport-id { grid-template-columns: 1fr; }
 }
 

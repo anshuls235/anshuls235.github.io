@@ -33,7 +33,7 @@ vec3 scene(vec2 uv) {
   float t = uTime + uSeed * 10.0;
   // A slow, warm signal field behind every picture.
   float n = fbm(vec3(p * 1.6, t * 0.05 + uSeed * 3.0));
-  vec3 col = mix(vec3(0.03, 0.035, 0.06), vec3(0.11, 0.07, 0.05), smoothstep(-0.4, 0.6, n));
+  vec3 col = mix(vec3(0.06, 0.045, 0.15), vec3(0.2, 0.09, 0.19), smoothstep(-0.4, 0.6, n));
   col += GOLD * 0.18 * smoothstep(0.9, 0.0, length(p - vec2(-0.5, 0.45)));
   col += HOT * 0.08 * smoothstep(0.8, 0.0, length(p - vec2(0.6, -0.5)));
   // Faint lattice.

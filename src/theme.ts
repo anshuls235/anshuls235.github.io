@@ -1,44 +1,9 @@
-let chosen: string | null = null;
+// One look: a Dubai dusk. The old light/night switch is retired, so any
+// choice a visitor saved earlier is cleared and the page always runs on the
+// dusk palette (which the stylesheet and the city game call "dark").
 try {
-  chosen = localStorage.getItem("portfolio-theme");
+  localStorage.removeItem("portfolio-theme");
 } catch {
   /* Private browsing can disable storage. */
 }
-const apply = (dark: boolean) => {
-  const root = document.documentElement;
-  // Swap palettes instantly instead of animating every colour transition.
-  root.classList.add("theme-switching");
-  root.dataset.theme = dark ? "dark" : "light";
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => root.classList.remove("theme-switching")),
-  );
-  window.dispatchEvent(new Event("portfolio-theme-change"));
-  const button = document.querySelector<HTMLButtonElement>(".theme-toggle");
-  if (button) {
-    button.hidden = false;
-    button.setAttribute("aria-pressed", String(dark));
-    button.setAttribute(
-      "aria-label",
-      `Switch to ${dark ? "light" : "dark"} theme`,
-    );
-  }
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#07080c" : "#f1ece2");
-};
-// Night is the house look; light is an option the visitor picks.
-apply(chosen ? chosen === "dark" : true);
-document.addEventListener("DOMContentLoaded", () => {
-  apply(chosen ? chosen === "dark" : true);
-  document.querySelector(".theme-toggle")?.addEventListener("click", () => {
-    chosen =
-      document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    try {
-      localStorage.setItem("portfolio-theme", chosen);
-    } catch {
-      /* Theme still works in memory. */
-    }
-    apply(chosen === "dark");
-  });
-});
-
+document.documentElement.dataset.theme = "dark";

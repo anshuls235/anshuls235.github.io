@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { NOISE } from "./noise";
 import { paperPlaneGeometry, paperPlaneMaterial, Contrail } from "./plane";
 import { clamp, damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
+import { GLOW } from "./sky";
 
 const GOLD = hex("#f2b45a");
 const HOT = hex("#ff5a24");
@@ -81,31 +82,42 @@ function planetMaterial() {
         vec3 p = normalize(vObj);
         float c = cos(uTime * 0.05), s = sin(uTime * 0.05);
         vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
-        float land = fbm(q * 1.7 + 3.0);
+        float land = fbm(q * 1.1 + 3.0) + 0.04;
         float swirl = fbm(q * 3.4 + vec3(0.0, uTime * 0.03, land * 1.5));
         vec3 N = normalize(vN);
         float lit = dot(N, uLightDir);
-        float day = smoothstep(-0.08, 0.55, lit);
         float isLand = smoothstep(0.02, 0.08, land);
         float fres = pow(1.0 - max(dot(N, vView), 0.0), 3.0);
+        float day = smoothstep(-0.08, 0.55, lit);
         vec2 sph = vec2(atan(q.z, q.x), asin(clamp(q.y, -1.0, 1.0)));
 
-        // Night is the default: the sun sits behind the planet, so the disc is
-        // dark and only a burning crescent of the day side shows.
-        float crescent = smoothstep(-0.02, 0.5, lit);
-        vec3 sun = vec3(1.0, 0.8, 0.52);
-        vec3 ocean = vec3(0.010, 0.012, 0.020);
-        vec3 ground = mix(vec3(0.045, 0.032, 0.024), vec3(0.15, 0.10, 0.06), smoothstep(0.0, 0.6, swirl));
+        // Dusk: the sun sits low over the viewer's shoulder, so most of the
+        // disc is in daylight: deep teal seas, desert gold and sandstone land,
+        // drifting cloud, with the night side and its city lights on the far edge.
+        vec3 sunCol = vec3(1.0, 0.86, 0.66);
+        float wrap = clamp((lit + 0.28) / 1.28, 0.0, 1.0);
+        float shore = smoothstep(-0.25, 0.04, land);
+        vec3 ocean = mix(vec3(0.025, 0.085, 0.19), vec3(0.05, 0.25, 0.33), shore);
+        // Pale sand on the coasts, deepening to red sandstone inland.
+        float tone = snoise(q * 2.3 + 1.0) * 0.5 + 0.5;
+        vec3 ground = mix(vec3(0.82, 0.63, 0.40), vec3(0.58, 0.33, 0.18), smoothstep(0.06, 0.42, land + tone * 0.12));
+        ground = mix(ground, vec3(0.36, 0.30, 0.17), smoothstep(0.55, 0.85, tone) * smoothstep(0.1, 0.3, land) * 0.45);
         float ridge = 1.0 - abs(snoise(q * 9.0 + land * 3.0));
-        ground += pow(ridge, 7.0) * 0.06;
+        ground *= 0.9 + 0.16 * ridge * ridge;
+        ground = mix(ground, vec3(0.93, 0.9, 0.85), smoothstep(0.8, 0.93, abs(q.y)) * 0.85);
         vec3 base = mix(ocean, ground, isLand);
-        vec3 col = base * (0.3 + 2.2 * crescent);
-        col += sun * crescent * crescent * mix(0.03, 0.1, isLand);
-        // The terminator burns ember orange, like dusk seen from orbit.
-        col += vec3(1.0, 0.36, 0.08) * smoothstep(0.16, 0.0, abs(lit - 0.03)) * 0.12;
-        // Sunlight glints off the oceans near the limb.
+        // Clouds turn a little faster than the ground beneath them.
+        float c2 = cos(uTime * 0.075), s2 = sin(uTime * 0.075);
+        vec3 qc = vec3(c2 * p.x - s2 * p.z, p.y, s2 * p.x + c2 * p.z);
+        float cloud = smoothstep(0.05, 0.55, fbm(qc * vec3(1.7, 3.6, 1.7) + vec3(5.0, 0.0, swirl * 0.35))) * 0.75;
+        // Sunlight, plus a little violet fill from the dusk sky on the shadow side.
+        vec3 col = base * (sunCol * 1.12 * pow(wrap, 1.6) + vec3(0.07, 0.05, 0.12));
+        col = mix(col, vec3(0.98, 0.93, 0.86) * (0.04 + 0.86 * pow(wrap, 1.1)), cloud);
+        // Sun glinting off open water.
         vec3 H = normalize(uLightDir + vView);
-        col += sun * pow(max(dot(N, H), 0.0), 70.0) * (1.0 - isLand) * crescent * 1.6;
+        col += sunCol * pow(max(dot(N, H), 0.0), 110.0) * (1.0 - isLand) * (1.0 - cloud) * 0.5;
+        // The terminator burns ember orange, like dusk seen from orbit.
+        col += vec3(1.0, 0.36, 0.1) * smoothstep(0.2, 0.0, abs(lit - 0.02)) * 0.1;
 
         // City lights cluster into metros and the roads between them.
         float metro = smoothstep(0.0, 0.35, fbm(q * 5.0 + 11.0)) * isLand;
@@ -115,15 +127,14 @@ function planetMaterial() {
         vec2 f = fract(grid) - 0.5;
         float h = hash12(cell);
         float dotMask = step(1.0 - 0.42 * metro, h) * smoothstep(0.3, 0.0, length(f));
-        float night = 1.0 - smoothstep(-0.18, 0.12, lit);
+        float night = (1.0 - smoothstep(-0.2, 0.06, lit)) * (1.0 - cloud * 0.7);
         col += vec3(1.0, 0.64, 0.28) * dotMask * night * (0.8 + 1.8 * step(0.985, h));
         col += vec3(1.0, 0.52, 0.18) * (metro * metro * 0.035 + roads * 0.16) * night;
 
-        // The air at the limb: hottest where it faces the sun, a cool hairline
-        // elsewhere so the silhouette still reads against the stars.
-        float sunward = smoothstep(-0.35, 0.55, lit);
-        col += mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.88, 0.64), sunward) * (fres * fres * 2.0 + fres * 0.18) * sunward * sunward;
-        col += vec3(0.42, 0.46, 0.62) * pow(fres, 2.0) * 0.12 * (1.0 - sunward);
+        // Air at the limb: pale gold on the day side, rose towards the night.
+        float sunward = smoothstep(-0.3, 0.6, lit);
+        vec3 air = mix(vec3(1.0, 0.42, 0.36), vec3(1.0, 0.84, 0.62), sunward);
+        col += air * (fres * 0.8 + fres * fres * 0.45) * (0.12 + 0.88 * sunward);
 
         // Light theme: an engraved paper globe. Warm paper, a fine graticule,
         // inked coastlines, contour lines over the land and a halftone stipple.
@@ -180,9 +191,9 @@ function atmosphereMaterial() {
       varying vec3 vView;
       void main() {
         float rim = pow(max(0.0, 0.66 + dot(normalize(vN), vView)), 4.0);
-        float side = smoothstep(-0.45, 0.85, dot(-normalize(vN), uLightDir));
-        vec3 col = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.82, 0.55), side);
-        float k = mix(0.06 + 1.3 * side * side * side, 0.8 * (0.15 + 0.85 * side), uLight);
+        float side = smoothstep(-0.55, 0.8, dot(normalize(vN), uLightDir));
+        vec3 col = mix(vec3(1.0, 0.42, 0.4), vec3(1.0, 0.8, 0.56), side);
+        float k = mix(0.22 + 0.78 * side, 0.8 * (0.15 + 0.85 * side), uLight);
         gl_FragColor = vec4(col * rim * k, rim * uOpacity);
       }`,
   });
@@ -317,10 +328,12 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
         float push = exp(-dot(d, d) / (rad * rad)) * 0.4 * uUnit;
         mv.xy += normalize(d + 0.0001) * push;
         float tw = 0.65 + 0.35 * sin(uTime * (1.0 + aExtra.y * 3.0) + aExtra.y * 60.0);
+        // A few grains catch the sun and flash, like ice in a real ring.
+        float glint = step(0.92, aExtra.y) * pow(max(0.0, sin(uTime * 1.1 + aExtra.y * 310.0)), 28.0) * 3.0;
         mv.xy += position.xy * aParams.z * tw * uUnit;
         vUv = uv;
         vSeed = aParams.w;
-        vFade = smoothstep(uInner - 0.05, uInner + 0.25, r) * (1.0 - smoothstep(uOuter - 0.4, uOuter + 0.05, r)) * tw * mix(0.12, glow, lit);
+        vFade = smoothstep(uInner - 0.05, uInner + 0.25, r) * (1.0 - smoothstep(uOuter - 0.4, uOuter + 0.05, r)) * tw * mix(0.12, glow, lit) * (1.0 + glint * lit);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -430,6 +443,9 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     update(f: Frame, place: Placement) {
       const { width: W, height: H } = f;
       const mobile = W < 760;
+      // Phones and upright tablets stack the planet above the headline; the
+      // stylesheet leaves the same band free (see .hero padding).
+      const stacked = mobile || (W < 1100 && H > W);
       const heroRect = els.hero?.getBoundingClientRect();
       const aboutRect = els.about?.getBoundingClientRect();
       const contactRect = els.contact?.getBoundingClientRect();
@@ -441,7 +457,10 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       const back = contactRect ? smooth(H * 1.05, H * 0.35, contactRect.top) * smooth(-H * 0.1, H * 0.5, contactRect.bottom) : 0;
       const weight = Math.max(1 - out, back);
       root.visible = weight > 0.002;
-      if (!root.visible) return;
+      if (!root.visible) {
+        GLOW.strength = 0;
+        return;
+      }
 
       let x: number, y: number, z: number, radius: number;
       const returning = back > 1 - out;
@@ -456,13 +475,13 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         radius = Math.min(W * (mobile ? 0.3 : 0.16), H * 0.24);
       } else {
         const e = smooth(0, 1, p);
-        // On a phone the planet takes the band above the headline.
-        // On a phone the planet rises big behind the top of the headline,
-        // cropped by the edge of the screen.
-        x = mobile ? W * 0.7 : W * (0.7 + 0.06 * e);
-        y = mobile ? H * (0.25 - 0.1 * e) : H * (0.46 - 0.08 * e);
+        // On a phone or an upright tablet the planet fills the band between
+        // the header and the headline, clear of both.
+        const band = Math.min(W * 0.28, H * 0.15);
+        x = stacked ? W * (mobile ? 0.64 : 0.62) : W * (0.7 + 0.06 * e);
+        y = stacked ? 76 + band * 1.2 - H * 0.1 * e : H * (0.46 - 0.08 * e);
         z = -5.5 * e;
-        radius = (mobile ? Math.min(W * 0.36, H * 0.18) : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
+        radius = (stacked ? band : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
       }
       place.at(x, y, z, anchor);
       root.position.copy(anchor);
@@ -473,12 +492,12 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       ry = damp(ry, f.mouse.x * 0.35, 3, f.dt || 1 / 60);
       spin.rotation.set(rx * 0.6, ry + f.time * 0.03, 0);
       tilt.rotation.z = -0.32 + pv * 0.5;
-      // The sun sits behind the planet, up and towards the headline, and the pointer swings it a
-      // little, so the crescent breathes as you move. Paper keeps it in front.
+      // A low sun over the viewer's left shoulder lights most of the disc and
+      // leaves a sliver of night, with its cities, on the far side. The pointer
+      // swings it a little, so the terminator breathes as you move.
       if (f.light) lightDir.set(0.8 + f.mouse.x * 0.35, 0.45 + f.mouse.y * 0.3, 0.12 + f.mouse.x * 0.2).normalize();
-      else if (returning) lightDir.set(0.12 + f.mouse.x * 0.3, 0.9 + f.mouse.y * 0.1, -0.45).normalize();
-      else if (mobile) lightDir.set(0.5 + f.mouse.x * 0.3, 0.75 + f.mouse.y * 0.2, -0.5).normalize();
-      else lightDir.set(-0.42 + f.mouse.x * 0.3, 0.72 + f.mouse.y * 0.2, -0.62).normalize();
+      else if (returning) lightDir.set(-0.35 + f.mouse.x * 0.3, 0.62 + f.mouse.y * 0.15, 0.55).normalize();
+      else lightDir.set(-0.78 + f.mouse.x * 0.3, 0.45 + f.mouse.y * 0.2, 0.42).normalize();
       pMat.uniforms.uLightDir.value.copy(lightDir);
       SHADOW.centre.value.copy(anchor);
       SHADOW.radius.value = scale;
@@ -487,7 +506,13 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       const lx = lightDir.x, ly = lightDir.y;
       const ll = Math.hypot(lx, ly) || 1;
       flare.position.set((lx / ll) * 1.0, (ly / ll) * 1.0, 0.4);
-      flare.visible = !f.light;
+      flare.visible = false;
+      // Warm the sky behind the planet: a soft sunset glow at dusk, a wide
+      // golden-hour bloom when it rises again behind the hello.
+      GLOW.x = x;
+      GLOW.y = y;
+      GLOW.radius = radius * (returning ? 2.2 : 1.6);
+      GLOW.strength = (f.light ? 0 : 1) * weight * (returning ? 1.15 : mobile ? 0.7 : 0.9);
       fMat.uniforms.uTime.value = f.time;
       fMat.uniforms.uOpacity.value = weight * (1 - smooth(0, 0.6, pv)) * (0.65 + 0.35 * clamp(-lightDir.z * 2));
       aMat.uniforms.uLightDir.value.copy(lightDir);

@@ -13,6 +13,7 @@ import { createJourney } from "./journey";
 import { createModel } from "./model";
 import { createGallery } from "./gallery";
 import { FinishShader } from "./post";
+import { createSky } from "./sky";
 import { damp, hex, type Frame, type Layer, type Placement } from "./types";
 
 export interface StageOptions {
@@ -53,9 +54,11 @@ function starfield(count: number) {
       uniform float uDpr;
       varying float vTw;
       varying float vSeed;
+      varying float vY;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
+        vY = gl_Position.y / gl_Position.w;
         vTw = 0.55 + 0.45 * sin(uTime * (0.6 + aInfo.y * 2.0) + aInfo.y * 50.0);
         vSeed = aInfo.y;
         gl_PointSize = aInfo.x * uDpr * (0.8 + 0.4 * vTw);
@@ -65,12 +68,15 @@ function starfield(count: number) {
       uniform float uOpacity;
       varying float vTw;
       varying float vSeed;
+      varying float vY;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         float a = smoothstep(1.0, 0.0, d);
         vec3 col = vSeed > 0.85 ? vec3(0.85, 0.62, 0.38) : vec3(0.72, 0.72, 0.8);
         col = mix(col, vec3(0.35, 0.28, 0.22), uLight);
-        gl_FragColor = vec4(col, a * vTw * uOpacity * mix(0.9, 0.35, uLight));
+        // Stars thin out towards the warm horizon, as they do at dusk.
+        float sky = smoothstep(-0.75, 0.35, vY);
+        gl_FragColor = vec4(col, a * vTw * uOpacity * mix(0.8, 0.35, uLight) * sky);
       }`,
   });
   const points = new THREE.Points(geometry, material);
@@ -108,6 +114,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
   camera.position.set(0, 0, DISTANCE);
+  const sky = createSky(scene);
   const stars = starfield(tier >= 2 ? 2600 : 1400);
   scene.add(stars.points);
 
@@ -132,7 +139,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   if (GLX.includes("nofinish")) finish.enabled = false;
   if (GLX.includes("nostars")) stars.points.visible = false;
   if (GLX.includes("nogallery")) galleryPass.enabled = false;
-  if (GLX.includes("nolayers")) scene.children.forEach((c) => { if (c !== stars.points) c.visible = false; });
+  if (GLX.includes("nolayers")) scene.children.forEach((c) => { if (c !== stars.points && c !== sky.mesh) c.visible = false; });
 
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const place: Placement = {
@@ -148,12 +155,14 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
 
   function applyTheme() {
     const isLight = light();
-    renderer.setClearColor(hex(isLight ? "#f1ece2" : "#07080c"), 1);
+    renderer.setClearColor(hex(isLight ? "#f1ece2" : "#1b1440"), 1);
+    sky.mesh.visible = !isLight;
     layers.forEach((l) => l.setTheme?.(isLight));
     stars.material.uniforms.uLight.value = isLight ? 1 : 0;
-    bloom.threshold = isLight ? 0.98 : 0.6;
-    bloom.strength = isLight ? 0.3 : 0.75;
-    bloom.radius = isLight ? 0.3 : 0.45;
+    bloom.threshold = isLight ? 0.98 : 0.8;
+    bloom.strength = isLight ? 0.3 : 0.62;
+    bloom.radius = isLight ? 0.3 : 0.5;
+    finish.uniforms.uVignette.value = isLight ? 0.32 : 0.18;
     finish.uniforms.uLight.value = isLight ? 1 : 0;
     dirty = true;
   }
@@ -173,6 +182,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     camera.updateProjectionMatrix();
     finish.uniforms.uRes.value.set(width * pr, height * pr);
     stars.material.uniforms.uDpr.value = pr;
+    sky.rebind();
     dirty = true;
   }
 
@@ -264,6 +274,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     camera.position.y = mouse.y * 0.08;
 
     for (const layer of layers) layer.update(frame, place);
+    sky.update(frame);
     galleryPass.enabled = gallery.update(frame);
     finish.uniforms.uTime.value = time;
     finish.uniforms.uAberration.value = 0.0012 + Math.min(0.0032, Math.abs(velocity) * 0.00006);
@@ -314,6 +325,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   return {
     rebind() {
       layers.forEach((l) => l.rebind?.());
+      sky.rebind();
       gallery.rebind();
       watchSky();
       dirty = true;
@@ -331,6 +343,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
       ro.disconnect();
       skyObserver?.disconnect();
       layers.forEach((l) => l.destroy());
+      sky.destroy();
       gallery.destroy();
       stars.geometry.dispose();
       stars.material.dispose();
