@@ -103,6 +103,78 @@ export function useCinematic(enabled: boolean, revision: number) {
             scrollTrigger: { trigger: el, start: "top 88%" },
           });
         });
+        gsap.utils.toArray<HTMLElement>(".section-head h2, .sky-card h2").forEach((heading) => {
+          if (heading.getBoundingClientRect().top < window.innerHeight * 0.8) return;
+          gsap.from(heading.querySelectorAll("span"), {
+            y: 48,
+            opacity: 0,
+            duration: 0.9,
+            stagger: 0.08,
+            ease: "power3.out",
+            scrollTrigger: { trigger: heading, start: "top 86%" },
+          });
+        });
+        gsap.utils.toArray<HTMLElement>(".plate, .case figure, .impact-card").forEach((el) => {
+          gsap.from(el, {
+            clipPath: "inset(14% 14% 14% 14%)",
+            scale: 0.94,
+            duration: 1.15,
+            ease: "power3.out",
+            scrollTrigger: { trigger: el, start: "top 88%" },
+          });
+        });
+        gsap.utils.toArray<HTMLElement>(".city-code").forEach((el) => {
+          gsap.fromTo(
+            el,
+            { y: 24 },
+            {
+              y: -36,
+              ease: "none",
+              scrollTrigger: { trigger: el, start: "top bottom", end: "bottom top", scrub: true },
+            },
+          );
+        });
+        document.querySelectorAll<HTMLElement>(".impact-num").forEach((el) => {
+          const text = el.textContent || "";
+          const match = text.match(/[\d,.]+/);
+          if (!match || match.index === undefined) return;
+          const target = Number.parseFloat(match[0].replace(/,/g, ""));
+          if (!Number.isFinite(target)) return;
+          const prefix = text.slice(0, match.index);
+          const suffix = text.slice(match.index + match[0].length);
+          const counter = { n: 0 };
+          gsap.to(counter, {
+            n: target,
+            duration: 1.5,
+            ease: "power2.out",
+            scrollTrigger: { trigger: el, start: "top 82%" },
+            onUpdate: () => {
+              const shown = target >= 100 ? Math.round(counter.n).toLocaleString("en-US") : counter.n.toFixed(2);
+              el.textContent = `${prefix}${shown}${suffix}`;
+            },
+          });
+        });
+        const cards = gsap.utils.toArray<HTMLElement>(".case");
+        const tilt = (event: PointerEvent) => {
+          const card = (event.currentTarget as HTMLElement);
+          const box = card.getBoundingClientRect();
+          const x = (event.clientX - box.left) / box.width - 0.5;
+          const y = (event.clientY - box.top) / box.height - 0.5;
+          card.style.transform = `rotateY(${x * 8}deg) rotateX(${-y * 8}deg)`;
+        };
+        const reset = (event: PointerEvent) => {
+          (event.currentTarget as HTMLElement).style.transform = "";
+        };
+        cards.forEach((card) => {
+          card.addEventListener("pointermove", tilt);
+          card.addEventListener("pointerleave", reset);
+        });
+        return () => {
+          cards.forEach((card) => {
+            card.removeEventListener("pointermove", tilt);
+            card.removeEventListener("pointerleave", reset);
+          });
+        };
       });
 
       const refresh = () => ScrollTrigger.refresh();

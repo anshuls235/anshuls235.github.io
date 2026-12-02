@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Arrow } from "./Chrome";
 import { safeUrl } from "../lib/content";
 import { mailHref } from "../lib/format";
@@ -6,66 +5,11 @@ import { placeCaption } from "../lib/story";
 import { track } from "../lib/analytics";
 import type { Profile } from "../lib/types";
 
-function useNarrow() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 800px)").matches);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 800px)");
-    const sync = () => setNarrow(query.matches);
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-  return narrow;
-}
-
-function HeroFilm({ reduced }: { reduced: boolean }) {
-  const narrow = useNarrow();
-  const [ready, setReady] = useState(false);
-  const poster = narrow ? "/media/hero-poster-mobile.jpg" : "/media/hero-poster.jpg";
-
-  return (
-    <div className="hero-film" aria-hidden="true">
-      <picture>
-        <source media="(max-width: 800px)" srcSet="/media/hero-poster-mobile.jpg" />
-        <img
-          src="/media/hero-poster.jpg"
-          alt=""
-          width={narrow ? 1080 : 1920}
-          height={narrow ? 1920 : 1080}
-          decoding="async"
-          fetchPriority="high"
-        />
-      </picture>
-      {reduced ? null : (
-        <video
-          key={narrow ? "mobile" : "desktop"}
-          muted
-          autoPlay
-          playsInline
-          loop
-          preload="metadata"
-          poster={poster}
-          className={ready ? "is-ready" : undefined}
-          ref={(node) => {
-            if (node) node.muted = true;
-          }}
-          onPlaying={() => setReady(true)}
-        >
-          {narrow ? (
-            <>
-              <source src="/media/hero-loop-mobile.webm" type="video/webm" />
-              <source src="/media/hero-loop-mobile.mp4" type="video/mp4" />
-            </>
-          ) : (
-            <>
-              <source src="/media/hero-loop.webm" type="video/webm" />
-              <source src="/media/hero-loop.mp4" type="video/mp4" />
-            </>
-          )}
-        </video>
-      )}
-    </div>
-  );
-}
+const ROUTE = [
+  ["BLR", "Bengaluru"],
+  ["DEL", "Delhi"],
+  ["DXB", "Dubai"],
+];
 
 export function Hero({
   profile,
@@ -86,7 +30,6 @@ export function Hero({
   return (
     <>
       <section className="hero" id="home" data-tone="ink" aria-labelledby="hero-heading">
-        <HeroFilm reduced={reduced || paused} />
         <div className="hero-scrim" />
         <div className="container hero-layout">
           <div className="hero-copy">
@@ -104,6 +47,15 @@ export function Hero({
               ))}
             </p>
             <p className="dek">{profile.introduction}</p>
+            <ol className="route-card glass">
+              {ROUTE.map(([code, name], index) => (
+                <li key={code}>
+                  <span className="mono">0{index + 1}</span>
+                  <strong>{code}</strong>
+                  <em>{name}</em>
+                </li>
+              ))}
+            </ol>
             <div className="hero-actions">
               <a className="btn btn-fill" href="#projects">
                 See the work <Arrow />

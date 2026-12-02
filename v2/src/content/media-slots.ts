@@ -1,12 +1,7 @@
 /**
- * The night film is wired directly:
- *   hero-loop.mp4 / .webm and hero-poster.jpg
- *   hero-loop-mobile.mp4 / .webm and hero-poster-mobile.jpg
- *   section-lattice, section-desert, section-coast (.webp + .jpg)
- *   og.jpg
- *
- * contactLoop stays optional. Drop public/media/contact-loop.mp4 and
- * flip the flag; until then the contact plate keeps its gold lamp.
+ * The page is drawn in code. og.jpg is the only generated still, used for link previews.
+ * contactLoop stays optional. Drop public/media/contact-loop.mp4 and flip the flag;
+ * until then the contact plate keeps its gold lamp.
  */
 export const mediaSlots = {
   heroLoop: false,

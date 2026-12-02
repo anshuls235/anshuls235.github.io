@@ -16,7 +16,7 @@ export function Impact({ projects }: { projects: Project[] }) {
         </div>
         <ol className="impacts">
           {stories.map(({ project, label }, index) => (
-            <li key={project.id}>
+            <li className="impact-card" key={project.id}>
               <p className="mono">
                 {String(index + 1).padStart(2, "0")} — {label}
               </p>

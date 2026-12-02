@@ -126,22 +126,21 @@ export function SlotVideo({ slot, reduced }: { slot: MediaSlot; reduced: boolean
   );
 }
 
-const CHAPTERS: Record<CityId, { webp: string; jpg: string; width: number; height: number }> = {
-  bengaluru: { webp: "/media/section-lattice.webp", jpg: "/media/section-lattice.jpg", width: 2560, height: 1428 },
-  delhi: { webp: "/media/section-desert.webp", jpg: "/media/section-desert.jpg", width: 2560, height: 1428 },
-  dubai: { webp: "/media/section-coast.webp", jpg: "/media/section-coast.jpg", width: 2560, height: 1448 },
-};
-
 export function CityPlate({ id }: { id: CityId }) {
   const city = CITIES[id];
-  const plate = CHAPTERS[id];
   return (
     <div className={`plate plate-${id}`}>
       <div className="plate-shift">
-        <picture>
-          <source srcSet={plate.webp} type="image/webp" />
-          <img src={plate.jpg} alt="" width={plate.width} height={plate.height} loading="lazy" decoding="async" />
-        </picture>
+        <svg viewBox="0 0 160 200" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+          <rect width="160" height="200" fill="#0c1424" />
+          <g fill="none" stroke="#e8a84a" strokeWidth="1.2">
+            <circle cx="80" cy="96" r="28" />
+            <circle cx="80" cy="96" r="52" opacity="0.55" />
+            <path className="plate-arc" d="M24 150 C 60 40, 100 40, 136 150" />
+            <path className="plate-arc plate-arc-delay" d="M18 78 H142" opacity="0.45" />
+          </g>
+          <circle cx={id === "bengaluru" ? 62 : id === "delhi" ? 80 : 104} cy="96" r="4" fill="#f0c27a" />
+        </svg>
       </div>
       <span className="plate-caption mono">
         {city.short}

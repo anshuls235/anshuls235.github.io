@@ -20,7 +20,7 @@ export function Contact({
     <section className="section tone-bone contact" id="contact" data-tone="bone" aria-labelledby="contact-heading">
       <div className="container contact-grid">
         <div>
-          <p className="eyebrow">06 — Last stop · {profile.location}</p>
+          <p className="eyebrow">07 — Last stop · {profile.location}</p>
           <h2 id="contact-heading">
             <span>Great things</span>
             <span className="is-italic">start with hello.</span>

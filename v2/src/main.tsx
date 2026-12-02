@@ -9,6 +9,13 @@ import "lenis/dist/lenis.css";
 import "./styles.css";
 import { App } from "./App";
 
+try {
+  const chosen = localStorage.getItem("portfolio-theme");
+  document.documentElement.dataset.theme = chosen === "light" ? "light" : "dark";
+} catch {
+  document.documentElement.dataset.theme = "dark";
+}
+
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 const applyMotion = () => document.documentElement.classList.toggle("reduce", reduced.matches);
 applyMotion();

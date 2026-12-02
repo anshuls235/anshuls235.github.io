@@ -8,6 +8,7 @@ const LINKS = [
   ["projects", "Work"],
   ["impact", "Impact"],
   ["notes", "Notes"],
+  ["flight", "Flight"],
 ] as const;
 
 export function Nav({
@@ -19,6 +20,7 @@ export function Nav({
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("home");
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme !== "light");
   const links = LINKS.filter(([id]) => showImpact || id !== "impact");
 
   useEffect(() => {
@@ -86,6 +88,25 @@ export function Nav({
         <a className="nav-hello" href="#contact" onClick={() => setOpen(false)}>
           Hello
         </a>
+        <button
+          className="theme-toggle"
+          type="button"
+          aria-pressed={dark}
+          aria-label={`Switch to ${dark ? "day" : "night"} city`}
+          onClick={() => {
+            const next = dark ? "light" : "dark";
+            document.documentElement.dataset.theme = next;
+            try {
+              localStorage.setItem("portfolio-theme", next);
+            } catch {
+              /* Theme still applies for this visit. */
+            }
+            window.dispatchEvent(new Event("portfolio-theme-change"));
+            setDark(next === "dark");
+          }}
+        >
+          {dark ? "Night" : "Day"}
+        </button>
       </nav>
     </header>
   );

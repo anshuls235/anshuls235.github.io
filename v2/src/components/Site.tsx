@@ -1,8 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Contact } from "./Contact";
 import { Craft } from "./Craft";
+import { Cursor } from "./Cursor";
+import { Flight } from "./Flight";
 import { Footer, Nav, Progress } from "./Chrome";
 import { Hero } from "./Hero";
+import { Intro } from "./Intro";
 import { Impact } from "./Impact";
 import { Journey } from "./Journey";
 import { Notes } from "./Notes";
@@ -16,7 +19,7 @@ import { useHash } from "../hooks/useReducedMotion";
 import { useCinematic } from "../motion/useCinematic";
 import { scrollToId } from "../motion/scroll";
 
-const SignalField = lazy(() => import("../scene/SignalField"));
+const Globe = lazy(() => import("../scene/Globe"));
 
 function useMeta(content: Content) {
   const profile = content.profile[0];
@@ -128,12 +131,16 @@ export function Site({
       const target = document.getElementById(href.slice(1));
       if (!target) return;
       event.preventDefault();
+      if (!reduced) {
+        document.documentElement.classList.add("is-turning");
+        window.setTimeout(() => document.documentElement.classList.remove("is-turning"), 720);
+      }
       history.pushState(null, "", href);
       scrollToId(target.id);
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
-  }, []);
+  }, [reduced]);
 
   const closeProject = useCallback(() => {
     if (window.location.hash.startsWith("#work/")) {
@@ -158,10 +165,13 @@ export function Site({
       <a className="skip" href="#main">
         Skip to content
       </a>
+      <Intro reduced={reduced} />
+      <Cursor enabled={!reduced && !paused} />
+      <div className="veil" aria-hidden="true" />
       <Progress />
       <div className="field-fallback" aria-hidden="true" />
       <Suspense fallback={null}>
-        <SignalField animate={!reduced && !paused} />
+        <Globe animate={!reduced && !paused} />
       </Suspense>
       <Nav profile={profile} showImpact={showImpact} />
       <main id="main" data-source={source}>
@@ -176,6 +186,7 @@ export function Site({
         <Work content={content} />
         <Impact projects={content.projects} />
         <Notes content={content} />
+        <Flight reduced={reduced || paused} />
         <Contact profile={profile} social={content.social_links} reduced={reduced} />
       </main>
       <Footer name={profile.name} />
