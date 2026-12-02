@@ -335,15 +335,16 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       if (back > 1 - out) {
         const rise = smooth(0, 1, back);
         x = mobile ? W * 0.5 : W * 0.74;
-        y = (contactRect?.top ?? 0) + H * (mobile ? 0.12 : 0.1) + (1 - rise) * H * 0.15;
+        y = (contactRect?.top ?? 0) + H * (mobile ? 0.2 : 0.1) + (1 - rise) * H * 0.15;
         z = -2.5;
-        radius = Math.min(W, H) * (mobile ? 0.3 : 0.26);
+        radius = Math.min(W, H) * (mobile ? 0.26 : 0.26);
       } else {
         const e = smooth(0, 1, p);
-        x = mobile ? W * 0.5 : W * (0.7 + 0.06 * e);
-        y = mobile ? H * (0.34 - 0.1 * e) : H * (0.46 - 0.08 * e);
+        // On a phone the planet takes the band above the headline.
+        x = mobile ? W * 0.58 : W * (0.7 + 0.06 * e);
+        y = mobile ? H * (0.2 - 0.06 * e) : H * (0.46 - 0.08 * e);
         z = -5.5 * e;
-        radius = (mobile ? W * 0.36 : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
+        radius = (mobile ? W * 0.27 : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
       }
       place.at(x, y, z, anchor);
       root.position.copy(anchor);

@@ -656,6 +656,7 @@ dialog[open]::backdrop { animation: fade-in 0.5s ease; }
   .work-end { width: 70vw; scroll-snap-align: center; }
   .work-status .work-hint { display: none; }
   .hero { padding-bottom: 110px; }
+  html.has-gl .contact-inner { padding-top: 30vh; }
   .hero-coords { display: none; }
   .hero-actions .button { min-height: 46px; padding: 0 18px; }
   .pass-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
