@@ -155,13 +155,21 @@ export function runPreloader(onReveal: () => void) {
   }
   const words = ["Folding the paper", "Checking the wind", "Cleared for take-off"];
   const state = { p: 0 };
-  const fonts = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 1800))]);
+  const fonts = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 1200))]);
+  // A second page view in the same visit gets a quick count.
+  let seen = false;
+  try {
+    seen = sessionStorage.getItem("as-preloaded") === "1";
+    sessionStorage.setItem("as-preloaded", "1");
+  } catch {
+    /* storage may be blocked */
+  }
   const name = pre.querySelector(".preloader-name");
   gsap.from(name, { yPercent: 40, opacity: 0, duration: 0.9, ease: "power3.out" });
   const tl = gsap.timeline({ paused: true });
   tl.to(state, {
     p: 100,
-    duration: 1.25,
+    duration: seen ? 0.35 : 0.85,
     ease: "power2.inOut",
     onUpdate: () => {
       const v = Math.round(state.p);
@@ -171,7 +179,7 @@ export function runPreloader(onReveal: () => void) {
     },
   });
   tl.add(() => finish(), "+=0.05");
-  tl.fromTo(pre, { clipPath: "inset(0% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 100% 0%)", duration: 0.95, ease: "power4.inOut" }, "<");
+  tl.fromTo(pre, { clipPath: "inset(0% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 100% 0%)", duration: 0.8, ease: "power4.inOut" }, "<");
   tl.to(name, { yPercent: -60, opacity: 0, duration: 0.6, ease: "power3.in" }, "<");
   tl.add(() => {
     pre.hidden = true;

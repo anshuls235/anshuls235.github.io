@@ -48,6 +48,30 @@ function clock() {
   return () => clearInterval(id);
 }
 
+/**
+ * One-shot entrances run off an IntersectionObserver rather than a
+ * ScrollTrigger each: dozens fewer triggers to measure on every refresh.
+ * `inset` is how far above the bottom of the screen the element must be.
+ */
+function revealOnce(els: Iterable<Element>, inset: string, make: (el: Element) => gsap.core.Animation) {
+  const tweens = new Map<Element, gsap.core.Animation>();
+  const io = new IntersectionObserver(
+    (entries) =>
+      entries.forEach((e) => {
+        // Elements already scrolled past play too.
+        if (!e.isIntersecting && e.boundingClientRect.top > 0) return;
+        io.unobserve(e.target);
+        tweens.get(e.target)?.play();
+      }),
+    { rootMargin: `0px 0px -${inset} 0px` },
+  );
+  for (const el of els) {
+    tweens.set(el, make(el).pause());
+    io.observe(el);
+  }
+  return () => io.disconnect();
+}
+
 export function bindPage() {
   const offs: (() => void)[] = [clock(), initModelUi(), bindMagnetic()];
   const isStill = still();
@@ -84,41 +108,36 @@ export function bindPage() {
     }
 
     /* ----- Headlines rise line by line ----- */
-    document.querySelectorAll<HTMLElement>("[data-lines]").forEach((el) => {
-      gsap.from(el.querySelectorAll(".line-inner"), {
-        yPercent: 118,
-        rotate: 3,
-        duration: 1.25,
-        ease: "expo.out",
-        stagger: 0.08,
-        scrollTrigger: { trigger: el, start: "top 88%", once: true },
-      });
-    });
+    offs.push(
+      revealOnce(document.querySelectorAll("[data-lines]"), "12%", (el) =>
+        gsap.from(el.querySelectorAll(".line-inner"), { yPercent: 118, rotate: 3, duration: 1.25, ease: "expo.out", stagger: 0.08 }),
+      ),
+    );
     /* ----- Supporting pieces fade up ----- */
-    document.querySelectorAll<HTMLElement>("[data-reveal]").forEach((el) => {
-      // Pieces with their own scrubbed entrance would fight a second tween.
-      if (el.matches(".stats, [data-tilt], .passport-id")) return;
-      gsap.from(el, { y: 46, opacity: 0, duration: 1.1, ease: "power3.out", scrollTrigger: { trigger: el, start: "top 90%", once: true }, clearProps: "transform,opacity" });
-    });
+    // Pieces with their own scrubbed entrance would fight a second tween.
+    const reveals = [...document.querySelectorAll("[data-reveal]")].filter((el) => !el.matches(".stats, [data-tilt], .passport-id"));
+    offs.push(revealOnce(reveals, "10%", (el) => gsap.from(el, { y: 46, opacity: 0, duration: 1.1, ease: "power3.out", clearProps: "transform,opacity" })));
     /* ----- Reading lights the words as you go ----- */
     document.querySelectorAll<HTMLElement>("[data-words]").forEach((el) => {
       const words = splitWords(el);
       gsap.fromTo(words, { opacity: 0.14 }, { opacity: 1, ease: "none", stagger: 0.05, scrollTrigger: { trigger: el, start: "top 82%", end: "bottom 50%", scrub: 0.6 } });
     });
     /* ----- Numbers count up ----- */
-    document.querySelectorAll<HTMLElement>("[data-count]").forEach((el) => {
-      const final = Number(el.dataset.count);
-      const state = { v: 0 };
-      el.textContent = formatCount(el, 0);
-      gsap.to(state, {
-        v: final,
-        duration: 2,
-        ease: "power3.out",
-        onUpdate: () => (el.textContent = formatCount(el, state.v)),
-        onComplete: () => (el.textContent = formatCount(el, final)),
-        scrollTrigger: { trigger: el, start: "top 92%", once: true },
-      });
-    });
+    offs.push(
+      revealOnce(document.querySelectorAll<HTMLElement>("[data-count]"), "8%", (node) => {
+        const el = node as HTMLElement;
+        const final = Number(el.dataset.count);
+        const state = { v: 0 };
+        el.textContent = formatCount(el, 0);
+        return gsap.to(state, {
+          v: final,
+          duration: 2,
+          ease: "power3.out",
+          onUpdate: () => (el.textContent = formatCount(el, state.v)),
+          onComplete: () => (el.textContent = formatCount(el, final)),
+        });
+      }),
+    );
 
     /* ----- Hero: the copy lifts away as the about card slides over ----- */
     const hero = document.querySelector<HTMLElement>(".hero");
@@ -210,6 +229,15 @@ export function bindPage() {
     };
     ScrollTrigger.create({ trigger: body, start: "top bottom", end: "bottom top", onUpdate: update, onRefresh: update });
     update();
+    // On phones the year sits over the stops; let it go before the next section's heading arrives.
+    const stage = document.querySelector<HTMLElement>(".journey-stage");
+    if (stage) {
+      const mm = gsap.matchMedia();
+      mm.add("(max-width: 760px)", () => {
+        gsap.fromTo(stage, { autoAlpha: 1 }, { autoAlpha: 0, ease: "none", immediateRender: false, scrollTrigger: { trigger: body, start: "bottom 80%", end: "bottom 40%", scrub: true } });
+      });
+      offs.push(() => mm.revert());
+    }
     if (instant) return;
     stops.forEach((s) => {
       const pass = s.querySelector(".pass");

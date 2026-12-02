@@ -57,10 +57,7 @@ function planetMaterial() {
         // Cloud wisps catch the light on the day side.
         float cloud = smoothstep(0.15, 0.55, fbm(q * 2.6 + vec3(uTime * 0.02, 0.0, 0.0)));
         base = mix(base, vec3(0.92, 0.86, 0.76), cloud * 0.55 * day);
-        // In the light theme the globe reads as printed paper: lit everywhere, inked land.
-        vec3 paper = mix(vec3(0.86, 0.82, 0.75), mix(vec3(0.58, 0.44, 0.3), vec3(0.36, 0.24, 0.14), smoothstep(0.0, 0.5, swirl)), isLand);
-        base = mix(base, paper, uLight);
-        vec3 col = base * mix(0.035 + 1.05 * day, 0.62 + 0.42 * day, uLight);
+        vec3 col = base * (0.035 + 1.05 * day);
         // City lights on the night side: sparse warm dots on land.
         vec2 sph = vec2(atan(q.z, q.x), asin(clamp(q.y, -1.0, 1.0)));
         vec2 cell = floor(sph * vec2(70.0, 70.0));
@@ -68,11 +65,38 @@ function planetMaterial() {
         float h = hash12(cell);
         float dotMask = step(0.86, h) * smoothstep(0.32, 0.0, length(f)) * isLand;
         float night = 1.0 - smoothstep(-0.25, 0.2, lit);
-        col += mix(vec3(1.0, 0.62, 0.25) * (1.4 + 1.6 * step(0.97, h)), vec3(-0.35, -0.3, -0.25), uLight) * dotMask * night;
+        col += vec3(1.0, 0.62, 0.25) * (1.4 + 1.6 * step(0.97, h)) * dotMask * night;
         // Thin bright rim and a terminator glow.
         float fres = pow(1.0 - max(dot(normalize(vN), vView), 0.0), 3.0);
         col += mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.55), day) * fres * (0.12 + 1.1 * day);
         col += vec3(1.0, 0.35, 0.1) * smoothstep(0.2, 0.0, abs(lit)) * 0.08;
+
+        // Light theme: an engraved paper globe. Warm paper, a fine graticule,
+        // inked coastlines, contour lines over the land and a halftone stipple.
+        if (uLight > 0.001) {
+          vec3 paperCol = vec3(0.955, 0.93, 0.875);
+          vec3 ink = vec3(0.30, 0.20, 0.11);
+          vec3 goldInk = vec3(0.70, 0.45, 0.16);
+          float lw = max(fwidth(land), 1e-4);
+          float coast = 1.0 - smoothstep(0.0, lw * 1.6, abs(land - 0.05));
+          float iso = land * 11.0;
+          float isoD = abs(fract(iso + 0.5) - 0.5);
+          float contour = (1.0 - smoothstep(0.0, min(fwidth(iso), 0.25) * 1.1, isoD)) * smoothstep(0.06, 0.12, land);
+          vec2 g = sph / 0.2617994;
+          vec2 gd = abs(fract(g + 0.5) - 0.5);
+          vec2 gw = min(fwidth(g), vec2(0.08));
+          float grat = max(1.0 - smoothstep(0.0, gw.x, gd.x), 1.0 - smoothstep(0.0, gw.y, gd.y));
+          float stipple = smoothstep(0.3, 0.12, length(f)) * isLand * (0.25 + 0.5 * smoothstep(0.2, 0.6, swirl));
+          vec3 lc = mix(paperCol, vec3(0.90, 0.83, 0.71), isLand * 0.7);
+          lc = mix(lc, goldInk, grat * 0.22 * (1.0 - isLand * 0.5));
+          lc = mix(lc, goldInk, stipple * 0.35);
+          lc = mix(lc, goldInk, contour * 0.45);
+          lc = mix(lc, ink, coast * 0.9);
+          float shade = 0.72 + 0.28 * smoothstep(-0.5, 0.9, lit);
+          lc *= shade;
+          lc += vec3(1.0, 0.9, 0.72) * fres * 0.35 * day;
+          col = mix(col, lc, uLight);
+        }
         gl_FragColor = vec4(col, uOpacity);
       }`,
   });
