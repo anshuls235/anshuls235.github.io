@@ -1,4 +1,4 @@
-// Prologue: a night planet with city lights, a ring of orbiting particles and
+// Prologue: a banded gas giant at dusk, a ring of orbiting particles and
 // a paper plane circling it. It recedes as the about card slides over, and
 // comes back for the last chapter.
 import * as THREE from "three";
@@ -57,6 +57,8 @@ function planetMaterial() {
       uOpacity: { value: 1 },
       uLightDir: { value: new THREE.Vector3(-0.6, 0.45, 0.65).normalize() },
       uLight: { value: 0 },
+      uPole: { value: new THREE.Vector3(0, 1, 0) },
+      uSunObj: { value: new THREE.Vector3(-0.6, 0.45, 0.65).normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vObj;
@@ -74,94 +76,71 @@ function planetMaterial() {
       uniform float uOpacity;
       uniform vec3 uLightDir;
       uniform float uLight;
+      uniform vec3 uPole;
+      uniform vec3 uSunObj;
       varying vec3 vObj;
       varying vec3 vN;
       varying vec3 vView;
       ${NOISE}
       void main() {
+        // A ringed gas giant: soft bands of gold, amber, rose and cream that
+        // flow at different speeds by latitude, lit low from one side.
         vec3 p = normalize(vObj);
-        float c = cos(uTime * 0.05), s = sin(uTime * 0.05);
-        vec3 q = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
-        float land = fbm(q * 1.1 + 3.0) + 0.04;
-        float swirl = fbm(q * 3.4 + vec3(0.0, uTime * 0.03, land * 1.5));
+        vec3 pole = normalize(uPole);
+        float lat = dot(p, pole);
+        vec3 e1 = normalize(cross(pole, abs(pole.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0)));
+        vec3 e2 = cross(pole, e1);
+        float lon = atan(dot(p, e2), dot(p, e1));
+        float rho = sqrt(max(1.0 - lat * lat, 0.0));
+        // Neighbouring bands drift against each other.
+        float drift = uTime * (0.035 + 0.025 * sin(lat * 7.0));
+        vec3 q = vec3(cos(lon + drift) * rho, lat, sin(lon + drift) * rho);
+        // Domain-warped flow: long, smooth eddies stretched along the bands.
+        vec3 w = vec3(fbm(q * vec3(1.6, 4.5, 1.6) + vec3(0.0, uTime * 0.01, 3.0)),
+                      fbm(q * vec3(1.6, 4.5, 1.6) + vec3(5.2, 1.3, uTime * 0.012)), 0.0);
+        float v = lat * 6.0 + 0.7 * sin(lat * 2.6 + 0.4) + w.x * 0.28 + 0.08 * fbm(q * vec3(3.0, 16.0, 3.0) + vec3(w.y * 2.0, 0.0, 1.0));
+        float t1 = 0.5 + 0.5 * sin(v * 2.3 + 0.6) * (0.6 + 0.4 * sin(v * 0.83 + 2.0));
+        float t2 = 0.5 + 0.5 * sin(v * 5.1 + 1.7 + w.y * 0.8);
+        vec3 amber = vec3(0.88, 0.57, 0.3);
+        vec3 gold = vec3(0.97, 0.76, 0.46);
+        vec3 rose = vec3(0.8, 0.53, 0.46);
+        vec3 cream = vec3(0.99, 0.90, 0.74);
+        vec3 base = mix(mix(amber, rose, t1), mix(gold, cream, t1), smoothstep(0.2, 0.8, t2));
+        // Fine streaks within each band, never hard-edged.
+        base *= 0.95 + 0.07 * fbm(q * vec3(4.0, 40.0, 4.0) + vec3(w.x, 0.0, uTime * 0.02));
+        // Deep violet towards the poles, like the dusk sky reflected.
+        base = mix(base, vec3(0.34, 0.22, 0.38), smoothstep(0.55, 0.95, abs(lat)) * 0.75);
+
         vec3 N = normalize(vN);
         float lit = dot(N, uLightDir);
-        float isLand = smoothstep(0.02, 0.08, land);
-        float fres = pow(1.0 - max(dot(N, vView), 0.0), 3.0);
-        float day = smoothstep(-0.08, 0.55, lit);
-        vec2 sph = vec2(atan(q.z, q.x), asin(clamp(q.y, -1.0, 1.0)));
-
-        // Dusk: the sun sits low over the viewer's shoulder, so most of the
-        // disc is in daylight: deep teal seas, desert gold and sandstone land,
-        // drifting cloud, with the night side and its city lights on the far edge.
-        vec3 sunCol = vec3(1.0, 0.86, 0.66);
-        float wrap = clamp((lit + 0.28) / 1.28, 0.0, 1.0);
-        float shore = smoothstep(-0.25, 0.04, land);
-        vec3 ocean = mix(vec3(0.025, 0.085, 0.19), vec3(0.05, 0.25, 0.33), shore);
-        // Pale sand on the coasts, deepening to red sandstone inland.
-        float tone = snoise(q * 2.3 + 1.0) * 0.5 + 0.5;
-        vec3 ground = mix(vec3(0.82, 0.63, 0.40), vec3(0.58, 0.33, 0.18), smoothstep(0.06, 0.42, land + tone * 0.12));
-        ground = mix(ground, vec3(0.36, 0.30, 0.17), smoothstep(0.55, 0.85, tone) * smoothstep(0.1, 0.3, land) * 0.45);
-        float ridge = 1.0 - abs(snoise(q * 9.0 + land * 3.0));
-        ground *= 0.9 + 0.16 * ridge * ridge;
-        ground = mix(ground, vec3(0.93, 0.9, 0.85), smoothstep(0.8, 0.93, abs(q.y)) * 0.85);
-        vec3 base = mix(ocean, ground, isLand);
-        // Clouds turn a little faster than the ground beneath them.
-        float c2 = cos(uTime * 0.075), s2 = sin(uTime * 0.075);
-        vec3 qc = vec3(c2 * p.x - s2 * p.z, p.y, s2 * p.x + c2 * p.z);
-        float cloud = smoothstep(0.05, 0.55, fbm(qc * vec3(1.7, 3.6, 1.7) + vec3(5.0, 0.0, swirl * 0.35))) * 0.75;
-        // Sunlight, plus a little violet fill from the dusk sky on the shadow side.
-        vec3 col = base * (sunCol * 1.12 * pow(wrap, 1.6) + vec3(0.07, 0.05, 0.12));
-        col = mix(col, vec3(0.98, 0.93, 0.86) * (0.04 + 0.86 * pow(wrap, 1.1)), cloud);
-        // Sun glinting off open water.
+        float mu = max(dot(N, vView), 0.0);
+        float fres = pow(1.0 - mu, 3.0);
+        vec3 sunCol = vec3(1.0, 0.88, 0.7);
+        float wrap = clamp((lit + 0.2) / 1.2, 0.0, 1.0);
+        // The rings shade the planet: follow the sun ray to the ring plane.
+        vec3 L = normalize(uSunObj);
+        float lp = dot(L, pole);
+        float shadow = 0.0;
+        if (abs(lp) > 0.002) {
+          float tt = -lat / lp;
+          float r = length(p + tt * L);
+          float rt = (r - 1.4) / 0.7;
+          shadow = step(0.0, tt) * smoothstep(-0.04, 0.04, rt) * (1.0 - smoothstep(0.92, 1.0, rt));
+          // The Cassini-like gap in the ring lets a line of light through.
+          shadow *= 1.0 - (1.0 - smoothstep(0.0, 0.015, abs(rt - 0.62) - 0.025)) * 0.8;
+        }
+        vec3 col = base * (sunCol * 1.0 * pow(wrap, 1.35) * (1.0 - 0.6 * shadow) + vec3(0.06, 0.045, 0.11));
+        // Gas giants darken gently towards the limb.
+        col *= 0.78 + 0.22 * pow(mu, 0.35);
+        // A warm ember line along the terminator.
+        col += vec3(1.0, 0.42, 0.2) * smoothstep(0.22, 0.0, abs(lit - 0.0)) * 0.07;
+        // A soft sheen where the sun catches the cloud tops.
         vec3 H = normalize(uLightDir + vView);
-        col += sunCol * pow(max(dot(N, H), 0.0), 110.0) * (1.0 - isLand) * (1.0 - cloud) * 0.5;
-        // The terminator burns ember orange, like dusk seen from orbit.
-        col += vec3(1.0, 0.36, 0.1) * smoothstep(0.2, 0.0, abs(lit - 0.02)) * 0.1;
-
-        // City lights cluster into metros and the roads between them.
-        float metro = smoothstep(0.0, 0.35, fbm(q * 5.0 + 11.0)) * isLand;
-        float roads = smoothstep(0.85, 1.0, 1.0 - abs(snoise(q * 14.0 + 4.0))) * metro;
-        vec2 grid = sph * vec2(210.0, 210.0);
-        vec2 cell = floor(grid);
-        vec2 f = fract(grid) - 0.5;
-        float h = hash12(cell);
-        float dotMask = step(1.0 - 0.42 * metro, h) * smoothstep(0.3, 0.0, length(f));
-        float night = (1.0 - smoothstep(-0.2, 0.06, lit)) * (1.0 - cloud * 0.7);
-        col += vec3(1.0, 0.64, 0.28) * dotMask * night * (0.8 + 1.8 * step(0.985, h));
-        col += vec3(1.0, 0.52, 0.18) * (metro * metro * 0.035 + roads * 0.16) * night;
-
+        col += sunCol * pow(max(dot(N, H), 0.0), 24.0) * 0.08 * (1.0 - shadow);
         // Air at the limb: pale gold on the day side, rose towards the night.
         float sunward = smoothstep(-0.3, 0.6, lit);
-        vec3 air = mix(vec3(1.0, 0.42, 0.36), vec3(1.0, 0.84, 0.62), sunward);
-        col += air * (fres * 0.8 + fres * fres * 0.45) * (0.12 + 0.88 * sunward);
-
-        // Light theme: an engraved paper globe. Warm paper, a fine graticule,
-        // inked coastlines, contour lines over the land and a halftone stipple.
-        if (uLight > 0.001) {
-          vec3 paperCol = vec3(0.955, 0.93, 0.875);
-          vec3 ink = vec3(0.30, 0.20, 0.11);
-          vec3 goldInk = vec3(0.70, 0.45, 0.16);
-          float lw = max(fwidth(land), 1e-4);
-          float coast = 1.0 - smoothstep(0.0, lw * 1.6, abs(land - 0.05));
-          float iso = land * 11.0;
-          float isoD = abs(fract(iso + 0.5) - 0.5);
-          float contour = (1.0 - smoothstep(0.0, min(fwidth(iso), 0.25) * 1.1, isoD)) * smoothstep(0.06, 0.12, land);
-          vec2 g = sph / 0.2617994;
-          vec2 gd = abs(fract(g + 0.5) - 0.5);
-          vec2 gw = min(fwidth(g), vec2(0.08));
-          float grat = max(1.0 - smoothstep(0.0, gw.x, gd.x), 1.0 - smoothstep(0.0, gw.y, gd.y));
-          float stipple = smoothstep(0.3, 0.12, length(f)) * isLand * (0.25 + 0.5 * smoothstep(0.2, 0.6, swirl));
-          vec3 lc = mix(paperCol, vec3(0.90, 0.83, 0.71), isLand * 0.7);
-          lc = mix(lc, goldInk, grat * 0.22 * (1.0 - isLand * 0.5));
-          lc = mix(lc, goldInk, stipple * 0.35);
-          lc = mix(lc, goldInk, contour * 0.45);
-          lc = mix(lc, ink, coast * 0.9);
-          float shade = 0.72 + 0.28 * smoothstep(-0.5, 0.9, lit);
-          lc *= shade;
-          lc += vec3(1.0, 0.9, 0.72) * fres * 0.35 * day;
-          col = mix(col, lc, uLight);
-        }
+        vec3 air = mix(vec3(1.0, 0.45, 0.42), vec3(1.0, 0.86, 0.64), sunward);
+        col += air * (fres * 0.7 + fres * fres * 0.4) * (0.15 + 0.85 * sunward);
         gl_FragColor = vec4(col, uOpacity);
       }`,
   });
@@ -415,6 +394,7 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   let rx = 0;
   let ry = 0;
   let planeAngle = 0;
+  const invSpin = new THREE.Quaternion();
 
   function setTheme(light: boolean) {
     const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
@@ -499,6 +479,10 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       else if (returning) lightDir.set(-0.35 + f.mouse.x * 0.3, 0.62 + f.mouse.y * 0.15, 0.55).normalize();
       else lightDir.set(-0.78 + f.mouse.x * 0.3, 0.45 + f.mouse.y * 0.2, 0.42).normalize();
       pMat.uniforms.uLightDir.value.copy(lightDir);
+      // The ring plane and the sun in the planet's own frame, for bands and ring shadow.
+      pMat.uniforms.uPole.value.set(0, 1, 0).applyEuler(tilt.rotation);
+      invSpin.copy(spin.quaternion).invert();
+      pMat.uniforms.uSunObj.value.copy(lightDir).applyQuaternion(invSpin);
       SHADOW.centre.value.copy(anchor);
       SHADOW.radius.value = scale;
       SHADOW.sun.value.copy(lightDir);

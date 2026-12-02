@@ -162,7 +162,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     bloom.threshold = isLight ? 0.98 : 0.8;
     bloom.strength = isLight ? 0.3 : 0.62;
     bloom.radius = isLight ? 0.3 : 0.5;
-    finish.uniforms.uVignette.value = isLight ? 0.32 : 0.18;
+    finish.uniforms.uVignette.value = isLight ? 0.32 : 0.12;
     finish.uniforms.uLight.value = isLight ? 1 : 0;
     dirty = true;
   }

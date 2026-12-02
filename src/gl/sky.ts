@@ -84,6 +84,9 @@ export function createSky(scene: THREE.Scene) {
         float haze = snoise(vec3(p * vec2(0.9, 2.2), uTime * 0.02)) * 0.6 + snoise(vec3(p * vec2(2.3, 4.5) + 7.0, uTime * 0.035)) * 0.4;
         col *= 0.92 + 0.12 * haze;
         col += uHorizon * smoothstep(0.3, 0.0, y) * (0.08 + 0.06 * haze);
+        // The last of the sun along the horizon: a rose band with an ember edge.
+        col += vec3(0.22, 0.07, 0.05) * smoothstep(0.32, 0.0, y) * (0.85 + 0.15 * haze);
+        col += uGlowColor * vec3(0.6, 0.38, 0.2) * exp(-y * 20.0) * 0.22;
         // The sun behind the planet warms the sky around it.
         vec2 d = (vUv - uGlow.xy) * vec2(uAspect, 1.0);
         float r = length(d) / max(uGlow.z, 0.01);

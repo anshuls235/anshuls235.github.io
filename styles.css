@@ -26,8 +26,8 @@
   --bg: #151033;
   --bg-2: #1e1742;
   --ink: #fbf3e6;
-  --ink-2: #ddd3c5;
-  --muted: #bdb2c6;
+  --ink-2: #e6ddd1;
+  --muted: #cfc5d6;
   --line: rgb(255 236 222 / 16%);
   --line-2: rgb(255 236 222 / 30%);
   --gold: #f2b45a;
@@ -257,10 +257,10 @@ html.has-cursor .sky[data-sky-mode="play"], html.has-cursor .sky[data-sky-mode="
 .journey-head .section-head .eyebrow { grid-column: 1 / -1; }
 .journey-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 64px); }
 .journey-stage { position: sticky; top: 0; height: 100vh; height: 100svh; pointer-events: none; }
-.journey-hud { position: absolute; left: 0; bottom: 12vh; display: grid; gap: 6px; }
+.journey-hud { position: absolute; left: 0; bottom: 12vh; display: grid; gap: 6px; text-shadow: 0 0 18px rgb(14 8 36 / 95%), 0 0 6px rgb(14 8 36 / 90%), 0 1px 2px rgb(14 8 36 / 85%); }
 .journey-hud > .mono { color: var(--ink-2); }
 .journey-year { font-family: var(--serif); font-size: clamp(96px, 12vw, 210px); line-height: 0.8; font-weight: 400; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.journey-route { display: flex; gap: 18px; margin-top: 10px; color: var(--ink-2); }
+.journey-route { display: flex; gap: 18px; justify-self: start; margin-top: 10px; padding: 8px 14px; border: 1px solid rgb(255 214 190 / 14%); border-radius: 12px; background: rgb(22 13 46 / 62%); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink-2); }
 .journey-route li { display: grid; gap: 2px; transition: color 0.4s; }
 .journey-route li i { font-style: normal; font-size: 10px; }
 .journey-route li.is-on { color: var(--gold-text); }
