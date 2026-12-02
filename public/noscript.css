@@ -1,0 +1,3 @@
+/* Without JavaScript there is no intro to wait for: show the page at once. */
+.preloader, .cursor, .stage { display: none !important; }
+html.is-loading, html.is-loading body { overflow: auto !important; }
