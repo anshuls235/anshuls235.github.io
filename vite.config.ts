@@ -17,6 +17,7 @@ export default defineConfig(({ mode, command }) => {
         "VITE_SUPABASE_URL",
         "VITE_SUPABASE_PUBLISHABLE_KEY",
         "VITE_ANALYTICS_ENABLED",
+        "VITE_SITE_URL",
       ].includes(name)
     )
       throw new Error(
@@ -30,7 +31,7 @@ export default defineConfig(({ mode, command }) => {
   const base = env.BASE_PATH || "/";
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(base))
     throw new Error("BASE_PATH must start and end with /");
-  const site = new URL(env.SITE_URL || `https://anshuls235.github.io${base}`);
+  const site = new URL(env.SITE_URL || env.VITE_SITE_URL || `https://anshuls235.github.io${base}`);
   if (
     site.protocol !== "https:" ||
     site.search ||

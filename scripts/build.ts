@@ -3,7 +3,8 @@ import { copyFile, writeFile, readFile } from "node:fs/promises";
 import { validateSnapshot } from "../src/lib/content";
 const env = { ...loadEnv("production", process.cwd(), ""), ...process.env };
 const base = env.BASE_PATH || "/";
-const site = env.SITE_URL || `https://anshuls235.github.io${base}`;
+// VITE_SITE_URL is the canonical URL a Vercel project sets; SITE_URL wins.
+const site = new URL(env.SITE_URL || env.VITE_SITE_URL || `https://anshuls235.github.io${base}`).href;
 const snapshot = validateSnapshot(
   JSON.parse(await readFile("src/content/fallback.json", "utf8")),
 );
