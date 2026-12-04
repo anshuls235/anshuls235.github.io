@@ -273,7 +273,6 @@ html:not(.js) .carousel-ctl { display: none; }
 .cbtn:hover:not(:disabled) { background: rgb(255 255 255 / 9%); border-color: var(--teal); }
 .cbtn:disabled { opacity: .35; cursor: default; }
 .cbtn:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
-.cbtn-order { min-width: 132px; }
 .hold-rack { --rail: 44px; --gap: clamp(14px, 1.8vw, 28px); --edge: 18px; list-style: none; display: flex; gap: var(--gap); margin: 0 calc(var(--edge) * -1); padding: 6px var(--edge) 34px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--edge); scrollbar-width: thin; scrollbar-color: rgb(112 255 223 / 45%) rgb(255 255 255 / 6%); mask: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--fade)), transparent); --fade: 72px; }
 .hold-rack.at-end { --fade: var(--edge); }
 .tag-slot { position: relative; flex: 0 0 clamp(224px, 20vw, 262px); padding-top: var(--rail); display: flex; justify-content: center; scroll-snap-align: start; }
@@ -289,6 +288,9 @@ html:not(.js) .carousel-ctl { display: none; }
 .tag-slot:nth-child(4n + 3) .tag { rotate: -.9deg; }
 .tag-slot:nth-child(4n + 4) .tag { rotate: 2.6deg; }
 .tag:hover { box-shadow: 0 1px 0 rgb(255 255 255 / 60%) inset, 0 -1px 0 rgb(0 0 0 / 12%) inset, 0 26px 34px -18px #000, 0 5px 12px -5px rgb(0 0 0 / 58%); }
+.js .hold-rack .tag { -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+.hold-rack.dragging, .hold-rack.dragging .tag { cursor: grabbing; }
+.hold-rack.swaying .tag-swing { will-change: transform; }
 .tag:focus-visible { outline: 2px solid var(--teal); outline-offset: 5px; }
 .tag-hole { position: absolute; left: calc(50% - 7px); top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px #c6bea9, 0 0 0 5px rgb(0 0 0 / 15%), inset 0 2px 3px #000; }
 .tag-band { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; margin: 0 -18px 4px; padding: 6px 18px; background: var(--tc); font: 600 9.5px/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: #0a1114; }

@@ -1,18 +1,19 @@
+import { body, LIMIT, settled, step, type Body } from "./sway";
+
 // 03b The hold: a baggage belt. The tags hang from one rail in a single row,
 // newest first, however many projects there are. The row scrolls sideways
 // (swipe, trackpad, the scrollbar, the arrow buttons, or the arrow keys once a
-// tag has focus) and snaps one bag at a time. Shuffle sends the bags round in
-// a random order; the same button then puts them back newest first.
+// tag has focus) and snaps one bag at a time.
 //
 // Motion: the tags drop onto the rail once, the first time the belt comes into
-// view, and a tag swings on its strap when a mouse brushes past it. Reduced
-// motion skips all of it, and nothing here runs a frame loop.
+// view. After that each tag is a pendulum on its strap (see sway.ts): it swings
+// when the belt moves, when a mouse brushes it or when it is dragged and
+// tossed, and it knocks its neighbours. A frame loop runs only while a tag is
+// moving. Reduced motion skips all of it.
 export function bindHold(section: HTMLElement, still: () => boolean) {
   const rack = section.querySelector<HTMLElement>(".hold-rack");
   if (!rack || typeof rack.animate !== "function") return () => {};
   const count = section.querySelector<HTMLElement>("[data-count]");
-  const said = section.querySelector<HTMLElement>("[data-said]");
-  const order = section.querySelector<HTMLButtonElement>("[data-order]");
   const prev = section.querySelector<HTMLButtonElement>('[data-step="-1"]');
   const next = section.querySelector<HTMLButtonElement>('[data-step="1"]');
   const slots = () => [...rack.querySelectorAll<HTMLElement>(".tag-slot")];
@@ -47,7 +48,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
   let pending = 0;
   on(rack, "scroll", () => { clearTimeout(pending); pending = window.setTimeout(update, 60); }, { passive: true });
   on(rack, "scrollend" as keyof HTMLElementEventMap, update);
-  const ro = new ResizeObserver(update);
+  const ro = new ResizeObserver(() => { update(); dirty = true; });
   ro.observe(rack);
   update();
 
@@ -74,27 +75,135 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
   // scroller. An up/down wheel still scrolls the page as usual.
   on(rack, "wheel", (ev) => { if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) ev.stopPropagation(); }, { passive: true });
 
-  /* ---- A tag swings when a mouse brushes it ---- */
-  const brush = (ev: PointerEvent) => {
-    if (ev.pointerType !== "mouse" || still() || busy) return;
-    const el = ev.currentTarget as HTMLElement;
-    if (el.getAnimations().some((a) => a.playState === "running")) return;
-    const r = el.getBoundingClientRect();
-    const push = ev.movementX || (ev.clientX < r.left + r.width / 2 ? 3 : -3);
-    const a = Math.max(-4.5, Math.min(4.5, -push * 0.4)) || 2;
-    el.animate(
-      [
-        { transform: "rotate(0deg)" },
-        { transform: `rotate(${a}deg)`, offset: 0.2 },
-        { transform: `rotate(${-a * 0.55}deg)`, offset: 0.46 },
-        { transform: `rotate(${a * 0.26}deg)`, offset: 0.7 },
-        { transform: `rotate(${-a * 0.08}deg)`, offset: 0.88 },
-        { transform: "rotate(0deg)" },
-      ],
-      { duration: 1600, easing: "cubic-bezier(.37,0,.63,1)" },
-    );
+  /* ---- The tags hang on straps and obey a little physics ---- */
+  // A frame loop runs only while something is swinging, and stops itself
+  // once every tag has settled. Reduced motion turns all of it off.
+  const swings = slots().map((s) => s.querySelector<HTMLElement>(".tag-swing")!);
+  const bodies: Body[] = swings.map(() => body());
+  const straps: number[] = [];
+  const shownA = swings.map(() => 0);
+  let dirty = true;
+  const measure = () => {
+    dirty = false;
+    const mid = (el: HTMLElement) => el.parentElement!.offsetLeft + el.offsetLeft + el.offsetWidth / 2;
+    swings.forEach((el, i) => {
+      const b = bodies[i];
+      b.hw = el.offsetWidth / 2;
+      b.y0 = el.offsetTop - 9; // the strap's pivot sits 9px below the top of the slot
+      b.y1 = b.y0 + el.offsetHeight;
+      b.tilt = parseFloat(getComputedStyle(el.firstElementChild!).rotate) || 0;
+      if (swings[i + 1]) straps[i] = mid(swings[i + 1]) - mid(el);
+    });
   };
-  rack.querySelectorAll<HTMLElement>(".tag-swing").forEach((el) => on(el, "pointerenter", brush));
+  let raf = 0, last = 0, sPrev = rack.scrollLeft, vPrev = 0, vel = 0, moved = 0;
+  const paint = () => {
+    bodies.forEach((b, i) => {
+      if (Math.abs(b.a - shownA[i]) < 0.02) return;
+      shownA[i] = b.a;
+      swings[i].style.setProperty("rotate", `${b.a.toFixed(2)}deg`);
+    });
+  };
+  const rest = () => {
+    raf = 0;
+    bodies.forEach((b, i) => { b.a = b.w = 0; shownA[i] = 0; swings[i].style.removeProperty("rotate"); });
+    sPrev = rack.scrollLeft;
+    vPrev = vel = 0;
+    rack.classList.remove("swaying");
+  };
+  const tick = (now: number) => {
+    if (still()) return rest();
+    const dt = Math.min(0.033, Math.max(0.004, (now - last) / 1000));
+    last = now;
+    const s = rack.scrollLeft;
+    const v = vPrev + ((s - sPrev) / dt - vPrev) * 0.5;
+    sPrev = s;
+    const accel = (v - vPrev) / dt;
+    vPrev = v;
+    vel = v;
+    // The belt carries the rails; when it speeds up the tags lag behind.
+    const push = Math.max(-2200, Math.min(2200, -accel * 0.2));
+    step(bodies, straps, dt, push);
+    paint();
+    if (!drag && settled(bodies) && Math.abs(vel) < 2 && now - moved > 160) return rest();
+    raf = requestAnimationFrame(tick);
+  };
+  const wake = () => {
+    if (raf || still()) return;
+    if (dirty) measure();
+    // sPrev still holds where the belt was when it last came to rest, so the
+    // move that woke us counts.
+    last = performance.now() - 16;
+    rack.classList.add("swaying");
+    raf = requestAnimationFrame(tick);
+  };
+  on(rack, "scroll", () => { moved = performance.now(); wake(); }, { passive: true });
+
+  // A mouse brushing past nudges the tag the way the mouse was going.
+  const brush = (ev: PointerEvent) => {
+    if (ev.pointerType !== "mouse" || still() || drag) return;
+    const i = swings.indexOf(ev.currentTarget as HTMLElement);
+    if (i < 0) return;
+    const r = swings[i].getBoundingClientRect();
+    const dx = ev.movementX || (ev.clientX < r.left + r.width / 2 ? 4 : -4);
+    bodies[i].w += Math.max(-46, Math.min(46, -dx * 5));
+    wake();
+  };
+  swings.forEach((el) => on(el, "pointerenter", brush));
+
+  // Grab a tag with a mouse or pen and it follows the pointer round its
+  // strap; let go and it flies on with the speed it had. A press that never
+  // moves is still a click and opens the tag. Touch keeps swiping the belt.
+  let press: { id: number; x: number; y: number; i: number } | null = null;
+  let drag: { i: number; px: number; py: number; from: number; base: number } | null = null;
+  let swallow = 0;
+  const angleAt = (d: NonNullable<typeof drag>, x: number, y: number) => -Math.atan2(x - d.px, y - d.py) * (180 / Math.PI);
+  on(rack, "pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.pointerType === "touch" || still()) return;
+    const slot = (ev.target as HTMLElement).closest<HTMLElement>(".tag-slot");
+    const i = slot ? slots().indexOf(slot) : -1;
+    if (i < 0) return;
+    press = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, i: swings.indexOf(slot!.querySelector<HTMLElement>(".tag-swing")!) };
+  });
+  on(rack, "pointermove", (ev) => {
+    if (!press || ev.pointerId !== press.id) return;
+    if (!drag) {
+      if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) < 7) return;
+      const slot = swings[press.i].parentElement!.getBoundingClientRect();
+      drag = { i: press.i, px: slot.left + slot.width / 2, py: slot.top + 9, from: 0, base: bodies[press.i].a };
+      drag.from = angleAt(drag, press.x, press.y);
+      try { rack.setPointerCapture(ev.pointerId); } catch { /* the pointer already left */ }
+      bodies[drag.i].held = true;
+      bodies[drag.i].t = bodies[drag.i].a;
+      rack.classList.add("dragging");
+      wake();
+    }
+    let turn = angleAt(drag, ev.clientX, ev.clientY) - drag.from;
+    if (turn > 180) turn -= 360;
+    if (turn < -180) turn += 360;
+    bodies[drag.i].t = Math.max(-LIMIT, Math.min(LIMIT, drag.base + turn));
+  });
+  const letGo = (ev: PointerEvent) => {
+    if (!press || ev.pointerId !== press.id) return;
+    if (drag) {
+      bodies[drag.i].held = false;
+      bodies[drag.i].w = Math.max(-260, Math.min(260, bodies[drag.i].w));
+      swallow = performance.now() + 400;
+      rack.classList.remove("dragging");
+      drag = null;
+      wake();
+    }
+    press = null;
+  };
+  on(rack, "pointerup", letGo);
+  on(rack, "pointercancel", letGo);
+  on(rack, "lostpointercapture", letGo);
+  // The click that ends a drag should not open the tag.
+  on(rack, "click", (ev) => {
+    if (performance.now() > swallow) return;
+    swallow = 0;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, { capture: true });
 
   /* ---- Bags drop onto the rail ---- */
   const inView = () => {
@@ -129,49 +238,9 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
     io.observe(rack);
   }
 
-  /* ---- Shuffle, and back to newest first ---- */
-  let shuffled = false, busy = false;
-  const arrange = (list: HTMLElement[]) => {
-    list.forEach((s) => rack.appendChild(s));
-    rack.scrollLeft = 0;
-    update();
-  };
-  const mixed = () => {
-    const list = slots();
-    if (list.length < 2) return list;
-    let out = list;
-    while (out.every((s, i) => s === list[i])) {
-      out = [...list];
-      for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
-    }
-    return out;
-  };
-  on(order, "click", async () => {
-    if (busy || !order) return;
-    shuffled = !shuffled;
-    const list = shuffled ? mixed() : slots().sort((a, b) => Number(a.dataset.rank) - Number(b.dataset.rank));
-    order.textContent = shuffled ? "Newest first" : "Shuffle";
-    rack.setAttribute("aria-label", shuffled ? "Projects, shuffled" : "Projects, newest first");
-    const say = () => { if (said) said.textContent = shuffled ? `Shuffled. ${list[0].querySelector(".tag-title")?.textContent} is first now.` : "Back to newest first."; };
-    if (still()) { arrange(list); say(); return; }
-    busy = true;
-    const lift = inView().map((s) => {
-      const a = s.querySelector<HTMLElement>(".tag-swing")!.animate(
-        [{ transform: "none", opacity: 1 }, { transform: "translateY(-70px) rotate(6deg)", opacity: 0 }],
-        { duration: 260, easing: "cubic-bezier(.5,0,.75,0)", fill: "forwards" },
-      );
-      anims.push(a);
-      return a;
-    });
-    await Promise.all(lift.map((a) => a.finished.catch(() => {})));
-    arrange(list);
-    say();
-    lift.forEach((a) => a.cancel());
-    await drop(inView(), 70);
-    busy = false;
-  });
-
   return () => {
+    cancelAnimationFrame(raf);
+    rest();
     io?.disconnect();
     ro.disconnect();
     clearTimeout(pending);

@@ -248,18 +248,16 @@ function work(content: Content) {
   const n = rest.length;
   const hold = n
     ? `<section id="hold" class="hold" aria-labelledby="hold-h">
-      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${n} more projects, <em>newest first.</em></h2><p class="hold-intro">They come round the belt one bag at a time. Open any tag for the story behind it.</p></header>
+      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${n} more projects, <em>newest first.</em></h2><p class="hold-intro">They come round the belt one bag at a time. Give one a push, or open it for the story behind it.</p></header>
       <div class="carousel">
         <div class="carousel-bar">
           <p class="carousel-count" aria-hidden="true"><b data-count>Bag 1</b> of ${n}</p>
           <div class="carousel-ctl">
-            <button type="button" class="cbtn cbtn-order" data-order>Shuffle</button>
             <button type="button" class="cbtn" data-step="-1" aria-label="Previous bag">←</button>
             <button type="button" class="cbtn" data-step="1" aria-label="Next bag">→</button>
           </div>
         </div>
         <ul class="hold-rack at-start" aria-label="Projects, newest first">${rest.map((p, i) => bagTag(p, i)).join("")}</ul>
-        <p class="sr-only" aria-live="polite" data-said></p>
       </div>
     </section>`
     : "";
