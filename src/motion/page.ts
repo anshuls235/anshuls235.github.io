@@ -62,6 +62,10 @@ function setupHeroStage() {
     last = p;
     const b = heroBeats(p);
     pin.style.setProperty("--out", b.copyOut.toFixed(4));
+    // A device without WebGL still gets the reveal: move the rendered poster
+    // with the same scroll beats, not an independent animation.
+    pin.style.setProperty("--orbit-rise", b.rise.toFixed(4));
+    pin.style.setProperty("--orbit-fade", (1 - b.apron * 0.52).toFixed(4));
     // Title resolve: it settles from slightly large to its size. Only
     // transform and opacity move, so the glyphs never re-rasterise mid-scroll
     // (animated tracking and blur shimmer on high-refresh screens).
@@ -87,10 +91,58 @@ function setupHeroStage() {
   return () => {
     gsap.ticker.remove(frame);
     removeEventListener("resize", onResize);
-    pin.style.removeProperty("--out");
+    ["--out", "--orbit-rise", "--orbit-fade"].forEach((name) => pin.style.removeProperty(name));
     [mark, caption, readouts, apron].forEach((el) => el.removeAttribute("style"));
     if (fitted) mark.style.fontSize = `${fitted.toFixed(1)}px`;
   };
+}
+
+/**
+ * Clear, repeatable movement across the page. Progress is set by scroll
+ * position, not playback time; stop scrolling and every element holds.
+ * Text lands at full visibility. The animation only moves composited elements.
+ */
+function setupChapterMotion() {
+  gsap.utils.toArray<HTMLElement>(".chapter:not(.hero) [data-lines]").forEach((heading) => {
+    const lines = heading.querySelectorAll<HTMLElement>(".line-inner");
+    const block = heading.closest(".section-head") ?? heading.parentElement;
+    const rules = block?.querySelectorAll<HTMLElement>(".eyebrow-rule");
+    const timeline = gsap.timeline({
+      defaults: { ease: "power2.out" },
+      scrollTrigger: {
+        trigger: heading,
+        start: "top 96%",
+        end: "top 62%",
+        scrub: true,
+      },
+    });
+    timeline.fromTo(lines, { yPercent: 70 }, { yPercent: 0, duration: 1, stagger: 0.13 }, 0);
+    if (rules?.length) timeline.fromTo(rules, { scaleX: 0.22 }, { scaleX: 1, duration: 1.1 }, 0);
+  });
+
+  for (const selector of [".about-card", ".stats", ".stop .pass", "[data-board]", ".postcards", ".passport-id", ".starters", ".sky-invite"]) {
+    gsap.utils.toArray<HTMLElement>(selector).forEach((panel) => {
+      // Use its stable parent as the trigger when the panel has its own translate.
+      const trigger = panel.closest("[data-stop]") ?? panel.parentElement ?? panel;
+      gsap.fromTo(panel, { "--settle": 0 }, {
+        "--settle": 1,
+        ease: "power2.out",
+        scrollTrigger: {
+          trigger,
+          start: "top 97%",
+          end: "top 58%",
+          scrub: true,
+        },
+      });
+    });
+  }
+
+  const work = document.querySelector<HTMLElement>("[data-work]");
+  if (work) gsap.fromTo(work, { "--art-reveal": 0 }, {
+    "--art-reveal": 1,
+    ease: "none",
+    scrollTrigger: { trigger: work, start: "top 90%", end: "top 20%", scrub: true },
+  });
 }
 
 export function bindPage() {
@@ -98,7 +150,10 @@ export function bindPage() {
   const isStill = still();
   const ctx = gsap.context(() => {
     // Pins go first, so every trigger below them is measured with the pin's spacing.
-    if (!isStill) setupWork();
+    if (!isStill) {
+      setupWork();
+      setupChapterMotion();
+    }
     /* ----- Chapters: rail and nav follow the reader ----- */
     const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-rail-link], .main-nav a[href^='#']")];
     document.querySelectorAll<HTMLElement>("[data-chapter]").forEach((section) => {

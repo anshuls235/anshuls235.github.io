@@ -1,6 +1,4 @@
-// Page-wide motion: smooth scrolling, the custom cursor, magnetic buttons,
-// the preloader and intro, and the motion switch. Everything here respects
-// prefers-reduced-motion and the on-page pause button.
+// Lenis and ScrollTrigger share one clock. Reader and system preferences take precedence.
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";

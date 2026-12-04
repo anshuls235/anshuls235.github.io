@@ -1,10 +1,12 @@
 # Orbital edition: preview branch
 
-**Design.** Blue-black ink `#090e12`, bone `#f2f3ed`, and glacial teal
-`#7fdfd4`. Scroll draws the planet up into the centre, changes the orbit
-angle, then makes space for the cities. The rest of the page uses the same
-palette and stays readable without entrance animations. The city game has its
-own explicit day/night lighting.
+**Design.** Ink `#090e12` is the backdrop, mineral slate
+`#263d44` defines the surfaces, and glacial teal `#70ffdf` marks primary
+actions and wayfinding. The 70/25/5 balance is a visual guideline, not
+a fixed pixel count; bone-white is a text neutral. Scroll opens the rings,
+then settles in chapter headings, cards and project artwork. Moving elements
+hold when scroll stops; reduced motion removes that choreography. The hero's
+poster also follows the opening beats on devices without WebGL.
 
 **Rendering.** One WebGL draw for the planet, its atmospheric limb, and
 rings, with analytic intersections and derivative-based ring edges. The

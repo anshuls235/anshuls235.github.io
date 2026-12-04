@@ -379,3 +379,40 @@ test('the plane lands in a 3D city that visitors can fly, then hand back to the 
   }
 });
 
+
+test("touch-size screens get scroll choreography even when WebGL is unavailable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind: string, ...args: unknown[]) {
+      if (kind.startsWith("webgl")) return null;
+      return Reflect.apply(getContext, this, [kind, ...args]);
+    } as typeof getContext;
+  });
+  await page.goto("./");
+  const root = page.locator("html");
+  const hero = page.locator(".hero-orbit-fallback");
+  const initial = await hero.evaluate((el) => getComputedStyle(el).transform);
+  await page.evaluate(() => scrollTo({top: 390, behavior: "instant"}));
+  await expect(root).toHaveAttribute("data-motion", "running");
+  await expect.poll(() => hero.evaluate((el) => getComputedStyle(el).transform)).not.toBe(initial);
+
+  const heading = page.locator("#about-heading");
+  const line = heading.locator(".line-inner").first();
+  const position = (distance: number) => heading.evaluate((el, fraction) => {
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - innerHeight * fraction, behavior: "instant" });
+  }, distance);
+  await position(0.83);
+  await expect.poll(() => line.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42)).toBeGreaterThan(2);
+  const held = await line.evaluate((el) => getComputedStyle(el).transform);
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }));
+  await expect(line).toHaveCSS("transform", held);
+  await position(0.50);
+  await expect.poll(() => line.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(root).toHaveAttribute("data-motion", "paused");
+  await expect(line).toHaveCSS("transform", "none");
+});
