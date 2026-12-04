@@ -174,6 +174,22 @@ function barcode(seed: number) {
   while (at < 112) { const w = r(); bars += `<rect x="${at}" width="${w}" height="24"/>`; at += w + r(); }
   return `<svg class="tag-bars" viewBox="0 0 ${at} 24" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
 }
+// Newest first. A project's own start date (or end date) places it. One
+// without dates sits at the start of the stint where it was built, which keeps
+// it below every dated project from that employer; one with no employer goes
+// last. Ties keep the order set in the database.
+export function newestFirst(projects: Project[], experiences: Content["experiences"]) {
+  const stint = new Map<string, string>();
+  for (const x of experiences) {
+    const was = stint.get(x.company);
+    if (x.start_date && (!was || x.start_date < was)) stint.set(x.company, x.start_date);
+  }
+  const key = (p: Project) => p.start_date || p.end_date || (p.organization && stint.get(p.organization)) || "";
+  return [...projects].sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    return ka === kb ? a.sort_order - b.sort_order : ka < kb ? 1 : -1;
+  });
+}
 function bagTag(p: Project, i: number) {
   const c = catOf(p.category);
   const org = p.organization || "Independent";
@@ -181,7 +197,7 @@ function bagTag(p: Project, i: number) {
   const num = String(h % 1e6).padStart(6, "0");
   const when = p.start_date ? month(p.start_date) : "";
   const tools = p.technologies.slice(0, 3).join(", ");
-  return `<li class="tag-slot"><div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
+  return `<li class="tag-slot" data-rank="${i}"><div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
       <span class="tag-hole" aria-hidden="true"></span>
       <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
       <span class="tag-title">${e(p.title)}</span>
@@ -197,7 +213,7 @@ function work(content: Content) {
   const bySlug = new Map(content.projects.map((p) => [p.slug, p]));
   const cases = CASES.filter((c) => bySlug.has(c.slug));
   const flagship = new Set(cases.map((c) => c.slug));
-  const rest = [...content.projects].filter((p) => !flagship.has(p.slug)).sort((a, b) => a.sort_order - b.sort_order);
+  const rest = newestFirst(content.projects.filter((p) => !flagship.has(p.slug)), content.experiences);
   const belt = `<section id="work" class="work" aria-labelledby="work-h" data-cases="${cases.length}">
     <div class="belt-stage">
       <header class="belt-head">
@@ -229,10 +245,22 @@ function work(content: Content) {
       </nav>
     </div>
   </section>`;
-  const hold = rest.length
+  const n = rest.length;
+  const hold = n
     ? `<section id="hold" class="hold" aria-labelledby="hold-h">
-      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${rest.length} more projects, <em>tagged and stowed.</em></h2><p class="hold-intro">Each one carries its own bag tag. Open any tag for the story behind it.</p></header>
-      <ul class="hold-rack">${rest.map((p, i) => bagTag(p, i)).join("")}</ul>
+      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${n} more projects, <em>newest first.</em></h2><p class="hold-intro">They come round the belt one bag at a time. Open any tag for the story behind it.</p></header>
+      <div class="carousel">
+        <div class="carousel-bar">
+          <p class="carousel-count" aria-hidden="true"><b data-count>Bag 1</b> of ${n}</p>
+          <div class="carousel-ctl">
+            <button type="button" class="cbtn cbtn-order" data-order>Shuffle</button>
+            <button type="button" class="cbtn" data-step="-1" aria-label="Previous bag">←</button>
+            <button type="button" class="cbtn" data-step="1" aria-label="Next bag">→</button>
+          </div>
+        </div>
+        <ul class="hold-rack at-start" aria-label="Projects, newest first">${rest.map((p, i) => bagTag(p, i)).join("")}</ul>
+        <p class="sr-only" aria-live="polite" data-said></p>
+      </div>
     </section>`
     : "";
   return belt + hold;

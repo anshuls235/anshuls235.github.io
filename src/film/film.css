@@ -262,8 +262,21 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .hold::before { content: ""; position: absolute; inset: 0 0 0 0; z-index: -1; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 2px), rgb(255 255 255 / 2.6%) calc(12.5% - 2px) 12.5%), radial-gradient(80% 60% at 50% 55%, rgb(112 255 223 / 4%), transparent 70%); mask: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
 .hold-head { max-width: 760px; margin-bottom: clamp(30px, 6vh, 60px); }
 .hold-intro { color: var(--bone-2); margin: 0; }
-.hold-rack { --rail: 44px; --gap: clamp(14px, 1.8vw, 28px); list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr)); gap: 46px var(--gap); }
-.tag-slot { position: relative; padding-top: var(--rail); display: flex; justify-content: center; }
+.carousel { position: relative; }
+.carousel-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 6px; }
+.carousel-count { margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--bone-3); }
+.carousel-count b { font-weight: 600; color: var(--bone); }
+.carousel-ctl { display: flex; gap: 8px; }
+html:not(.js) .carousel-ctl { display: none; }
+.cbtn { appearance: none; min-width: 44px; height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-2); background: rgb(255 255 255 / 4%); color: var(--bone); font: 600 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; transition: background .2s, border-color .2s, opacity .2s; }
+.cbtn[data-step] { padding: 0; font-size: 16px; letter-spacing: 0; }
+.cbtn:hover:not(:disabled) { background: rgb(255 255 255 / 9%); border-color: var(--teal); }
+.cbtn:disabled { opacity: .35; cursor: default; }
+.cbtn:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+.cbtn-order { min-width: 132px; }
+.hold-rack { --rail: 44px; --gap: clamp(14px, 1.8vw, 28px); --edge: 18px; list-style: none; display: flex; gap: var(--gap); margin: 0 calc(var(--edge) * -1); padding: 6px var(--edge) 34px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--edge); scrollbar-width: thin; scrollbar-color: rgb(112 255 223 / 45%) rgb(255 255 255 / 6%); mask: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--fade)), transparent); --fade: 72px; }
+.hold-rack.at-end { --fade: var(--edge); }
+.tag-slot { position: relative; flex: 0 0 clamp(224px, 20vw, 262px); padding-top: var(--rail); display: flex; justify-content: center; scroll-snap-align: start; }
 .tag-slot::before { content: ""; position: absolute; top: 6px; left: calc(var(--gap) / -2 - 1px); right: calc(var(--gap) / -2 - 1px); height: 7px; border-radius: 4px; background: linear-gradient(180deg, #4a5a5f, #1c2629 70%, #0d1316); box-shadow: 0 6px 12px -6px #000, inset 0 1px 0 rgb(255 255 255 / 12%); }
 .tag-swing { position: relative; width: min(100%, 250px); transform-origin: 50% calc(var(--rail) * -1 + 9px); }
 .tag-swing::before { content: ""; position: absolute; left: calc(50% - 1px); top: calc(var(--rail) * -1 + 10px); height: calc(var(--rail) + 9px); width: 2px; border-radius: 1px; background: linear-gradient(180deg, #8f8a7c, #c9c2b0); z-index: 2; pointer-events: none; }
@@ -297,7 +310,9 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .tag[data-cat="ops"] .tag-more { color: #4b3a96; }
 .tag-sticker { position: absolute; right: -10px; top: 4px; rotate: 7deg; padding: 6px 10px; border-radius: 4px; background: #ff5a3c; color: #fff8ef; font: 700 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; box-shadow: 0 4px 8px -3px rgb(0 0 0 / 50%); }
 @media (max-width: 600px) {
-  .hold-rack { --rail: 36px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px var(--gap); }
+  .hold-rack { --rail: 36px; --edge: 14px; --fade: 40px; }
+  .tag-slot { flex-basis: min(72vw, 270px); }
+  .carousel-bar { flex-wrap: wrap; }
   .tag { padding: 28px 12px 12px; gap: 6px; border-radius: 18px 18px 8px 8px; }
   .tag-band { margin: 0 -12px 2px; padding: 5px 12px; font-size: 8.5px; letter-spacing: .1em; }
   .tag-title { font-size: 19px; }
