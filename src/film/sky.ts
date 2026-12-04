@@ -1,0 +1,58 @@
+// Golden-hour sky and a cloud deck for the close-up. The deck is opaque and
+// procedural; scrolling moves the noise, so the aircraft appears to fly.
+import * as THREE from "three";
+
+const noise = /* glsl */ `
+float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
+  return mix(mix(h(i), h(i+vec2(1,0)), u.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), u.x), u.y); }
+float fbm(vec2 p){ float a = .5, s = 0.; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 6; i++){ s += a * vn(p); p = m * p; a *= .5; } return s; }`;
+
+export const SUN = new THREE.Vector3(0.35, 0.13, -0.93).normalize();
+
+export function buildSky() {
+  const group = new THREE.Group();
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: { uSun: { value: SUN } },
+    vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+    fragmentShader: /* glsl */ `uniform vec3 uSun; varying vec3 vD;
+      void main(){ vec3 d = normalize(vD); float y = max(d.y, -0.1);
+        vec3 zen = vec3(0.02, 0.05, 0.075); vec3 hor = vec3(0.36, 0.42, 0.45); vec3 warm = vec3(1.0, 0.58, 0.3);
+        float s = max(dot(d, uSun), 0.);
+        vec3 c = mix(hor, zen, pow(smoothstep(-0.02, 0.6, y), 0.55));
+        c = mix(c, warm, pow(s, 3.) * smoothstep(0.45, 0.0, y) * 0.9);
+        c += vec3(1.0, 0.85, 0.6) * pow(s, 900.) * 6.0 + vec3(1.0, 0.7, 0.45) * pow(s, 40.) * 0.35;
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 48, 24), skyMat);
+  group.add(sky);
+  const deckMat = new THREE.ShaderMaterial({
+    uniforms: { uSun: { value: SUN }, uOff: { value: new THREE.Vector2() } },
+    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */ `uniform vec3 uSun; uniform vec2 uOff; varying vec3 vW; ${noise}
+      void main(){
+        vec2 p = vW.xz * 0.045 + uOff;
+        float d = fbm(p); float d2 = fbm(p + vec2(0.06, 0.03) * 1.5);
+        float cov = smoothstep(0.40, 0.66, d);
+        float shade = clamp((d - d2) * 6.0 + 0.5, 0., 1.);
+        vec3 lit = mix(vec3(0.33, 0.36, 0.40), vec3(1.0, 0.82, 0.62), shade);
+        vec3 gap = vec3(0.03, 0.06, 0.075);
+        vec3 c = mix(gap, lit * (0.6 + 0.6 * d), cov);
+        float dist = length(vW - cameraPosition);
+        vec3 V = normalize(vW - cameraPosition);
+        vec3 haze = mix(vec3(0.36, 0.42, 0.45), vec3(1.0, 0.6, 0.32), pow(max(dot(V, uSun), 0.), 3.) * 0.9);
+        c = mix(c, haze, 1. - exp(-dist * 0.0075));
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 1, 1), deckMat);
+  deck.rotation.x = -Math.PI / 2; deck.position.y = -9;
+  group.add(deck);
+  return { group, deckMat, skyMat };
+}

@@ -1,0 +1,61 @@
+/* The static film. Reduced motion (.still), no WebGL 2 (.no-gl) and no
+   JavaScript (public/noscript.css, generated from this file by
+   scripts/noscript.mjs) all tell the whole story in the page flow: the poster
+   frame, the route, every chapter card, the cockpit copy and every passport
+   spread. The 2D belt only stands still for reduced motion. */
+
+/* —— 01 and 02: the film as a page */
+:is(.still, .no-gl) .film { height: auto; }
+:is(.still, .no-gl) .film-stage { position: relative; height: auto; overflow: visible; contain: none; display: grid; grid-template-columns: minmax(0, 1fr); }
+:is(.still, .no-gl) .film-stage > .film-poster:first-child { position: relative; grid-area: 1 / 1; height: 100svh; min-height: 560px; }
+:is(.still, .no-gl) .film-title { position: relative; grid-area: 1 / 1; align-self: start; left: auto; top: auto; margin: calc(var(--hdr) + clamp(24px, 12vh, 140px)) var(--gut) 0; opacity: 1; visibility: visible; }
+:is(.still, .no-gl) .film-title .cue { display: none; }
+:is(.still, .no-gl) .film-poster-route { display: block; position: relative; grid-row: 2; aspect-ratio: 16 / 9; max-height: 80svh; width: 100%; }
+:is(.still, .no-gl) .film-cards { grid-row: 3; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; padding: 28px var(--gut) 0; max-width: 1440px; margin: 0 auto; width: 100%; }
+:is(.still, .no-gl) .card { position: relative; left: auto; top: auto; bottom: auto; translate: none; width: auto; opacity: 1; visibility: visible; transform: none; }
+:is(.still, .no-gl) .cockpit { grid-row: 4; position: relative; inset: auto; opacity: 1; visibility: visible; transform: none; padding: clamp(80px, 12vh, 140px) var(--gut) 20px; }
+:is(.still, .no-gl) .cockpit-panel { position: relative; left: auto; bottom: auto; translate: none; margin: 0 auto; align-items: start; width: min(1020px, calc(100vw - 32px)); grid-template-columns: 168px 1fr; }
+:is(.still, .no-gl) .cockpit-copy > p { display: block; }
+:is(.still, .no-gl) .cockpit::before { display: none; }
+:is(.still, .no-gl) .film-gl, :is(.still, .no-gl) .film-labels, :is(.still, .no-gl) .film-caption, :is(.still, .no-gl) .film-flash, :is(.still, .no-gl) .film-iris { display: none; }
+@media (max-aspect-ratio: 9/10) {
+  :is(.still, .no-gl) .film-stage > .film-poster:first-child { height: 92svh; }
+  :is(.still, .no-gl) .film-title { margin-top: calc(var(--hdr) + 14px); }
+  :is(.still, .no-gl) .film-poster-route { aspect-ratio: 9 / 14; max-height: 86svh; }
+  :is(.still, .no-gl) .cockpit-panel { grid-template-columns: 110px 1fr; }
+}
+@media (max-width: 560px) {
+  :is(.still, .no-gl) .cockpit-panel { grid-template-columns: minmax(0, 1fr); }
+  :is(.still, .no-gl) .crew-card { width: 150px; }
+}
+
+/* —— 05 Passport: the open record, every spread in the page */
+:is(.still, .no-gl) .pp, .pp.pp-nogl { height: auto; }
+:is(.still, .no-gl) .pp-stage, .pp-nogl .pp-stage { position: relative; height: auto; display: block; overflow: visible; padding: clamp(90px, 14vh, 150px) 0 40px; }
+:is(.still, .no-gl) .pp-book, .pp-nogl .pp-book { height: min(64svh, 52vw); min-height: 280px; margin: 20px 0 28px; }
+:is(.still, .no-gl) .pp-poster, .pp-nogl .pp-poster { display: block; height: 100%; }
+:is(.still, .no-gl) .pp-book canvas, :is(.still, .no-gl) .pp-hit, :is(.still, .no-gl) .pp-nav, :is(.still, .no-gl) .pp-count,
+.pp-nogl .pp-book canvas, .pp-nogl .pp-hit, .pp-nogl .pp-nav, .pp-nogl .pp-count { display: none; }
+:is(.still, .no-gl) .pp-text, .pp-nogl .pp-text { display: grid; gap: 28px; }
+:is(.still, .no-gl) .pp-spread[hidden], .pp-nogl .pp-spread[hidden] { display: flex; }
+:is(.still, .no-gl) .pp-spread, .pp-nogl .pp-spread { width: 100%; padding-top: 22px; border-top: 1px solid var(--line); }
+:is(.still, .no-gl) .pp-spread:first-child, .pp-nogl .pp-spread:first-child { border-top: 0; padding-top: 0; }
+
+/* —— 03 The belt, standing still: every case in the page */
+.still .work { height: auto; }
+.still .belt-stage { position: relative; height: auto; display: block; overflow: visible; padding: clamp(90px, 14vh, 150px) 0 20px; }
+.still .belt-head { margin-bottom: 28px; }
+.still .belt-track { display: grid; gap: clamp(40px, 8vh, 80px); transform: none !important; }
+.still .case { padding-block: 0; }
+.still .case-art { height: min(460px, 70vw); min-height: 260px; }
+.still .case h3 { display: block; }
+.still .case-sum { display: block; }
+.still .case-tech { display: flex; }
+.still .case-tag, .still .case-caveat { display: flex; }
+.still .case-caveat { display: block; }
+.still .belt, .still .belt-nav, .still .belt-count { display: none; }
+
+/* noscript:end */
+/* —— Reduced motion: nothing slides */
+.still *, .still *::before, .still *::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
+

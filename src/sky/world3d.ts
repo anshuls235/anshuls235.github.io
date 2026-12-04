@@ -6,6 +6,7 @@
 //   Parliament House, Connaught Place, Jama Masjid, Red Fort, Humayun's Tomb, Spire Towers)
 // - Flowering Gulmohar/Jacaranda canopy in Bengaluru, instanced superyachts in Dubai, 1-draw-call clouds.
 import * as THREE from "three";
+import { boardingPassTexture, cloudAtlasTexture } from "./procedural";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { ATMOS_GLSL, captureSky, createAtmosphere, createBuildingMaterial, createWaterMaterial, withAtmosphere, type Atmosphere } from "./look";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -51,7 +52,7 @@ function seeded(seed: number) {
 }
 
 /**
- * The night: deep blue overhead, the city's own orange glow low on every side,
+ * The night: ink overhead, the city haze low on every side,
  * a moon with a soft halo, and stars that thin out toward the hazy horizon.
  */
 function createNightSky(moonDir: THREE.Vector3) {
@@ -63,17 +64,17 @@ function createNightSky(moonDir: THREE.Vector3) {
     fragmentShader: `uniform vec3 moon; varying vec3 vDir;
       void main(){
         float h = max(vDir.y, 0.0);
-        vec3 zenith = vec3(0.004, 0.008, 0.03);
-        vec3 mid = vec3(0.016, 0.03, 0.085);
-        vec3 horizon = vec3(0.09, 0.075, 0.1);
+        vec3 zenith = vec3(0.004, 0.011, 0.016);
+        vec3 mid = vec3(0.012, 0.029, 0.037);
+        vec3 horizon = vec3(0.036, 0.063, 0.072);
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.22, h));
         c = mix(c, zenith, smoothstep(0.2, 0.85, h));
-        // Light pollution: the city glows orange just above the horizon.
-        c += vec3(0.32, 0.14, 0.05) * exp(-h * 14.0) * 0.55;
+        // A subtle halo of reflected light above the horizon.
+        c += vec3(0.025, 0.075, 0.078) * exp(-h * 14.0) * 0.55;
         float m = max(dot(vDir, moon), 0.0);
         c += vec3(0.75, 0.8, 0.95) * pow(m, 900.0) * 6.0;   // the disc
         c += vec3(0.25, 0.3, 0.45) * pow(m, 18.0) * 0.18;   // the halo
-        if (vDir.y < 0.0) c = mix(c, vec3(0.05, 0.04, 0.05), smoothstep(0.0, 0.08, -vDir.y));
+        if (vDir.y < 0.0) c = mix(c, vec3(0.023, 0.035, 0.041), smoothstep(0.0, 0.08, -vDir.y));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -674,17 +675,11 @@ function createDubaiYachts(city: City, atmo: Atmosphere) {
 /** Single-draw-call cumulus clouds capping thermals (replaces 80 individual Sprites with 1 Points!). */
 let cloudAtlas: Promise<THREE.Texture> | null = null;
 /**
- * Four photographed-looking cumulus in a 2×2 atlas (generated once, cut from
- * black): alpha is the cloud, the grey is how lit each part is.
+ * Four cumulus in a 2×2 atlas, painted procedurally on first use: alpha is
+ * the cloud, the grey is how lit each part is.
  */
-function cloudTexture(base: string) {
-  cloudAtlas ??= new THREE.TextureLoader().loadAsync(`${base}assets/sky/clouds.webp`).then((t) => {
-    t.generateMipmaps = true;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    return t;
-  });
-  cloudAtlas.catch(() => (cloudAtlas = null));
+function cloudTexture() {
+  cloudAtlas ??= Promise.resolve(cloudAtlasTexture());
   return cloudAtlas;
 }
 
@@ -1070,7 +1065,7 @@ export async function buildWorld(
     const yachts = keep(createDubaiYachts(city, atmo));
     group.add(yachts.mesh);
   }
-  const clouds = keep(createClouds(city, atmo, await cloudTexture(base)));
+  const clouds = keep(createClouds(city, atmo, await cloudTexture()));
   group.add(clouds.mesh);
   const lift = keep(thermalTracers(city, atmo));
   group.add(lift.points);
@@ -1640,19 +1635,17 @@ export function paperPlane() {
   return plane;
 }
 
-/** Print the boarding pass onto the paper plane once its texture arrives (~95 KB, fetched only with the game). */
-export function printPlane(plane: THREE.Object3D, base: string, anisotropy: number) {
-  new THREE.TextureLoader().load(`${base}assets/sky/plane.webp`, (tex) => {
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, anisotropy);
-    plane.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m && "map" in m) {
-        m.map = tex;
-        m.emissiveMap = tex;
-        m.needsUpdate = true;
-      }
-    });
+/** Print the boarding pass (painted procedurally) onto the paper plane. */
+export function printPlane(plane: THREE.Object3D, anisotropy: number) {
+  const tex = boardingPassTexture();
+  tex.anisotropy = Math.min(8, anisotropy);
+  plane.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && "map" in m) {
+      m.map = tex;
+      m.emissiveMap = tex;
+      m.needsUpdate = true;
+    }
   });
 }
 

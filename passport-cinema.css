@@ -1,0 +1,124 @@
+/* A bound travel document: matte woven cover, printed paper and a real spine.
+   Neutral page stock and the site's one accent carry the same visual identity. */
+.ep-passport {
+  --ep-paper: #e6e1d5;
+  --ep-print: #202724;
+  --ep-book-accent: color-mix(in srgb, var(--gold) 34%, #222);
+  margin-block: clamp(80px, 13vw, 190px) 0;
+  scroll-margin-top: calc(var(--header) + 12px);
+}
+.ep-stage { position: relative; display: grid; justify-items: center; gap: clamp(18px, 3vw, 34px); }
+.ep-heading { text-align: center; display: grid; gap: 9px; justify-items: center; }
+.ep-portrait-mini { display: none; }
+.ep-heading > .mono { color: var(--gold-text); }
+.ep-heading > .mono span { margin-inline: 6px; }
+.ep-heading .display { font-size: clamp(40px, 6.2vw, 86px); line-height: .95; }
+.ep-heading > p:last-child { color: var(--muted); font-size: clamp(13px, 1.4vw, 16px); }
+.ep-scene { width: min(100%, 780px); min-width: 0; }
+.ep-book { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(0, 2fr); gap: 8px; }
+.ep-id, .ep-page {
+  color: var(--ep-print);
+  background: var(--ep-paper);
+  background-image: radial-gradient(ellipse at 18% 92%, rgb(84 74 52 / 13%), transparent 54%), repeating-linear-gradient(105deg, transparent 0 14px, rgb(69 69 60 / 3%) 15px 16px);
+  padding: clamp(14px, 2.3vw, 26px);
+  overflow-wrap: anywhere;
+}
+.ep-id { display: flex; flex-direction: column; gap: 18px; border-radius: 14px 5px 5px 14px; }
+.ep-pages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.ep-page { position: relative; display: flex; flex-direction: column; gap: 20px; border-radius: 5px 14px 14px 5px; isolation: isolate; }
+.ep-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding-bottom: 8px; border-bottom: 1px solid #53564960; font-size: 9px; }
+.ep-bio { display: grid; gap: 12px; align-items: start; }
+.ep-bio img { width: min(110px, 100%); height: auto; max-height: 148px; object-fit: cover; border: 1px solid #53564960; padding: 3px; }
+.ep-bio dl { display: grid; gap: 9px; margin: 0; }
+.ep-bio dt, .ep-mrz, .ep-folio, .ep-year { color: #374b43; }
+.ep-bio dd { margin: 0; font-weight: 600; line-height: 1.3; }
+.ep-mrz, .ep-folio { margin-top: auto; font-size: 9px; }
+.ep-stamp { position: absolute; width: min(30%, 88px); right: 10%; top: 21%; aspect-ratio: 1; display: grid; place-items: center; color: var(--ep-book-accent); transform: rotate(13deg); opacity: .45; z-index: -1; }
+.ep-stamp svg { position: absolute; width: 100%; inset: 0; stroke: currentColor; stroke-width: .8; opacity: .6; }
+.ep-stamp span { font: 600 clamp(5px, 1vw, 9px)/1.2 var(--mono); text-align: center; transform: rotate(-23deg); }
+.ep-entry { display: grid; justify-items: start; gap: 7px; }
+.ep-entry h4 { font-family: var(--serif); line-height: 1.03; font-weight: 400; font-size: clamp(24px, 2.8vw, 38px); text-wrap: balance; }
+.ep-entry > p:not(.mono) { font-size: 13px; font-weight: 600; line-height: 1.38; }
+.ep-link { min-height: 42px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; text-decoration: underline; text-underline-offset: .18em; font-weight: 650; }
+.ep-link:focus-visible { outline-color: var(--ep-book-accent); }
+.ep-cover, .ep-leaf, .ep-underlay, .ep-controls[hidden] { display: none; }
+.ep-passport[data-passport-active] { min-height: calc(var(--ep-stage-height) + var(--ep-scroll, 120svh)); --ep-stage-height: clamp(462px, 79svh, 735px); }
+[data-passport-active] .ep-stage { position: sticky; top: calc(var(--header, 76px) + 10px); height: var(--ep-stage-height); align-content: center; }
+[data-passport-active] .ep-scene { perspective: 1300px; perspective-origin: 50% 36%; }
+[data-passport-active] .ep-book {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0; isolation: isolate;
+  height: clamp(255px, 43svh, 418px); transform-style: preserve-3d; transform: translateX(var(--ep-book-shift, -25%));
+}
+[data-passport-active] .ep-id { position: relative; grid-column: 1; border: 1px solid #7c7865; border-right: 0; padding-inline: 8%; background-image: linear-gradient(90deg, transparent 82%, rgb(49 42 29 / 21%) 100%), repeating-linear-gradient(112deg, transparent 0 14px, rgb(69 69 60 / 4%) 15px 16px); }
+[data-passport-active][data-passport-open="false"] .ep-id { visibility: hidden; }
+[data-passport-active] .ep-bio { grid-template-columns: minmax(0, .95fr) minmax(0, 1fr); align-items: center; }
+[data-passport-active] .ep-pages { display: grid; grid-column: 2; min-width: 0; border: 1px solid #7c7865; border-left: 0; border-radius: 0 14px 14px 0; background: var(--ep-paper); position: relative; }
+[data-passport-active] .ep-page { grid-area: 1 / 1; padding-inline: 8%; background-image: linear-gradient(90deg, rgb(49 42 29 / 20%), transparent 14%), radial-gradient(ellipse at 75% 70%, rgb(84 74 52 / 12%), transparent 52%), repeating-linear-gradient(67deg, transparent 0 13px, rgb(69 69 60 / 5%) 14px 15px); }
+[data-passport-active] .ep-page[data-passport-page]:not([data-passport-visible]) { visibility: hidden; }
+[data-passport-active] :is(.ep-cover,.ep-leaf,.ep-underlay) { display: block; position: absolute; inset: 0 0 0 50%; pointer-events: none; transform-origin: 0 50%; border-radius: 0 14px 14px 0; }
+[data-passport-active] .ep-underlay { inset: 4px -4px -6px calc(50% - 1px); background: repeating-linear-gradient(to bottom, #8c887a 0 1px, #c0b8a4 2px 3px); border: 1px solid #887f6c; box-shadow: 0 26px 55px #0009; transform: translateZ(-3px); }
+[data-passport-active][data-passport-open="true"] .ep-underlay { left: -4px; border-radius: 14px; }
+[data-passport-active] .ep-cover {
+  transform: translateZ(5px) rotateY(var(--ep-cover-angle, 0deg)); transform-style: preserve-3d; z-index: 4;
+}
+.ep-cover > div {
+  position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 6px;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 1px solid color-mix(in srgb,var(--gold) 37%,var(--bg-2)); border-radius: inherit;
+}
+.ep-front {
+  transform: translateZ(1px); color: var(--gold-text);
+  background: radial-gradient(ellipse at 35% 12%, color-mix(in srgb,var(--glass-2) 93%,var(--gold)), var(--bg) 94%);
+  background-image: repeating-linear-gradient(104deg, transparent 0 2px, rgb(255 255 255 / 2%) 2px 3px), radial-gradient(ellipse at 35% 12%, color-mix(in srgb,var(--glass-2) 93%,var(--gold)), var(--bg) 94%);
+  box-shadow: inset 12px 0 18px -14px black, inset 0 0 0 6px rgb(255 255 255 / 3%);
+}
+.ep-front::before { content: ""; position: absolute; inset: 12px 12px 12px 16px; border: 1px solid color-mix(in srgb,var(--gold) 24%, transparent); border-radius: 0 7px 7px 0; }
+.ep-front .mono, .ep-inner .mono { font-size: clamp(8px, 1.2vw, 11px); font-style: normal; }
+.ep-front strong { font: 400 clamp(29px, 5.2vw, 73px)/.94 var(--serif); }
+.ep-front svg, .ep-inner svg { width: clamp(65px, 14svh, 124px); stroke: currentColor; stroke-width: .8; }
+.ep-front small { position: absolute; bottom: 19px; color: var(--ink); }
+.ep-inner { transform: rotateY(180deg) translateZ(1px); color: var(--ep-book-accent); background: var(--ep-paper); opacity: 1; }
+[data-passport-active][data-passport-open="true"] .ep-inner { visibility: hidden; }
+[data-passport-active] .ep-leaf { z-index: 3; transform-style: preserve-3d; transform: translateZ(3px) rotateY(var(--ep-leaf-angle, 0deg)); visibility: var(--ep-leaf-show, hidden); }
+.ep-leaf > div { border-radius: inherit; position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 1px solid #999279; background: linear-gradient(90deg, #b3aa96, var(--ep-paper) 26%, #d5cebd); }
+.ep-leaf > div:first-child { transform: translateZ(1px); }
+.ep-leaf > div:last-child { transform: rotateY(180deg) translateZ(1px); background: linear-gradient(270deg, #b3aa96, var(--ep-paper) 26%, #d5cebd); }
+[data-passport-active] .ep-pages::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(90deg,#332e22a0,transparent 75%); opacity: var(--ep-turn-shadow,0); }
+.ep-controls { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.ep-controls button { border: 1px solid var(--line-2); border-radius: 50%; background: var(--bg-2); cursor: pointer; width: 44px; height: 44px; }
+.ep-controls button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ep-controls button:not([aria-disabled="true"]):hover { color: var(--gold-text); border-color: currentColor; }
+.ep-controls output { display: block; min-width: 74px; color: var(--muted); text-align: center; }
+
+@media (max-width: 620px) {
+  .ep-book { grid-template-columns: 1fr; }
+  .ep-bio { grid-template-columns: 76px minmax(0, 1fr); align-items: center; }
+  .ep-id, .ep-page { border-radius: 9px; }
+  .ep-stamp { right: 8%; }
+  .ep-passport[data-passport-active] { --ep-stage-height: clamp(458px, 76svh, 650px); }
+  [data-passport-active] .ep-stage { gap: 16px; }
+  [data-passport-active] .ep-scene { width: min(100%, 440px); perspective: 900px; }
+  [data-passport-active] .ep-book { grid-template-columns: 1fr; height: clamp(248px, 39svh, 350px); transform: none; margin-inline: 3% 0; }
+  [data-passport-active] .ep-id { display: none; }
+  [data-passport-active] .ep-heading { position: relative; }
+  [data-passport-active] .ep-portrait-mini {
+    display: block; width: 30px; height: 33px; object-fit: cover; object-position: center 36%;
+    position: absolute; top: 0; left: 0; transform: rotate(-8deg);
+    border: 2px solid var(--ep-paper); border-radius: 2px;
+  }
+  [data-passport-active] .ep-heading > .mono { padding-inline: 35px; line-height: 33px; }
+  [data-passport-active] .ep-pages { grid-column: 1; border-left: 1px solid #7c7865; }
+  [data-passport-active] :is(.ep-cover, .ep-leaf) { left: 0; }
+  [data-passport-active] .ep-cover { transform: translateZ(5px) rotateY(var(--ep-mobile-cover, 0deg)); }
+  [data-passport-active] .ep-underlay, [data-passport-active][data-passport-open="true"] .ep-underlay { left: -3px; right: -2px; }
+  [data-passport-active] .ep-page { padding: 15px 8%; gap: 13px; }
+  .ep-front strong { font-size: 54px; }
+}
+
+/* Low laptop windows need room for both the folio and the touch-size controls. */
+@media (min-width: 621px) and (max-height: 760px) {
+  [data-passport-active] .ep-stage { gap: 18px; }
+  [data-passport-active] .ep-heading .display { font-size: clamp(42px, 8svh, 60px); }
+  [data-passport-active] .ep-book { height: clamp(270px, 49svh, 372px); }
+  [data-passport-active] :is(.ep-id,.ep-page) { gap: 12px; padding-block: 17px; }
+  [data-passport-active] .ep-front strong { font-size: clamp(40px, 8svh, 62px); }
+}

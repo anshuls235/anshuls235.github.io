@@ -12,7 +12,6 @@ import { createSound, type Sound } from "./sound";
 
 export interface SkyOptions {
   base: string;
-  isStill: () => boolean;
 }
 export interface SkyControls {
   sync(): void;
@@ -116,29 +115,27 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const software = /swiftshader|llvmpipe|software/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ""));
   // 2: shadows, reflective water and bloom; 1: none of those; 0: low resolution at 30 fps.
-  let quality = software ? 0 : small ? 1 : 2;
+  const quality = software ? 0 : small ? 1 : 2;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   // While the page scrolls past, the city renders lighter; full quality is for playing.
   let mode: "attract" | "play" = "attract";
-  // Resolution follows the frame rate: a slow GPU renders a little softer
-  // rather than stuttering, and sharpens again when there is headroom.
+  // Resolution is picked at entry, and once during flight preparation.
+  // It never reallocates buffers because of a slow frame during gameplay.
   let baseRatio = 1;
   let renderScale = 1;
-  let paceTime = 0;
-  let paceFrames = 0;
   /** Never below one render pixel per CSS pixel (unless software rendering). */
   const applyRatio = () => renderer.setPixelRatio(software ? baseRatio * renderScale : Math.max(Math.min(1, devicePixelRatio || 1), baseRatio * renderScale));
   let grabs = 0;
-  let slowWindows = 0;
-  let fastWindows = 0;
   let compiling = false; // a new city's shaders are compiling
   let preparingFlight = false; // a flight is loading behind the progress bar
   let built: BuiltWorld | null = null;
   const effective = () => (mode === "play" ? quality : Math.min(quality, 1));
-  let night = document.documentElement.dataset.theme === "dark";
+  // The page keeps one dark look; the city has its own day and night, the
+  // reader's pick, remembered. Night by default, to sit with the page.
+  let night = stored("sky-day") !== 1;
   const applyQuality = () => {
     const q = effective();
     // In play, phones get 2× (below that the city's thin lines, window bands, roads
@@ -160,7 +157,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   // A 4 m near plane: four times the depth precision of 1 m, so distant surfaces never fight.
   const camera = new THREE.PerspectiveCamera(62, 1, 4, 26000);
   const plane = paperPlane();
-  printPlane(plane, options.base, renderer.capabilities.getMaxAnisotropy());
+  printPlane(plane, renderer.capabilities.getMaxAnisotropy());
   scene.add(plane);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
   const hud = new Map(Array.from(root.querySelectorAll<HTMLElement>("[data-hud]"), el => [el.dataset.hud, el]));
@@ -211,7 +208,6 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let last = 0;
   let acc = 0;
   let elapsed = 0;
-  let slowFrames = 0;
   let building = 0;
   let current: CityId = IDS.includes(root.dataset.city as CityId) ? (root.dataset.city as CityId) : "dubai";
   const keys = new Set<string>();
@@ -922,52 +918,17 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       frame = requestAnimationFrame(loop);
       return;
     }
-    if (!visible || document.hidden || options.isStill() || !city) {
+    if (!visible || document.hidden || mode !== "play" || !city) {
       last = 0;
       return;
     }
     const raw = last ? (now - last) / 1000 : STEP;
-    // At the lowest quality, and while the city only plays behind the page's
-    // words, draw at most 30 frames a second: the website stays light.
-    if ((quality === 0 || mode === "attract") && last && raw < 1 / 40) {
+    // Software rendering is capped; hardware keeps the display cadence.
+    if (quality === 0 && last && raw < 1 / 40) {
       frame = requestAnimationFrame(loop);
       return;
     }
     last = now;
-    // Step quality down when frames are consistently slow.
-    slowFrames = mode === "play" && raw > 1 / 38 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
-    // A real GPU steps down to 1 at most; 0 (no ground textures, half resolution) is for software renderers.
-    if (slowFrames > 90 && quality > (software ? 0 : 1) && renderScale <= 0.62) {
-      quality--;
-      slowFrames = 0;
-      applyQuality();
-      resize();
-    }
-    paceTime += raw;
-    paceFrames++;
-    // Only in play: behind the page the city is capped at 30 fps on purpose,
-    // which must not read as "too slow" (that resized the canvas over and over).
-    if (mode !== "play") paceTime = paceFrames = 0;
-    if (paceTime > 2 && !fixedRes) {
-      // A resize reallocates buffers (a hitch of its own), so it happens rarely:
-      // down after two slow windows in a row, up only after ten seconds of headroom.
-      const avg = paceTime / paceFrames;
-      slowWindows = avg > 1 / 48 ? slowWindows + 1 : 0;
-      fastWindows = avg < 1 / 58 ? fastWindows + 1 : 0;
-      let next = renderScale;
-      if (slowWindows >= 2) {
-        next = Math.max(0.75, renderScale * 0.88);
-        slowWindows = 0;
-      }
-      // Never sharpens mid-flight: a visible jump in sharpness reads as a flicker.
-      // The resolution chosen while loading stands unless frames are really slow.
-      paceTime = paceFrames = 0;
-      if (Math.abs(next - renderScale) > 0.01) {
-        renderScale = next;
-        applyRatio();
-        resize();
-      }
-    }
     acc += Math.min(raw, 0.05);
     while (acc >= STEP) {
       prevPos.set(glider.body.position.x, glider.body.position.y, glider.body.position.z);
@@ -1027,7 +988,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     frame = requestAnimationFrame(loop);
   }
   function start() {
-    if (!frame && visible && !options.isStill() && !document.hidden && city) frame = requestAnimationFrame(loop);
+    if (!frame && visible && mode === "play" && !document.hidden && city) frame = requestAnimationFrame(loop);
   }
 
   /* ---------------- Size, visibility, input ---------------- */
@@ -1122,7 +1083,6 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       renderScale = Math.max(0.75, Math.min(1, Math.sqrt(14 / Math.max(ms, 1))));
       applyRatio();
       resize();
-      paceTime = paceFrames = slowWindows = fastWindows = 0;
     }
     progressBar?.style.setProperty("--progress", "1");
     preparingFlight = false;
@@ -1168,6 +1128,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       say("");
     }
     requestAnimationFrame(resize);
+    start();
   }
   const onKey = (event: KeyboardEvent) => {
     if (mode !== "play") return;
@@ -1243,6 +1204,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
     if (!target || !root.contains(target)) return;
     if (target.dataset.city) void setCity(target.dataset.city as CityId);
+    if (target.dataset.skyTime) {
+      const next = target.dataset.skyTime === "night";
+      if (next !== night) {
+        night = next;
+        stored("sky-day", night ? 0 : 1);
+        theme();
+        say(night ? "Dark mode: the city lights up." : "Light mode: full sun over the city.");
+      }
+    }
     if (target.hasAttribute("data-sky-play")) {
       // Show the progress bar first, then do the heavy switch once it has painted.
       root.classList.add("is-preparing");
@@ -1260,9 +1230,12 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       say(assisted ? "Assist on: up climbs, down dives, let go to level out." : "Assist off: the stick moves the elevons directly.");
     }
   };
+  const syncTimeButtons = () =>
+    root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.skyTime === "night") === night)));
   const theme = () => {
-    night = document.documentElement.dataset.theme === "dark";
     built?.setNight(night);
+    syncTimeButtons();
+    root.dataset.skyTheme = night ? "dark" : "light";
     applyQuality();
     if (built) {
       scene.environment = built.environment;
@@ -1284,6 +1257,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   canvas.addEventListener("webglcontextlost", contextLost);
   root.addEventListener("click", click);
   window.addEventListener("portfolio-theme-change", theme);
+  syncTimeButtons();
+  root.dataset.skyTheme = night ? "dark" : "light";
   document.addEventListener("visibilitychange", start);
   if (soundButton) {
     soundButton.setAttribute("aria-pressed", String(!muted));
@@ -1315,7 +1290,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
 
   return {
     sync() {
-      if (options.isStill()) {
+      if (mode === "attract") {
         cancelAnimationFrame(frame);
         frame = 0;
         if (city) render();
