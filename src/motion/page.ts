@@ -66,9 +66,9 @@ function setupHeroStage() {
     // transform and opacity move, so the glyphs never re-rasterise mid-scroll
     // (animated tracking and blur shimmer on high-refresh screens).
     const m = b.mark;
-    mark.style.opacity = (m * (1 - b.apron)).toFixed(3);
+    mark.style.opacity = m.toFixed(3);
     mark.style.transform = `translate3d(0, ${((1 - m) * 6).toFixed(2)}vh, 0) scale(${(1 + 0.05 * (1 - m)).toFixed(4)})`;
-    caption.style.opacity = (m * (1 - b.apron)).toFixed(3);
+    caption.style.opacity = m.toFixed(3);
     readouts.style.opacity = (Math.min(1, b.rise * 3) * (1 - b.apron)).toFixed(3);
     if (ro.ring) ro.ring.textContent = `${String(Math.round(4 + 23 * b.rise)).padStart(2, "0")}°`;
     if (ro.lit) ro.lit.textContent = `${Math.round(38 + 58 * b.rise)}%`;

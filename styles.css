@@ -817,3 +817,7 @@ html[data-motion="paused"] .hero-pin { position: relative; --out: 0 !important; 
   .main-nav { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .model-stage { height: min(62svh, 460px); }
 }
+/* The ink apron follows the scene out, rather than hiding the whole title
+   before the next chapter has entered the viewport. */
+.hero-stage { z-index: 2; }
+.hero-apron { z-index: 1; }

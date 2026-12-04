@@ -105,7 +105,7 @@ export function createHero(scene: THREE.Scene): Layer {
       uniforms.uRadius.value = portrait ? Math.min(f.width * (0.29+b.rise*0.05),f.height*0.205) :
         Math.min(f.width * (0.174 + b.rise*0.035),f.height * (0.265+b.rise*0.025));
       uniforms.uRise.value = b.rise;
-      uniforms.uFade.value = (1-b.apron) * (box ? smooth(0, f.height*0.40, box.bottom) : 1);
+      uniforms.uFade.value = (1-b.apron*0.52) * (box ? smooth(0, f.height*0.56, box.bottom) : 1);
       uniforms.uDpr.value = f.dpr;
     },
     destroy() { scene.remove(mesh); geometry.dispose(); material.dispose(); },
