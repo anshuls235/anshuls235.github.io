@@ -264,7 +264,7 @@ function renderSky() {
     <div class="sky-shade" aria-hidden="true"></div>
     <p class="sky-loading mono" aria-hidden="true"><span data-sky-loading-label>Loading the city…</span><span class="sky-progress"><i data-sky-progress></i></span></p>
     <div class="sky-cities" role="group" aria-label="Choose a city to fly over" data-interactive hidden>${cities}</div>
-    <div class="sky-cities sky-time" role="group" aria-label="Time of day in the city" data-interactive hidden><button type="button" data-sky-time="day" aria-pressed="false"><span class="mono">Sun</span>Day</button><button type="button" data-sky-time="night" aria-pressed="true"><span class="mono">Lights</span>Night</button></div>
+    <div class="sky-cities sky-time" role="group" aria-label="Time of day in the city" data-interactive hidden><button type="button" data-sky-time="day" aria-pressed="false"><span class="mono">Sun</span>Light</button><button type="button" data-sky-time="night" aria-pressed="true"><span class="mono">Lights</span>Dark</button></div>
     <div class="sky-speedlines" aria-hidden="true"></div>
     <div class="sky-clock" aria-hidden="true"><span class="mono">Time</span><strong data-hud="time">75</strong><span class="sky-meter" data-sky-meter><i></i></span><span class="mono sky-meter-label">Boost</span><span class="sky-bonus mono" data-sky-bonus></span></div>
     <div class="sky-hud" aria-hidden="true">${stat("score", "Score", "")}${stat("combo", "Combo", "")}${stat("rings", "Rings", "")}${stat("speed", "Speed", "km/h")}${stat("alt", "Height", "m")}${stat("vario", "Climb", "m/s")}<p class="sky-chip sky-lift mono">Rising air</p><p class="sky-chip sky-stall mono">Too slow — dive</p></div>
@@ -329,6 +329,7 @@ export function renderSite(content: Content, base = "/") {
   return `${rail(Boolean(impact))}<main id="main" class="story">
   <section class="hero chapter" id="home" aria-labelledby="hero-heading" data-chapter="home">
     <div class="hero-pin">
+    <img class="hero-orbit-fallback" src="${base}assets/orbit-poster.webp" srcset="${base}assets/orbit-poster-sm.webp 550w, ${base}assets/orbit-poster.webp 1000w" sizes="(max-width: 760px) 600px, 1100px" width="1000" height="1000" fetchpriority="high" alt="" aria-hidden="true">
     <div class="hero-inner container">
       <p class="hero-kicker mono" data-intro><span class="live-dot" aria-hidden="true"></span>Hi, I’m ${e(hello)} <span class="hero-kicker-rule" aria-hidden="true"></span> ${e(p.title)}</p>
       <h1 class="hero-title display" id="hero-heading" data-hero-lines>${headline.map((l) => `<span class="line"><span class="line-inner">${l}</span></span>`).join("<br> ")}</h1>
@@ -347,7 +348,7 @@ export function renderSite(content: Content, base = "/") {
     <div class="hero-apron" data-hero-apron aria-hidden="true"></div>
     </div>
   </section>
-  <div class="ticker" aria-hidden="true"><div class="ticker-track">${ticker}${ticker}</div></div>
+  <div class="ticker" aria-hidden="true"><div class="ticker-track">${ticker}</div></div>
   <section class="about chapter" id="about" aria-labelledby="about-heading" data-chapter="about">
     <div class="container about-grid">
       <article class="about-card glass">
@@ -368,7 +369,7 @@ export function renderSite(content: Content, base = "/") {
   </section>
   <section class="work chapter" id="projects" aria-labelledby="work-heading" data-chapter="projects">
     <div class="work-pin" data-work>
-      <div class="container work-top">${head("03", "What I built along the way", "Selected <em>work.</em>", "work-heading")}<p class="section-intro" data-reveal>In the order it happened, from side projects in ${e(CITIES.delhi.name)} to agents in ${e(lastCity || CITIES.dubai.name)}. Hover to disturb the signal; open any project to read the notes.</p></div>
+      <div class="container work-top">${head("03", "What I built along the way", "Selected <em>work.</em>", "work-heading")}<p class="section-intro" data-reveal>In the order it happened, from side projects in ${e(CITIES.delhi.name)} to agents in ${e(lastCity || CITIES.dubai.name)}. Open any project to read the case study.</p></div>
       <div class="work-track" data-work-track><div class="work-rail" data-work-rail>${
         showcase.map((x, i) => workCard(x, i, count, places[i].label)).join("") || '<p class="empty-state">Selected work is being updated. Please check back soon.</p>'
       }<div class="work-end"><p class="display">${lines(`${countWord}\n<em>landings.</em>`)}</p><a class="button button-ghost" href="${impact ? "#impact" : "#notes"}" data-magnetic>${impact ? "See what changed" : "Read the notes"} ${down}</a></div></div></div>
@@ -384,7 +385,7 @@ export function renderSite(content: Content, base = "/") {
         <aside class="postcard tag-card" data-reveal data-tilt><span class="tag-hole" aria-hidden="true"></span><p class="mono">Checked bag · KGL</p><h3>Curiosity has a notebook.</h3><p>Data-science notebooks and experiments, packed and shared on Kaggle.</p><div class="tag-actions">${link(kaggle, `Explore Kaggle ${arrow}`, base, "button button-ghost", 'data-event="social_click" data-platform="kaggle"')}${link(medium, `All writing ${arrow}`, base, "button button-ghost", 'data-event="social_click" data-platform="medium"')}</div></aside>
       </div>
       <article class="passport education" id="education" aria-labelledby="education-heading">
-        <div class="passport-id glass" data-reveal><p class="mono">Passport · Foundations</p><div class="portrait"><img src="${base}assets/portrait-small.webp" alt="Portrait of ${e(p.name)}" width="240" height="300" loading="lazy" decoding="async"></div><dl><div><dt class="mono">Name</dt><dd>${e(p.name)}</dd></div>${content.education[0]?.end_year ? `<div><dt class="mono">Graduated</dt><dd>${content.education[0].end_year}</dd></div>` : ""}<div><dt class="mono">Based in</dt><dd>${e(p.location)}</dd></div></dl><p class="passport-mrz mono" aria-hidden="true">P&lt;${e(p.name.toUpperCase().replace(/\s+/g, "<"))}&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</p></div>
+        <div class="passport-id glass" data-reveal><p class="mono">Passport · Foundations</p><div class="portrait"><img src="${base}assets/portrait.webp" srcset="${base}assets/portrait-small.webp 320w, ${base}assets/portrait.webp 655w" sizes="(max-width: 480px) calc(100vw - 90px), (max-width: 960px) 140px, 280px" alt="Portrait of ${e(p.name)}" width="655" height="840" loading="lazy" decoding="async"></div><dl><div><dt class="mono">Name</dt><dd>${e(p.name)}</dd></div>${content.education[0]?.end_year ? `<div><dt class="mono">Graduated</dt><dd>${content.education[0].end_year}</dd></div>` : ""}<div><dt class="mono">Based in</dt><dd>${e(p.location)}</dd></div></dl><p class="passport-mrz mono" aria-hidden="true">P&lt;${e(p.name.toUpperCase().replace(/\s+/g, "<"))}&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</p></div>
         <div class="passport-visas"><h3 id="education-heading" class="display" data-lines>${lines("Always a <em>student.</em>")}</h3><div class="visas">${content.education.map((x) => `<div class="visa glass" data-reveal><p class="mono">${x.start_year} — ${x.end_year ?? "Present"}</p><h4>${e(x.degree)}</h4><p>${e(x.institution)}</p>${link(x.url, `Institution ${arrow}`, base, "text-link")}</div>`).join("")}${content.certifications.map((x) => `<div class="visa glass" data-reveal><p class="mono">${x.issued_on ? new Date(x.issued_on).getUTCFullYear() : "Certification"}</p><h4>${e(x.title)}</h4><p>${e(x.issuer)}</p>${link(x.url, `View credential ${arrow}`, base, "text-link")}</div>`).join("")}</div></div>
       </article>
     </div>

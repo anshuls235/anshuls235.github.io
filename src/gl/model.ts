@@ -5,9 +5,9 @@
 // glance. Drag to turn it, hover a star to read it, click to focus.
 import * as THREE from "three";
 import { modelState, readGraph, type Graph } from "../motion/model-ui";
-import { damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
+import { smooth, type Frame, type Layer, type Placement, hex } from "./types";
 
-const TOPIC_COLORS = ["#f2b45a", "#ff6a3d", "#7cf0b8", "#9db4ff", "#f7d9a6", "#ff9f6b"].map((c) => hex(c));
+const TOPIC_COLORS = ["#7fdfd4", "#b8d8da", "#a9c4c6", "#e2eeee", "#8aa3a5", "#c9d7d8"].map((c) => hex(c));
 const LIGHT_COLORS = ["#a3620f", "#c2380e", "#14845a", "#3150b8", "#8a6a2a", "#b4531c"].map((c) => hex(c));
 
 export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera): Layer {
@@ -249,6 +249,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
 
     // Drag to turn, hover to read, click to focus.
     const onDown = (ev: PointerEvent) => {
+      if (document.documentElement.dataset.motion === "paused") return;
       if (ev.pointerType === "mouse" && ev.button !== 0) return;
       drag = { x: ev.clientX, y: ev.clientY, moved: 0 };
     };
@@ -259,8 +260,8 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       const dx = ev.clientX - drag.x;
       const dy = ev.clientY - drag.y;
       drag.moved += Math.abs(dx) + Math.abs(dy);
-      velY += dx * 0.006;
-      velX += dy * 0.004;
+      rotY = Math.max(-1, Math.min(1, rotY + dx * 0.008));
+      rotX = Math.max(-0.6, Math.min(0.6, rotX + dy * 0.006));
       drag.x = ev.clientX;
       drag.y = ev.clientY;
     };
@@ -289,8 +290,6 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
 
   let drag: { x: number; y: number; moved: number } | null = null;
   const pointer = { x: -9999, y: -9999 };
-  let velX = 0;
-  let velY = 0;
   let rotX = 0.12;
   let rotY = 0;
   let weight = 0;
@@ -359,7 +358,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       const rect = stage.getBoundingClientRect();
       // Gone before the next chapter's heading comes up under it.
       const target = smooth(H, H * 0.55, rect.top) * smooth(H * 0.25, H * 0.7, rect.bottom);
-      weight = f.still ? target : damp(weight, target, 5, f.dt || 1 / 60);
+      weight = target;
       root.visible = weight > 0.003;
       if (!root.visible) {
         if (tip) tip.classList.remove("is-shown");
@@ -374,18 +373,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       const unit = place.unit(0);
       root.scale.setScalar((radius / 1.62) * unit);
 
-      const dt = f.dt || 1 / 60;
-      // A slow sway, never a spin: a dragged map eases back to face you.
-      rotY = Math.max(-1, Math.min(1, rotY + velY * 0.12));
-      rotX = Math.max(-0.6, Math.min(0.6, rotX + velX * 0.12));
-      velX *= Math.exp(-4 * dt);
-      velY *= Math.exp(-3 * dt);
-      if (!drag) {
-        rotY = damp(rotY, 0, 0.8, dt);
-        rotX = damp(rotX, 0.12, 0.8, dt);
-      }
-      const sway = f.still ? 0 : Math.sin(f.time * 0.13) * 0.14;
-      spin.rotation.set(rotX + f.mouse.y * 0.05, rotY + sway + f.mouse.x * 0.08, 0);
+      spin.rotation.set(rotX, rotY, 0);
       // Entering, the constellation unfolds from a point.
       const unfold = 0.6 + 0.4 * smooth(0, 1, weight);
       spin.scale.setScalar(unfold);

@@ -3,13 +3,13 @@ import { validateSnapshot, fetchContent } from "./lib/content";
 import { configuredProject, configuredAnalytics } from "./lib/settings";
 import { renderSite, renderProjectDetail } from "./lib/render";
 import { createAnalytics, type EventName } from "./lib/analytics";
-import { initCore, playIntro, runPreloader, still, onMotionChange } from "./motion/core";
-import { bindPage } from "./motion/page";
 import type { StageControls } from "./gl/stage";
 import type { SkyControls } from "./sky/game";
 
 const root = document.documentElement;
-root.classList.add("js", "is-loading");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const still = () => reduced.matches || root.dataset.motion === "paused";
+root.classList.add("js");
 let content = validateSnapshot(fallback).content;
 const base = import.meta.env.BASE_URL;
 const config = configuredProject(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
@@ -30,6 +30,7 @@ function openProject(slug: string) {
   const project = content.projects.find((p) => p.slug === slug);
   if (!project) {
     if (dialog.open) dialog.close();
+    status.classList.remove("sr-only");
     status.textContent = "This project is no longer published.";
     return;
   }
@@ -108,7 +109,7 @@ document.addEventListener("click", (event) => {
 /* ---------- The WebGL stage, loaded once the page is up ---------- */
 let stage: StageControls | null = null;
 let stageRequested = false;
-function startStage() {
+function startStage(alreadyInteracted = false) {
   if (stageRequested) return;
   stageRequested = true;
   const canvas = document.querySelector<HTMLCanvasElement>("[data-stage]");
@@ -119,7 +120,7 @@ function startStage() {
         stage = createStage(canvas, { base, still });
       })
       .catch(() => {});
-  if (softwareGL()) {
+  if (!alreadyInteracted && softwareGL()) {
     // Drawn on the CPU, the scene would hold up the first seconds of the
     // page, so it waits for the visitor to move, scroll or touch.
     const events = ["pointermove", "pointerdown", "wheel", "touchstart", "keydown", "scroll"] as const;
@@ -149,7 +150,6 @@ function softwareGL() {
     return false;
   }
 }
-onMotionChange(() => stage?.invalidate());
 
 /* ---------- The bonus chapter: the city game, loaded as it approaches ---------- */
 let sky: SkyControls | null = null;
@@ -166,7 +166,7 @@ function bindSky() {
       skyObserver?.disconnect();
       void import("./sky/game")
         .then(({ initSky }) => {
-          if (el.isConnected) sky = initSky(el, { base, isStill: still });
+          if (el.isConnected) sky = initSky(el, { base });
         })
         .catch(() => el.classList.add("is-unsupported"));
     },
@@ -174,25 +174,50 @@ function bindSky() {
   );
   skyObserver.observe(el);
 }
-onMotionChange(() => sky?.sync());
 
 let unbindPage: (() => void) | null = null;
+let bindMotion: (() => () => void) | null = null;
 function bindAll() {
   unbindPage?.();
   enableInteractions();
-  unbindPage = bindPage();
+  unbindPage = bindMotion?.() ?? null;
   bindSky();
   stage?.rebind();
 }
 
-initCore();
 bindAll();
 routeProject();
 track("page_view");
-runPreloader(() => {
-  playIntro();
-  startStage();
-});
+
+function enhanceMotion(alreadyInteracted = false) {
+  void Promise.all([import("./motion/core"), import("./motion/page")]).then(([core, page]) => {
+    core.initCore();
+    bindMotion = page.bindPage;
+    unbindPage = bindMotion();
+    core.onMotionChange(() => {
+      unbindPage?.();
+      unbindPage = bindMotion?.() ?? null;
+      stage?.invalidate();
+      sky?.sync();
+    });
+  }).catch(() => { /* The native links and the static content still work. */ });
+  startStage(alreadyInteracted);
+}
+
+// Small touch screens can paint the complete poster and content without
+// parsing the scroll engine or creating a GPU context. Load that enhancement
+// on the first request to interact. Desktop can warm it as the page settles.
+const immersive = new URLSearchParams(location.search).has("fullgl");
+if (matchMedia("(max-width: 760px)").matches && !immersive) {
+  const signals = ["pointerdown", "touchstart", "wheel", "keydown", "scroll", "focusin"] as const;
+  const start = () => {
+    signals.forEach((signal) => removeEventListener(signal, start, true));
+    enhanceMotion(true);
+  };
+  signals.forEach((signal) => addEventListener(signal, start, { passive: true, capture: true }));
+  // A deep link below the hero already expresses intent to navigate.
+  if (scrollY > 0 || location.hash) start();
+} else enhanceMotion();
 
 async function refresh() {
   if (!config) return;
@@ -218,9 +243,12 @@ async function refresh() {
     status.textContent = "";
   } catch {
     portfolio.removeAttribute("aria-busy");
+    // Serving the bundled public snapshot is an expected offline path.
+    // Announce it without putting a floating toast across the content.
+    status.classList.add("sr-only");
     status.textContent = "Showing a saved portfolio while the latest version is unavailable.";
     setTimeout(() => {
-      status.textContent = "";
+      if (status.textContent.startsWith("Showing a saved portfolio")) status.textContent = "";
     }, 7000);
   }
 }

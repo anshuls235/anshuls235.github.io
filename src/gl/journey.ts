@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { CITIES, type CityId } from "../lib/story";
 import { paperPlaneGeometry, paperPlaneMaterial, Contrail } from "./plane";
-import { clamp, damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
+import { clamp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
 
 const W = 4; // map width in units
 const LON0 = 65;
@@ -134,9 +134,9 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
         float a = smoothstep(1.0, 0.55, d);
-        vec3 dim = mix(mix(vec3(0.86, 0.7, 0.54), vec3(1.0, 0.86, 0.62), vSun), vec3(0.3, 0.25, 0.2), uLight);
-        vec3 gold = mix(vec3(1.0, 0.7, 0.32), vec3(0.65, 0.38, 0.08), uLight);
-        vec3 hot = mix(vec3(1.0, 0.36, 0.12), vec3(0.8, 0.22, 0.05), uLight);
+        vec3 dim = mix(mix(vec3(0.46, 0.62, 0.62), vec3(0.68, 0.84, 0.82), vSun), vec3(0.3, 0.25, 0.2), uLight);
+        vec3 gold = mix(vec3(0.45, 0.90, 0.84), vec3(0.65, 0.38, 0.08), uLight);
+        vec3 hot = mix(vec3(0.51, 0.97, 0.90), vec3(0.8, 0.22, 0.05), uLight);
         float tw = 1.0;
         vec3 col = mix(dim * tw, gold * (0.85 + 0.35 * vGlow), clamp(vGlow, 0.0, 1.0));
         col = mix(col, hot * 1.6, clamp(vWave, 0.0, 1.0));
@@ -173,7 +173,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
-    uniforms: { uOpacity: { value: 1 }, uColor: { value: hex("#f2b45a") } },
+    uniforms: { uOpacity: { value: 1 }, uColor: { value: hex("#7fdfd4") } },
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv;
@@ -186,7 +186,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 }, uColor: { value: hex("#f2b45a") } },
+    uniforms: { uOpacity: { value: 1 }, uTime: { value: 0 }, uColor: { value: hex("#7fdfd4") } },
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform float uOpacity; uniform float uTime; uniform vec3 uColor; varying vec2 vUv;
@@ -245,7 +245,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       const a = cities[circle ? to : origin];
       const b = cities[circle ? stopCities[0] : target];
       const curve = arcCurve(a, b, circle ? 0.55 : 0.35);
-      const mat = arcMaterial(hex(circle ? "#7cf0b8" : "#ffb45c"), circle);
+      const mat = arcMaterial(hex(circle ? "#c0d7d7" : "#7fdfd4"), circle);
       const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, circle ? 0.007 : 0.011, 6, false), mat);
       map.add(mesh);
       legs.push({ mesh, mat, curve, stop: i });
@@ -266,7 +266,6 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
   const toCam = new THREE.Vector3();
   const inv = new THREE.Matrix4();
   let weight = 0;
-  let ry = 0;
 
   return {
     rebind: build,
@@ -284,7 +283,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       const H = f.height;
       const rect = body.getBoundingClientRect();
       const target = smooth(H * 0.95, H * 0.45, rect.top) * smooth(H * 0.05, H * 0.6, rect.bottom);
-      weight = f.still ? target : damp(weight, target, 6, f.dt || 1 / 60);
+      weight = target;
       root.visible = weight > 0.003;
       if (!root.visible) return;
 
@@ -310,8 +309,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       root.position.copy(anchor);
       const px = Math.min(s.width * (mobile ? 1.25 : 1.3), s.height * 1.6);
       root.scale.setScalar((px / W) * place.unit(z));
-      ry = damp(ry, f.mouse.x * 0.18, 3, f.dt || 1 / 60);
-      tilt.rotation.set(-0.72 + f.mouse.y * 0.08 + (1 - weight) * 0.3, ry, 0);
+      tilt.rotation.set(-0.72 + (1 - weight) * 0.3, 0, 0);
 
       pointUniforms.uOpacity.value = weight;
       pointUniforms.uTime.value = f.time;
@@ -328,7 +326,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
         if (on > 0 && on < 1) ripple[c] = Math.max(ripple[c], on);
       });
       beacons.forEach((b, i) => {
-        b.lit = f.still ? lit[i] : damp(b.lit, lit[i], 5, f.dt || 1 / 60);
+        b.lit = lit[i];
         b.pMat.uniforms.uOpacity.value = weight * (0.15 + 0.85 * b.lit);
         b.rMat.uniforms.uOpacity.value = weight * (0.2 + 0.8 * b.lit);
         b.rMat.uniforms.uTime.value = f.time + i * 0.33;
@@ -369,8 +367,8 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
       // Keep the action near the middle of the stage.
       const fx = clamp(head.x, -1.2, 1.2) * 0.45;
       const fy = clamp(head.y, -1, 1) * 0.45;
-      focus.x = f.still ? fx : damp(focus.x, fx, 2.5, f.dt || 1 / 60);
-      focus.y = f.still ? fy : damp(focus.y, fy, 2.5, f.dt || 1 / 60);
+      focus.x = fx;
+      focus.y = fy;
       map.position.set(-focus.x, -focus.y, 0);
 
       map.updateMatrixWorld();
