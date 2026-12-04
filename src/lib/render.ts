@@ -311,6 +311,7 @@ export function renderSite(content: Content, base = "/") {
   const kaggle = content.social_links.find((s) => s.network === "Kaggle")?.url ?? null;
   const firstCity = stops[0] ? CITIES[stops[0].city].name : "";
   const lastCity = stops.at(-1) ? CITIES[stops.at(-1)!.city].name : "";
+  const route = [...new Set(stops.map((st) => CITIES[st.city].name))];
   // The headline's first line ends on the word the hero is about; set it in italics.
   const headline = e(p.headline)
     .split("\n")
@@ -326,6 +327,7 @@ export function renderSite(content: Content, base = "/") {
 
   return `${rail(Boolean(impact))}<main id="main" class="story">
   <section class="hero chapter" id="home" aria-labelledby="hero-heading" data-chapter="home">
+    <div class="hero-pin">
     <div class="hero-inner container">
       <p class="hero-kicker mono" data-intro><span class="live-dot" aria-hidden="true"></span>Hi, I’m ${e(hello)} <span class="hero-kicker-rule" aria-hidden="true"></span> ${e(p.title)}</p>
       <h1 class="hero-title display" id="hero-heading" data-hero-lines>${headline.map((l) => `<span class="line"><span class="line-inner">${l}</span></span>`).join("<br> ")}</h1>
@@ -336,6 +338,13 @@ export function renderSite(content: Content, base = "/") {
     </div>
     <aside class="now-card glass" aria-label="Now" data-intro><p class="mono"><span class="live-dot" aria-hidden="true"></span>Now · ${e(p.location)} <b data-clock>--:--</b></p><p class="now-focus">${e(p.current_focus)}</p><a class="mono now-link" href="#contact">Open to conversations ${right}</a></aside>
     <div class="hero-bottom container" data-intro><a class="scroll-cue mono" href="#about"><span class="scroll-cue-line" aria-hidden="true"></span>Scroll to board</a><p class="mono hero-coords" aria-hidden="true">25.20° N · 55.27° E</p><button class="motion-toggle mono" data-motion-toggle type="button" aria-pressed="false" data-interactive hidden>Pause motion</button></div>
+    <div class="hero-stage container" aria-hidden="true">
+      <p class="hero-readouts mono" data-hero-readouts><span>Ring <b data-ro="ring">04°</b></span><span>Sunlit <b data-ro="lit">38%</b></span><span>Climb <b data-ro="climb">000</b></span></p>
+      <p class="hero-caption mono" data-hero-caption>${route.map((c) => e(c)).join(" <i>→</i> ")}</p>
+      <p class="hero-mark display" data-hero-mark>${e(hello)} <em>${e(p.name.split(" ").slice(1).join(" ") || hello)}</em></p>
+    </div>
+    <div class="hero-apron" data-hero-apron aria-hidden="true"></div>
+    </div>
   </section>
   <div class="ticker" aria-hidden="true"><div class="ticker-track">${ticker}${ticker}</div></div>
   <section class="about chapter" id="about" aria-labelledby="about-heading" data-chapter="about">

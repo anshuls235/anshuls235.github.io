@@ -24,7 +24,7 @@ float box(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + mi
 float line(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
 vec3 GOLD = vec3(1.0, 0.7, 0.32);
 vec3 HOT = vec3(1.0, 0.36, 0.13);
-vec3 MINT = vec3(0.49, 0.94, 0.72);
+vec3 MINT = vec3(1.0, 0.86, 0.62);
 vec3 CREAM = vec3(1.0, 0.95, 0.86);
 
 vec3 scene(vec2 uv) {
@@ -33,7 +33,7 @@ vec3 scene(vec2 uv) {
   float t = uTime + uSeed * 10.0;
   // A slow, warm signal field behind every picture.
   float n = fbm(vec3(p * 1.6, t * 0.05 + uSeed * 3.0));
-  vec3 col = mix(vec3(0.06, 0.045, 0.15), vec3(0.2, 0.09, 0.19), smoothstep(-0.4, 0.6, n));
+  vec3 col = mix(vec3(0.045, 0.04, 0.055), vec3(0.17, 0.085, 0.075), smoothstep(-0.4, 0.6, n));
   col += GOLD * 0.18 * smoothstep(0.9, 0.0, length(p - vec2(-0.5, 0.45)));
   col += HOT * 0.08 * smoothstep(0.8, 0.0, length(p - vec2(0.6, -0.5)));
   // Faint lattice.

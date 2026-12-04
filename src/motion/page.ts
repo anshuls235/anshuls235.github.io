@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { bindMagnetic, still } from "./core";
 import { initModelUi } from "./model-ui";
+import { heroBeats, pinProgress } from "./beats";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -72,8 +73,81 @@ function revealOnce(els: Iterable<Element>, inset: string, make: (el: Element) =
   return () => io.disconnect();
 }
 
+/**
+ * The opening stage. The hero is pinned for a few screens; as it is scrolled
+ * through, the copy steps aside, the planet rises (drawn by the WebGL layer
+ * from the same beats), the name resolves under it with live readouts, and ink
+ * washes up to hand off to the next chapter. Reduced motion gets a still hero.
+ */
+function setupHeroStage() {
+  const hero = document.querySelector<HTMLElement>(".hero");
+  const pin = hero?.querySelector<HTMLElement>(".hero-pin");
+  const mark = hero?.querySelector<HTMLElement>("[data-hero-mark]");
+  const caption = hero?.querySelector<HTMLElement>("[data-hero-caption]");
+  const readouts = hero?.querySelector<HTMLElement>("[data-hero-readouts]");
+  const apron = hero?.querySelector<HTMLElement>("[data-hero-apron]");
+  if (!hero || !pin || !mark || !caption || !readouts || !apron) return () => {};
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const ro: Record<string, HTMLElement | null> = {};
+  readouts.querySelectorAll<HTMLElement>("[data-ro]").forEach((b) => (ro[b.dataset.ro!] = b));
+
+  // Fit the name to the width of the stage at its resolved spacing.
+  let fitted = 0;
+  const fit = () => {
+    const parent = mark.parentElement!;
+    const cs = getComputedStyle(parent);
+    const box = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!box) return;
+    mark.style.letterSpacing = "-0.02em";
+    mark.style.fontSize = "100px";
+    const w = mark.scrollWidth || 1;
+    fitted = Math.min(340, (100 * box * 0.96) / w);
+    mark.style.fontSize = `${fitted.toFixed(1)}px`;
+    last = -1;
+  };
+
+  let last = -1;
+  const frame = () => {
+    if (reduced.matches) return;
+    const p = pinProgress(hero);
+    if (Math.abs(p - last) < 0.0005) return;
+    last = p;
+    const b = heroBeats(p);
+    pin.style.setProperty("--out", b.copyOut.toFixed(4));
+    // Title resolve: wide and soft to tight and sharp.
+    const m = b.mark;
+    mark.style.letterSpacing = `${(0.3 - 0.32 * m).toFixed(4)}em`;
+    mark.style.filter = m < 0.999 ? `blur(${(10 * (1 - m)).toFixed(2)}px)` : "none";
+    mark.style.opacity = (m * (1 - b.apron)).toFixed(3);
+    mark.style.transform = `translate3d(0, ${((1 - m) * 6).toFixed(2)}vh, 0)`;
+    caption.style.letterSpacing = `${(0.6 - 0.36 * m).toFixed(4)}em`;
+    caption.style.opacity = (m * (1 - b.apron)).toFixed(3);
+    readouts.style.opacity = (Math.min(1, b.rise * 3) * (1 - b.apron)).toFixed(3);
+    if (ro.ring) ro.ring.textContent = `${String(Math.round(4 + 23 * b.rise)).padStart(2, "0")}°`;
+    if (ro.lit) ro.lit.textContent = `${Math.round(38 + 58 * b.rise)}%`;
+    if (ro.climb) ro.climb.textContent = String(Math.round(b.rise * 100)).padStart(3, "0");
+    apron.style.opacity = b.apron.toFixed(3);
+  };
+  const onResize = () => {
+    fit();
+    frame();
+  };
+  fit();
+  void document.fonts?.ready.then(onResize);
+  frame();
+  gsap.ticker.add(frame);
+  addEventListener("resize", onResize, { passive: true });
+  return () => {
+    gsap.ticker.remove(frame);
+    removeEventListener("resize", onResize);
+    pin.style.removeProperty("--out");
+    [mark, caption, readouts, apron].forEach((el) => el.removeAttribute("style"));
+    if (fitted) mark.style.fontSize = `${fitted.toFixed(1)}px`;
+  };
+}
+
 export function bindPage() {
-  const offs: (() => void)[] = [clock(), initModelUi(), bindMagnetic()];
+  const offs: (() => void)[] = [clock(), initModelUi(), bindMagnetic(), setupHeroStage()];
   const isStill = still();
   const ctx = gsap.context(() => {
     // Pins go first, so every trigger below them is measured with the pin's spacing.
@@ -139,13 +213,6 @@ export function bindPage() {
       }),
     );
 
-    /* ----- Hero: the copy lifts away as the about card slides over ----- */
-    const hero = document.querySelector<HTMLElement>(".hero");
-    if (hero) {
-      gsap.to(".hero-inner", { yPercent: -28, opacity: 0, ease: "none", scrollTrigger: { trigger: hero, start: "top top", end: "bottom 20%", scrub: true } });
-      gsap.to(".now-card", { y: -120, opacity: 0, ease: "none", scrollTrigger: { trigger: hero, start: "top top", end: "60% top", scrub: true } });
-      gsap.to(".hero-bottom", { opacity: 0, ease: "none", scrollTrigger: { trigger: hero, start: "top top", end: "20% top", scrub: true } });
-    }
     const about = document.querySelector(".about-card");
     if (about)
       gsap.fromTo(about, { y: 160, rotateX: 8, transformPerspective: 1200, transformOrigin: "50% 100%" }, { y: 0, rotateX: 0, ease: "none", scrollTrigger: { trigger: ".about", start: "top bottom", end: "top 25%", scrub: true } });

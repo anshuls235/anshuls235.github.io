@@ -1,8 +1,8 @@
-// The sky behind everything: a Dubai dusk that never goes flat black. Deep
-// indigo overhead runs through violet and rose to a warm band at the
-// horizon, haze drifts across it, and a warm glow sits behind the planet.
-// The palette moves with the story: dusk for the opening, a night blue for
-// the start of the journey, violet through the work, golden hour at the end.
+// The sky behind everything. The opening stage gets the full Dubai dusk:
+// indigo overhead through violet and rose to a warm band at the horizon, with
+// a glow behind the planet. Once the stage hands off, the ground goes quiet:
+// tinted ink with slow haze, so the colour belongs to each chapter's media.
+// Golden hour returns for the last chapter, where the planet comes back.
 import * as THREE from "three";
 import { NOISE } from "./noise";
 import { hex, smooth, type Frame } from "./types";
@@ -13,8 +13,11 @@ interface Palette {
   low: THREE.Color;
   horizon: THREE.Color;
   glow: THREE.Color;
+  /** How much of the sunset band burns along the bottom edge. */
+  warm: number;
 }
-const palette = (top: string, mid: string, low: string, horizon: string, glow: string): Palette => ({
+const palette = (top: string, mid: string, low: string, horizon: string, glow: string, warm = 1): Palette => ({
+  warm,
   top: hex(top),
   mid: hex(mid),
   low: hex(low),
@@ -24,20 +27,20 @@ const palette = (top: string, mid: string, low: string, horizon: string, glow: s
 
 // Lower tones stay deep enough that cream text keeps AA contrast over them.
 const DUSK = palette("#0f0c2b", "#211a4d", "#3a1f57", "#5c2a4f", "#ff9450");
-const NIGHT = palette("#070b24", "#121c4a", "#23285e", "#40295e", "#ff9a5c");
-const VIOLET = palette("#0e0b2a", "#201a4c", "#361f56", "#552851", "#ff8a56");
-const ROSE = palette("#110c2c", "#271a4c", "#44205a", "#6a2c4c", "#ff8e50");
+// Ink: near black with a trace of the dusk's violet, warmest at the foot.
+const INK = palette("#08070c", "#0b0a10", "#0f0d15", "#15111a", "#ff9450", 0.08);
+const INK_BLUE = palette("#06070d", "#090b14", "#0d0f1b", "#141320", "#ff9a5c", 0.1);
 const GOLDEN = palette("#151036", "#2f1d56", "#552555", "#7f3445", "#ffa052");
 
 /** Which palette each chapter of the page asks for, in page order. */
 const CHAPTERS: [string, Palette][] = [
   ["#home", DUSK],
-  ["#about", DUSK],
-  ["#experience", NIGHT],
-  ["#skills", VIOLET],
-  ["#projects", VIOLET],
-  ["#impact", ROSE],
-  ["#notes", VIOLET],
+  ["#about", INK],
+  ["#experience", INK_BLUE],
+  ["#skills", INK],
+  ["#projects", INK],
+  ["#impact", INK],
+  ["#notes", INK],
   ["#contact", GOLDEN],
 ];
 
@@ -54,6 +57,7 @@ export function createSky(scene: THREE.Scene) {
       uLow: { value: DUSK.low.clone() },
       uHorizon: { value: DUSK.horizon.clone() },
       uGlowColor: { value: DUSK.glow.clone() },
+      uWarm: { value: 1 },
       uGlow: { value: new THREE.Vector4(0.7, 0.55, 0.3, 0) },
       uAspect: { value: 1 },
       uTime: { value: 0 },
@@ -68,6 +72,7 @@ export function createSky(scene: THREE.Scene) {
       uniform vec3 uLow;
       uniform vec3 uHorizon;
       uniform vec3 uGlowColor;
+      uniform float uWarm;
       uniform vec4 uGlow;
       uniform float uAspect;
       uniform float uTime;
@@ -83,10 +88,10 @@ export function createSky(scene: THREE.Scene) {
         vec2 p = vec2(vUv.x * uAspect, y + uDrift);
         float haze = snoise(vec3(p * vec2(0.9, 2.2), uTime * 0.02)) * 0.6 + snoise(vec3(p * vec2(2.3, 4.5) + 7.0, uTime * 0.035)) * 0.4;
         col *= 0.92 + 0.12 * haze;
-        col += uHorizon * smoothstep(0.3, 0.0, y) * (0.08 + 0.06 * haze);
+        col += uHorizon * smoothstep(0.3, 0.0, y) * (0.08 + 0.06 * haze) * uWarm;
         // The last of the sun along the horizon: a rose band with an ember edge.
-        col += vec3(0.22, 0.07, 0.05) * smoothstep(0.32, 0.0, y) * (0.85 + 0.15 * haze);
-        col += uGlowColor * vec3(0.6, 0.38, 0.2) * exp(-y * 20.0) * 0.22;
+        col += vec3(0.22, 0.07, 0.05) * smoothstep(0.32, 0.0, y) * (0.85 + 0.15 * haze) * uWarm;
+        col += uGlowColor * vec3(0.6, 0.38, 0.2) * exp(-y * 20.0) * 0.22 * uWarm;
         // The sun behind the planet warms the sky around it.
         vec2 d = (vUv - uGlow.xy) * vec2(uAspect, 1.0);
         float r = length(d) / max(uGlow.z, 0.01);
@@ -110,14 +115,27 @@ export function createSky(scene: THREE.Scene) {
       const el = document.querySelector<HTMLElement>(selector);
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      anchors.push({ y: r.top + scrollY + r.height * 0.5, palette: p });
+      const top = r.top + scrollY;
+      if (selector === "#home") {
+        // The opening stage holds its dusk through the rise and goes to ink
+        // under the apron, so the hand-off leaves no band of colour behind.
+        const vh = innerHeight;
+        const travel = Math.max(0, r.height - vh);
+        anchors.push({ y: top + vh * 0.5, palette: p });
+        if (travel > 8) {
+          anchors.push({ y: top + travel * 0.8 + vh * 0.5, palette: p });
+          anchors.push({ y: top + travel + vh * 0.5, palette: INK });
+        }
+        continue;
+      }
+      anchors.push({ y: top + r.height * 0.5, palette: p });
     }
     anchors.sort((a, b) => a.y - b.y);
     stale = false;
   }
 
-  const keys: (keyof Palette)[] = ["top", "mid", "low", "horizon", "glow"];
-  const uniformFor: Record<keyof Palette, string> = { top: "uTop", mid: "uMid", low: "uLow", horizon: "uHorizon", glow: "uGlowColor" };
+  const keys: Exclude<keyof Palette, "warm">[] = ["top", "mid", "low", "horizon", "glow"];
+  const uniformFor: Record<Exclude<keyof Palette, "warm">, string> = { top: "uTop", mid: "uMid", low: "uLow", horizon: "uHorizon", glow: "uGlowColor" };
 
   return {
     mesh,
@@ -148,6 +166,7 @@ export function createSky(scene: THREE.Scene) {
         if (i === anchors.length - 2 && mid >= anchors[i + 1].y) a = b = anchors[i + 1].palette;
       }
       for (const k of keys) (u[uniformFor[k]].value as THREE.Color).copy(a[k]).lerp(b[k], t);
+      u.uWarm.value = a.warm + (b.warm - a.warm) * t;
       u.uGlow.value.set(GLOW.x / f.width, 1 - GLOW.y / f.height, GLOW.radius / f.height, GLOW.strength);
     },
     destroy() {

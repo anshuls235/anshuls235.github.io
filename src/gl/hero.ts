@@ -6,6 +6,7 @@ import { NOISE } from "./noise";
 import { paperPlaneGeometry, paperPlaneMaterial, Contrail } from "./plane";
 import { clamp, damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
 import { GLOW } from "./sky";
+import { heroBeats, pinProgress } from "../motion/beats";
 
 const GOLD = hex("#f2b45a");
 const HOT = hex("#ff5a24");
@@ -99,8 +100,10 @@ function planetMaterial() {
         vec3 w = vec3(fbm(q * vec3(1.6, 4.5, 1.6) + vec3(0.0, uTime * 0.01, 3.0)),
                       fbm(q * vec3(1.6, 4.5, 1.6) + vec3(5.2, 1.3, uTime * 0.012)), 0.0);
         float v = lat * 6.0 + 0.7 * sin(lat * 2.6 + 0.4) + w.x * 0.28 + 0.08 * fbm(q * vec3(3.0, 16.0, 3.0) + vec3(w.y * 2.0, 0.0, 1.0));
-        float t1 = 0.5 + 0.5 * sin(v * 2.3 + 0.6) * (0.6 + 0.4 * sin(v * 0.83 + 2.0));
-        float t2 = 0.5 + 0.5 * sin(v * 5.1 + 1.7 + w.y * 0.8);
+        // Band widths vary: noise along latitude decides where belts and
+        // zones fall, so no two neighbours are the same width or tone.
+        float t1 = smoothstep(0.18, 0.82, 0.5 + 0.62 * snoise(vec3(v * 0.62, 1.7, 0.3)) + 0.18 * sin(v * 1.9 + 0.6));
+        float t2 = 0.5 + 0.5 * snoise(vec3(v * 1.7, 4.1, w.y * 0.7));
         vec3 amber = vec3(0.88, 0.57, 0.3);
         vec3 gold = vec3(0.97, 0.76, 0.46);
         vec3 rose = vec3(0.8, 0.53, 0.46);
@@ -108,6 +111,13 @@ function planetMaterial() {
         vec3 base = mix(mix(amber, rose, t1), mix(gold, cream, t1), smoothstep(0.2, 0.8, t2));
         // Fine streaks within each band, never hard-edged.
         base *= 0.95 + 0.07 * fbm(q * vec3(4.0, 40.0, 4.0) + vec3(w.x, 0.0, uTime * 0.02));
+        // One long-lived storm, an oval eddy riding its belt.
+        float sl = lon + uTime * 0.05 - 2.2;
+        sl = mod(sl + 3.14159, 6.28318) - 3.14159;
+        vec2 sd = vec2(sl * rho * 2.4, (lat + 0.34) * 7.5) + w.xy * 0.18;
+        float storm = exp(-dot(sd, sd) * 1.6);
+        float swirl = 0.5 + 0.5 * sin(length(sd) * 9.0 - atan(sd.y, sd.x) * 2.0);
+        base = mix(base, mix(vec3(0.78, 0.38, 0.27), cream, swirl * 0.35), storm * 0.8);
         // Deep violet towards the poles, like the dusk sky reflected.
         base = mix(base, vec3(0.34, 0.22, 0.38), smoothstep(0.55, 0.95, abs(lat)) * 0.75);
 
@@ -429,10 +439,16 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       const heroRect = els.hero?.getBoundingClientRect();
       const aboutRect = els.about?.getBoundingClientRect();
       const contactRect = els.contact?.getBoundingClientRect();
-      // 0 at the top, 1 once the about chapter has slid over the planet.
+      // The opening stage is pinned: the planet rises through its beats and is
+      // gone by the time the ink apron has covered the stage. Without the pin
+      // (reduced motion) it simply drifts off as the about chapter slides over.
+      const pinned = !!heroRect && heroRect.height - H > 8;
+      const stageP = pinned ? pinProgress(els.hero!, H) : 0;
+      const beats = heroBeats(stageP);
+      const rise = pinned ? beats.rise : 0;
       const span = (heroRect?.height ?? H) + (aboutRect?.height ?? H) * 0.85;
-      const p = heroRect ? clamp(-heroRect.top / span) : 1;
-      const out = smooth(0.78, 1, p);
+      const p = pinned ? 0 : heroRect ? clamp(-heroRect.top / span) : 1;
+      const out = pinned ? smooth(0.84, 0.98, stageP) + (heroRect!.bottom < H * 0.98 ? 1 : 0) : smooth(0.78, 1, p);
       // The last chapter brings the planet back, rising behind the hello.
       const back = contactRect ? smooth(H * 1.05, H * 0.35, contactRect.top) * smooth(-H * 0.1, H * 0.5, contactRect.bottom) : 0;
       const weight = Math.max(1 - out, back);
@@ -457,11 +473,18 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         const e = smooth(0, 1, p);
         // On a phone or an upright tablet the planet fills the band between
         // the header and the headline, clear of both.
-        const band = Math.min(W * 0.28, H * 0.15);
+        const band = Math.min(W * 0.24, H * 0.12);
         x = stacked ? W * (mobile ? 0.64 : 0.62) : W * (0.7 + 0.06 * e);
         y = stacked ? 76 + band * 1.2 - H * 0.1 * e : H * (0.46 - 0.08 * e);
         z = -5.5 * e;
         radius = (stacked ? band : Math.min(W * 0.2, H * 0.3)) * (1 - 0.25 * e);
+        // The rise: centre stage, up and closer, above the name.
+        const rx2 = W * 0.5;
+        const ry2 = H * (stacked ? 0.4 : 0.37);
+        const rr2 = stacked ? Math.min(W * 0.34, H * 0.2) : Math.min(W * 0.24, H * 0.29);
+        x += (rx2 - x) * rise;
+        y += (ry2 - y) * rise;
+        radius += (rr2 - radius) * rise;
       }
       place.at(x, y, z, anchor);
       root.position.copy(anchor);
@@ -471,13 +494,16 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       rx = damp(rx, f.mouse.y * 0.22 + pv * 0.5, 3, f.dt || 1 / 60);
       ry = damp(ry, f.mouse.x * 0.35, 3, f.dt || 1 / 60);
       spin.rotation.set(rx * 0.6, ry + f.time * 0.03, 0);
-      tilt.rotation.z = -0.32 + pv * 0.5;
+      // The ring starts nearly edge-on, a bright line across the disc, and
+      // swings open as the planet rises.
+      tilt.rotation.x = returning ? 0.34 : 0.1 + 0.36 * rise;
+      tilt.rotation.z = returning ? -0.28 : -0.32 + pv * 0.5 + 0.2 * rise;
       // A low sun over the viewer's left shoulder lights most of the disc and
       // leaves a sliver of night, with its cities, on the far side. The pointer
       // swings it a little, so the terminator breathes as you move.
       if (f.light) lightDir.set(0.8 + f.mouse.x * 0.35, 0.45 + f.mouse.y * 0.3, 0.12 + f.mouse.x * 0.2).normalize();
       else if (returning) lightDir.set(-0.35 + f.mouse.x * 0.3, 0.62 + f.mouse.y * 0.15, 0.55).normalize();
-      else lightDir.set(-0.78 + f.mouse.x * 0.3, 0.45 + f.mouse.y * 0.2, 0.42).normalize();
+      else lightDir.set(-0.78 + 0.48 * rise + f.mouse.x * 0.3, 0.45 + 0.05 * rise + f.mouse.y * 0.2, 0.42 + 0.43 * rise).normalize();
       pMat.uniforms.uLightDir.value.copy(lightDir);
       // The ring plane and the sun in the planet's own frame, for bands and ring shadow.
       pMat.uniforms.uPole.value.set(0, 1, 0).applyEuler(tilt.rotation);

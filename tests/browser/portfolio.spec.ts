@@ -98,6 +98,8 @@ test("WCAG checks on desktop, mobile, both system schemes and open dialog", asyn
     await page.setViewportSize({ width, height: 900 });
     await page.goto("./");
     await expect(page.locator("[data-preloader]")).toBeHidden({ timeout: 10000 });
+    // Let the intro finish fading the header in before measuring contrast.
+    await expect(page.locator(".site-header")).toHaveCSS("opacity", "1");
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`)).toEqual([]);
   }

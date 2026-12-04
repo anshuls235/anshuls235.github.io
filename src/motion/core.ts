@@ -31,7 +31,7 @@ export const headerOffset = () => (innerWidth < 760 ? 64 : 84);
 
 function setupLenis() {
   if (lenis || reduced.matches) return;
-  lenis = new Lenis({ lerp: 0.1, smoothWheel: true, wheelMultiplier: 1, touchMultiplier: 1.4 });
+  lenis = new Lenis({ lerp: 0.09, smoothWheel: true, wheelMultiplier: 1, touchMultiplier: 1.4 });
   lenis.on("scroll", ScrollTrigger.update);
   if (root.classList.contains("is-loading") || root.classList.contains("is-flying")) lenis.stop();
 }
