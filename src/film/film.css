@@ -38,23 +38,25 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font: 400 22px/1 var(--serif); white-space: nowrap; }
 .monogram { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: none; border: 1px solid var(--teal-line); background: var(--slate); box-shadow: 0 0 16px -6px rgb(112 255 223 / 60%); }
 .monogram { background: radial-gradient(circle at 50% 35%, #1d4a50, #0b1a1f 70%); }
-/* The avatar is your own portrait, drawn as an illustration. It glances the
-   way you scroll, and a hand comes up to wave when you point at it (and once
-   to say hello). Timers and classes only, no animation loop; reduced motion
-   keeps it still. */
-.av { position: relative; display: block; width: 100%; height: 100%; }
-.av-face { display: block; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 85%; transition: transform .4s var(--ease); }
-.av-paw { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
-.av :is(.av-hand, .av-wave) { transform-box: fill-box; }
-.av-hand { transform: translateY(42px); transition: transform .35s var(--ease); }
-.av-wave { transform-origin: 30% 100%; }
-.wordmark:is(:hover, :focus-visible) .av-hand, .av.is-hello .av-hand { transform: none; }
-.wordmark:is(:hover, :focus-visible) .av-face, .av.is-hello .av-face { transform: rotate(-4deg); }
-.av.is-up .av-face { transform: translateY(-1px) rotate(2deg); }
-.av.is-down .av-face { transform: translateY(1px) rotate(-2deg); }
-.js:not(.still) :is(.wordmark:is(:hover, :focus-visible) .av, .av.is-hello) .av-wave { animation: av-wave 1.3s .25s var(--ease) both; }
-@keyframes av-wave { 0%, 100% { transform: none; } 20%, 60% { transform: rotate(16deg); } 40%, 80% { transform: rotate(-10deg); } }
-.still .av, .still .av * { transition: none !important; }
+/* The avatar is your own portrait, drawn as an illustration. Close up it
+   sits as a head and shoulders; to say hello the view eases out a little, the
+   waving pose fades in over it and the raised hand waves from the wrist. It
+   also glances the way you scroll. Timers and classes only, no animation
+   loop; reduced motion and no-JS keep the still portrait. */
+.av { position: relative; display: block; width: 100%; height: 100%; transform-origin: 50% 85%; transition: transform .4s var(--ease); }
+.av-cam { position: absolute; inset: 0; transform-origin: 0 0; transform: scale(1.2857) translate(-1.852%, -3.086%); transition: transform .5s var(--ease) .1s; }
+.av-cam img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.av-still { transition: opacity .15s; }
+.av-wave, .av-hand { opacity: 0; transition: opacity .25s .2s; }
+.av-hand { transform-origin: 88.9% 91.4%; }
+.js:not(.still) :is(.wordmark:is(:hover, :focus-visible) .av, .av.is-hello) .av-cam { transform: none; transition-delay: 0s; }
+.js:not(.still) :is(.wordmark:is(:hover, :focus-visible) .av, .av.is-hello) :is(.av-wave, .av-hand) { opacity: 1; transition-delay: 0s; }
+.js:not(.still) :is(.wordmark:is(:hover, :focus-visible) .av, .av.is-hello) .av-still { opacity: 0; transition-delay: .25s; }
+.js:not(.still) :is(.wordmark:is(:hover, :focus-visible) .av, .av.is-hello) .av-hand { animation: av-wave 1.4s .35s ease-in-out both; }
+@keyframes av-wave { 0%, 100% { transform: none; } 18%, 54% { transform: rotate(14deg); } 36%, 72% { transform: rotate(-8deg); } }
+.av.is-up { transform: translateY(-1px) rotate(2deg); }
+.av.is-down { transform: translateY(1px) rotate(-2deg); }
+.still .av, .still .av * { transition: none !important; animation: none !important; }
 .main-nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 26px); font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .main-nav a { text-decoration: none; color: var(--bone-2); padding: 12px 0; }
 .main-nav a:hover { color: var(--teal); }
