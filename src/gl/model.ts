@@ -409,8 +409,14 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
           // Names point away from their hub, unless that would leave the map.
           if (!graph!.nodes[i].hub) {
             const w = labelWidth[i] + 12;
-            const left = prefLeft[i] ? x - w > 0 : x + w > rect.width;
-            if (left !== el.classList.contains("is-left")) el.classList.toggle("is-left", left);
+            const fitsLeft = x - w > 0;
+            const fitsRight = x + w < rect.width;
+            const side = prefLeft[i] ? (fitsLeft ? "is-left" : "is-below") : fitsRight ? "" : fitsLeft ? "is-left" : "is-below";
+            if (el.dataset.side !== side) {
+              el.classList.remove("is-left", "is-below");
+              if (side) el.classList.add(side);
+              el.dataset.side = side;
+            }
           }
         });
       }
