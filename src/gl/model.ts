@@ -179,7 +179,8 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     labelAt = g.nodes.map((n) => (n.hub ? hubs[n.topic].clone().add(new THREE.Vector3(0, Math.sign(hubs[n.topic].y || 1) * (wide ? 0.78 : 0.55), 0)) : positions[n.id]));
     buildLabels(g, wide);
     prefLeft = g.nodes.map((n) => !n.hub && positions[n.id].x < hubs[n.topic].x);
-    labelWidth = labels.map((el) => el?.offsetWidth ?? 0);
+    // Measured on first show, so building the map never forces a layout.
+    labelWidth = [];
     const colors = light ? LIGHT_COLORS : TOPIC_COLORS;
     const quad = new THREE.PlaneGeometry(1, 1);
     const geo = new THREE.InstancedBufferGeometry();
@@ -395,6 +396,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
 
       // Pin each name to its star.
       if (labelLayer) {
+        if (!labelWidth.length) labelWidth = labels.map((el) => el?.offsetWidth ?? 0);
         labelLayer.style.opacity = String(smooth(0.45, 0.9, weight));
         spin.updateMatrixWorld();
         labelAt.forEach((p, i) => {
