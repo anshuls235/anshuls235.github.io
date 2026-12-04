@@ -50,7 +50,7 @@ export default defineConfig(({ mode, command }) => {
   return {
     base,
     publicDir: "public",
-    build: { target: "es2022", sourcemap: false, assetsInlineLimit: 0, chunkSizeWarningLimit: 700 }, // the 3D finale is a lazy chunk
+    build: { target: "es2022", sourcemap: false, assetsInlineLimit: 0, chunkSizeWarningLimit: 700, rollupOptions: { input: { main: "index.html", prototype: "prototype.html" } } }, // the 3D finale is a lazy chunk
     plugins: [
       {
         name: "published-portfolio",

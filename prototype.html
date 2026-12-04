@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#090e12">
+<title>Prototype · From Here to What's Next</title>
+<link rel="icon" href="/favicon-32.png">
+</head>
+<body class="proto">
+<header class="pt-top">
+  <a class="pt-name" href="#film">Anshul Sharma</a>
+  <nav aria-label="Prototype sections"><a href="#film">01 Departures</a><a href="#work">03 What I built</a><a href="#passport">05 Passport</a></nav>
+</header>
+<main>
+  <section id="film" class="film" aria-label="Departures and the cockpit">
+    <div class="film-stage">
+      <canvas class="film-gl" aria-hidden="true"></canvas>
+      <div class="film-labels" aria-hidden="true"></div>
+      <div class="film-title">
+        <p class="eyebrow">A career in three cities</p>
+        <h1>From here<br><em>to what's next.</em></h1>
+        <p class="lede">Bengaluru to Delhi NCR to Dubai. Eleven years, from enterprise code to AI in production.</p>
+        <p class="cue">Scroll to depart</p>
+      </div>
+      <ol class="film-cards"></ol>
+      <p class="film-caption" aria-hidden="true">Approaching Dubai</p>
+      <div class="film-flash" aria-hidden="true"></div>
+      <div class="film-iris" aria-hidden="true"></div>
+      <div class="cockpit"></div>
+    </div>
+  </section>
+  <section id="work" class="work" aria-labelledby="work-h"></section>
+  <section id="passport" class="pp" aria-labelledby="pp-h"></section>
+  <footer class="pt-foot"><p>Prototype for review. Earth imagery: NASA Visible Earth (Blue Marble, Earth at Night, public domain), prepared from the three-globe package (MIT). Aircraft, passport and project art are drawn in code for this site.</p></footer>
+</main>
+<script type="module" src="/src/proto/main.ts"></script>
+</body>
+</html>
