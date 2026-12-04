@@ -156,55 +156,39 @@ function cabin(content: Content) {
 }
 
 /* ---------- 03b The hold: one airline bag tag per project ---------- */
-// Everything on a tag is drawn from the project itself: a three-letter code
-// from its slug, the organisation's code, a colour and mark for its category
-// and a barcode seeded by its slug, so no two tags look alike.
+// Everything on a tag is plain words drawn from the project itself: where it
+// was built, what kind of work it is, the first few tools in the bag, and a
+// colour and mark for its category. The barcode is decoration, seeded by the
+// slug so no two tags look alike.
 const hash = (s: string) => [...s].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
-const CAT: Record<string, { k: string; short: string; icon: string }> = {
-  "Generative AI": { k: "gen", short: "GENAI", icon: '<path d="M4 5.5h16v10H10l-5 4v-4H4z"/><path d="M12 7.6l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/>' },
-  "Machine learning": { k: "ml", short: "ML", icon: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.7 7.1l3.6 3.8M6.7 16.9l3.6-3.8M13.7 10.9l3.6-3.8M13.7 13.1l3.6 3.8"/>' },
-  "ML engineering": { k: "ops", short: "MLOPS", icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' },
-  "Data visualization": { k: "viz", short: "DATAVIZ", icon: '<path d="M4 20h16"/><path d="M6 20v-6M10 20V8M14 20v-9M18 20V5"/>' },
+const CAT: Record<string, { k: string; icon: string }> = {
+  "Generative AI": { k: "gen", icon: '<path d="M4 5.5h16v10H10l-5 4v-4H4z"/><path d="M12 7.6l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/>' },
+  "Machine learning": { k: "ml", icon: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.7 7.1l3.6 3.8M6.7 16.9l3.6-3.8M13.7 10.9l3.6-3.8M13.7 13.1l3.6 3.8"/>' },
+  "ML engineering": { k: "ops", icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' },
+  "Data visualization": { k: "viz", icon: '<path d="M4 20h16"/><path d="M6 20v-6M10 20V8M14 20v-9M18 20V5"/>' },
 };
-const catOf = (c: string) => CAT[c] ?? { k: "gen", short: c.slice(0, 6).toUpperCase(), icon: '<circle cx="12" cy="12" r="6"/>' };
-function slugCode(slug: string) {
-  const w = slug.split("-").filter(Boolean);
-  const digits = w.find((x) => /\d/.test(x));
-  if (digits) return (digits[0] + digits.replace(/\D/g, "")).slice(0, 3).toUpperCase();
-  const init = w.map((x) => x[0]).join("");
-  return (init.length >= 3 ? init : init + w.at(-1)!.slice(1)).slice(0, 3).toUpperCase();
-}
-function orgCode(org: string) {
-  const w = org.split(/[\s-]+/).filter(Boolean);
-  if (w.length >= 3) return w.slice(0, 3).map((x) => x[0]).join("").toUpperCase();
-  const tail = w.at(-1)!.slice(1).replace(/[aeiou]/gi, "");
-  return (w.map((x) => x[0]).join("") + tail).slice(0, 3).toUpperCase();
-}
+const catOf = (c: string) => CAT[c] ?? { k: "gen", icon: '<circle cx="12" cy="12" r="6"/>' };
 function barcode(seed: number) {
   let x = seed || 1, at = 0, bars = "";
   const r = () => ((x = Math.imul(x, 48271) % 2147483647 >>> 0) % 4) + 1;
   while (at < 112) { const w = r(); bars += `<rect x="${at}" width="${w}" height="24"/>`; at += w + r(); }
   return `<svg class="tag-bars" viewBox="0 0 ${at} 24" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
 }
-function bagTag(p: Project, i: number, all: Project[]) {
+function bagTag(p: Project, i: number) {
   const c = catOf(p.category);
-  const taken = all.slice(0, i).map((q) => slugCode(q.slug));
-  let code = slugCode(p.slug);
-  for (let n = 2; taken.includes(code); n++) code = code.slice(0, 2) + n;
   const org = p.organization || "Independent";
   const h = hash(p.slug);
-  const num = String(h % 1e9).padStart(9, "0");
-  const when = p.start_date ? month(p.start_date).toUpperCase() : c.short;
+  const num = String(h % 1e6).padStart(6, "0");
+  const when = p.start_date ? month(p.start_date) : "";
+  const tools = p.technologies.slice(0, 3).join(", ");
   return `<li class="tag-slot"><div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
       <span class="tag-hole" aria-hidden="true"></span>
-      <span class="tag-band" aria-hidden="true"><span>Hold ${pad(i + 1)}</span><span>${e(when)}</span></span>
-      <span class="tag-code" aria-hidden="true">${code}</span>
-      <span class="tag-route" aria-hidden="true"><span>${orgCode(org)}</span><svg viewBox="0 0 40 8"><path d="M0 4h37M33 1l4 3-4 3"/></svg><span>${code}</span></span>
-      <span class="tag-meta">${e(org)} · ${e(p.category)}</span>
+      <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
       <span class="tag-title">${e(p.title)}</span>
+      <span class="tag-fields"><span class="tag-field"><span class="tag-k">Built at</span><span class="tag-v">${e(org)}${when ? `, ${e(when)}` : ""}</span></span><span class="tag-field"><span class="tag-k">Packed with</span><span class="tag-v">${e(tools)}</span></span></span>
       <span class="tag-sum">${e(p.summary)}</span>
-      <span class="tag-foot" aria-hidden="true"><svg class="tag-icon" viewBox="0 0 24 24">${c.icon}</svg><span class="tag-bar">${barcode(h)}<span class="tag-num">0AS ${num.slice(0, 3)} ${num.slice(3)}</span></span></span>
-      <span class="tag-more" aria-hidden="true">Open the tag →</span>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
+      <span class="tag-foot" aria-hidden="true"><svg class="tag-icon" viewBox="0 0 24 24">${c.icon}</svg><span class="tag-bar">${barcode(h)}<span class="tag-num">Tag ${num.slice(0, 3)} ${num.slice(3)}</span></span></span>
+      <span class="tag-more" aria-hidden="true">Unpack this bag →</span>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
     </button></div></li>`;
 }
 
@@ -248,7 +232,7 @@ function work(content: Content) {
   const hold = rest.length
     ? `<section id="hold" class="hold" aria-labelledby="hold-h">
       <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${rest.length} more projects, <em>tagged and stowed.</em></h2><p class="hold-intro">Each one carries its own bag tag. Open any tag for the story behind it.</p></header>
-      <ul class="hold-rack">${rest.map((p, i) => bagTag(p, i, rest)).join("")}</ul>
+      <ul class="hold-rack">${rest.map((p, i) => bagTag(p, i)).join("")}</ul>
     </section>`
     : "";
   return belt + hold;

@@ -73,6 +73,42 @@ function visualKind(project: Project) {
   return project.slug === "automall-conversational-ai" ? "retrieval" : project.visual_kind;
 }
 
+/** How long a project ran, in the unit that reads best: "5 days", "6 weeks", "4 months". */
+function span(start: string, end: string | null) {
+  const days = Math.max(1, Math.round(((end ? new Date(end) : new Date("2026-11-25")).getTime() - new Date(start).getTime()) / 864e5) + 1);
+  if (days < 21) return `${days} day${days > 1 ? "s" : ""}`;
+  if (days < 92) return `${Math.round(days / 7)} weeks`;
+  return `${Math.round(days / 30.4)} months`;
+}
+/** What the notes themselves say about where a project stands, quoted, never inferred. */
+function standing(project: Project) {
+  const said = project.outcomes.join(" ");
+  if (/local prototype/i.test(said)) return "Local prototype";
+  if (/not yet in production/i.test(said)) return "Not yet in production";
+  if (/pre-production/i.test(said)) return "Pre-production";
+  return "";
+}
+const CAT_KEY: Record<string, string> = { "Generative AI": "gen", "Machine learning": "ml", "ML engineering": "ops", "Data visualization": "viz" };
+/** The opened bag: the project's own illustration in layers, its headline
+ * figure, how long it ran and every tool in it as a luggage sticker. All of it
+ * repeats facts written out below, so it is decoration to a screen reader. */
+function unpacked(project: Project, metric: string) {
+  const cat = CAT_KEY[project.category] ?? "gen";
+  const stamp = standing(project);
+  const when = project.start_date
+    ? `<div class="unpack-trip"><span class="unpack-k mono">Flight time</span><div class="unpack-path"><span>${date(project.start_date)}</span><svg viewBox="0 0 120 30" preserveAspectRatio="none"><path class="unpack-arc" d="M4 26 Q60 -6 116 26"/></svg><span>${project.end_date ? date(project.end_date) : "Now"}</span></div><strong>${span(project.start_date, project.end_date)}</strong></div>`
+    : "";
+  const fig = metric
+    ? `<div class="unpack-fig"><span class="unpack-k mono">Headline figure</span><strong>${e(metric)}</strong></div>`
+    : `<div class="unpack-fig is-word"><span class="unpack-k mono">Built at</span><strong>${e(project.organization || "Independent")}</strong></div>`;
+  return `<figure class="detail-art unpack cat-${cat}" aria-hidden="true">
+    <div class="unpack-art">${workArt(project.slug)}</div>
+    <div class="unpack-side">${fig}${when}
+      <div class="unpack-bag"><span class="unpack-k mono">In the bag · ${project.technologies.length} tools</span><ul class="unpack-stickers">${project.technologies.map((t) => `<li>${e(t)}</li>`).join("")}</ul></div>
+    </div>${stamp ? `<span class="unpack-stamp mono">${e(stamp)}</span>` : ""}
+  </figure>`;
+}
+
 export function renderProjectDetail(project: Project, content: Content, base: string) {
   const blocks = [
     ["The context", project.problem],
@@ -83,8 +119,8 @@ export function renderProjectDetail(project: Project, content: Content, base: st
   const metric = headlineMetric(project.summary);
   const visual = image
     ? `<figure class="detail-art"><img src="${e(image)}" alt="${e(project.image_alt || project.title)}" loading="lazy" width="720" height="450"></figure>`
-    : `<figure class="detail-art detail-kind kind-${e(visualKind(project))}" aria-hidden="true"><span class="detail-glyph"></span>${metric ? `<strong>${e(metric)}</strong>` : ""}</figure>`;
-  return `<p class="eyebrow mono">${e(project.category)} / ${e(project.organization || "Independent project")}</p><h2 id="detail-title">${e(project.title)}</h2><p class="detail-intro">${e(project.description)}</p>${visual}<dl class="project-facts">${project.role ? `<div><dt class="mono">My role</dt><dd>${e(project.role)}</dd></div>` : ""}${project.start_date ? `<div><dt class="mono">Timeline</dt><dd>${date(project.start_date)} to ${date(project.end_date)}</dd></div>` : ""}<div><dt class="mono">Stack</dt><dd>${e(project.technologies.join(" · "))}</dd></div></dl>${blocks
+    : unpacked(project, metric);
+  return `<p class="eyebrow mono">${e(project.category)} / ${e(project.organization || "Independent project")}</p><h2 id="detail-title">${e(project.title)}</h2>${visual}<p class="detail-intro">${e(project.description)}</p><dl class="project-facts">${project.role ? `<div><dt class="mono">My role</dt><dd>${e(project.role)}</dd></div>` : ""}${project.start_date ? `<div><dt class="mono">Timeline</dt><dd>${date(project.start_date)} to ${date(project.end_date)}</dd></div>` : ""}<div><dt class="mono">Stack</dt><dd>${e(project.technologies.join(" · "))}</dd></div></dl>${blocks
     .filter(([, body]) => body)
     .map(([title, body]) => `<section><h3>${title}</h3><p>${e(body)}</p></section>`)
     .join("")}${project.responsibilities.length ? `<section><h3>My contribution</h3><ul>${project.responsibilities.map((x) => `<li>${e(x)}</li>`).join("")}</ul></section>` : ""}${project.outcomes.length ? `<section><h3>Documented outcomes</h3><ul>${project.outcomes.map((x) => `<li>${e(x)}</li>`).join("")}</ul></section>` : ""}${links.length ? `<div class="detail-links">${links.map((l) => link(l.url, `${e(l.label)} ${arrow}`, base, "button button-ghost", `data-event="project_link" data-project-id="${project.id}" data-link-id="${l.id}" data-platform="${e(l.kind)}"`)).join("")}</div>` : ""}`;

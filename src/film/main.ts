@@ -72,6 +72,21 @@ function openProject(slug: string) {
   if (!dialog.open) dialog.showModal();
   track("project_view", { project_id: project.id, path: location.pathname + "#work/" + slug });
 }
+// The opened bag's illustration shifts in layers under a mouse, then settles
+// when the pointer leaves. No loop runs; each move just sets two numbers.
+detail.addEventListener("pointermove", (ev) => {
+  if (ev.pointerType !== "mouse" || still()) return;
+  const art = (ev.target as Element).closest<HTMLElement>(".unpack");
+  if (!art) return;
+  const r = art.getBoundingClientRect();
+  art.style.setProperty("--px", (((ev.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+  art.style.setProperty("--py", (((ev.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+});
+detail.addEventListener("pointerleave", () => {
+  const art = detail.querySelector<HTMLElement>(".unpack");
+  art?.style.removeProperty("--px");
+  art?.style.removeProperty("--py");
+});
 function routeProject() {
   const match = location.hash.match(/^#work\/([a-z0-9-]+)$/);
   if (match) openProject(match[1]);
