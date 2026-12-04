@@ -18,13 +18,25 @@ const fragment = /* glsl */ `
   float disk(float x, float l, float h, float a) {
     return smoothstep(l-a,l+a,x)*(1.0-smoothstep(h-a,h+a,x));
   }
+  // Stable procedural star layers at different depths. No time or random
+  // per-frame values: position determines both translation and exposure.
+  float skySpark(vec2 px, float size, float density, float seed) {
+    vec2 cell = floor(px / size);
+    vec2 g = fract(px/size);
+    float h = fract(sin(dot(cell,vec2(127.1,311.7))+seed)*43758.5453);
+    vec2 at = vec2(fract(h*31.19),fract(h*61.41))*0.65+0.16;
+    float d = length((g-at)*size);
+    return (1.0-smoothstep(0.3,1.5,d))*step(1.0-density,h)*h;
+  }
+
   void main() {
+    vec2 px = vUv*uSize;
     vec2 p = (vec2(vUv.x,1.0-vUv.y)*uSize-uCentre)/uRadius;
     p.y = -p.y;
     float r = length(p);
     float aa = max(0.001,1.10/(uRadius*uDpr));
-    vec3 L = normalize(vec3(-0.66,0.57,0.30+uRise*0.25));
-    vec3 Nring = normalize(vec3(0.20+uRise*0.16,0.88,0.35+uRise*0.15));
+    vec3 L = normalize(vec3(-0.78+uRise*0.18,0.52,0.17+uRise*0.37));
+    vec3 Nring = normalize(vec3(0.13+uRise*0.29,0.89,0.25+uRise*0.39));
     float limb = 1.0-smoothstep(1.0-aa,1.0+aa,r);
     float sphereZ = sqrt(max(0.0,1.0-dot(p,p)));
     vec3 n = normalize(vec3(p,sphereZ));
@@ -33,11 +45,14 @@ const fragment = /* glsl */ `
     float light = dot(n,L);
     float lat = dot(n,Nring);
     // Multiple soft atmospheric bands; no noise octaves above pixel Nyquist.
-    float drift = sin(n.x*5.8+n.z*2.8+lat*4.0+uRise)*0.10;
+    float drift = sin(n.x*5.8+n.z*2.8+lat*4.0+uRise*1.5)*0.30
+                + sin(n.x*13.1-n.z*7.0+lat*15.0)*0.075;
+    float filaments = 0.03*sin(lat*96.0 + drift*3.1 + sin(n.x*15.0+n.z*7.0));
+    float swirl = 0.014*sin(n.z*16.0+n.x*12.0+sin(lat*50.0)*1.6);
     float bands = sin(lat*18.0 + drift + sin(lat*8.3)*0.75)*0.25
                 + sin(lat*35.0 + drift*3.0 + sin(n.z*3.0))*0.10
                 + sin(lat*57.0 + sin(n.x*13.0)*0.5 + drift*2.0)*0.035;
-    vec3 surface = mix(vec3(0.21,0.30,0.32),chalk,0.46+bands);
+    vec3 surface = mix(vec3(0.21,0.30,0.32),chalk,0.45+bands+filaments+swirl);
     float wrap = smoothstep(-0.20,0.86,light);
     float fresnel = pow(1.0-max(0.0,n.z),3.2);
     float ray = -dot(n,Nring)/max(0.04,dot(L,Nring));
@@ -58,7 +73,22 @@ const fragment = /* glsl */ `
     float sunward = smoothstep(-0.47,0.88,dot(normalize(vec3(p,0.0001)),L));
     float halo = exp(-max(0.0,r-1.0)*18.0)*smoothstep(0.95,1.015,r);
     float rays = exp(-max(0.0,r-1.0)*4.8)*(1.0-limb);
+    float field = skySpark(px+vec2(uRise*12.0,-uRise*7.0),18.0,0.16,2.1)*0.24
+      + skySpark(px+vec2(uRise*36.0,-uRise*13.0),43.0,0.18,8.7)*0.37;
+    float leftMask = smoothstep(0.15,0.48,vUv.x);
     vec3 background = uInk + aurora*(halo*(0.028+sunward*0.16)+rays*(0.012+sunward*0.050));
+    background += mix(chalk,aurora,0.24)*field*mix(0.38,1.0,leftMask);
+    // A secondary body emerges from the shadow during the move. Its orbit is
+    // computed in the same pixel space, so there is no transparent mesh order.
+    float pass = smoothstep(0.20,0.76,uRise);
+    vec2 moonPos = vec2(0.30+1.44*pass,-0.52+0.87*pass);
+    vec2 mp = (p-moonPos)/0.135;
+    float mr = dot(mp,mp);
+    vec3 mn = normalize(vec3(mp,sqrt(max(0.0,1.0-mr))));
+    float moonFill = (1.0-smoothstep(1.0-aa*24.0,1.0+aa*24.0,mr))*smoothstep(0.13,0.47,uRise);
+    float moonLight = smoothstep(-0.08,0.80,dot(mn,L));
+    vec3 moon = mix(uInk,vec3(0.43,0.61,0.62),0.13+moonLight*0.75);
+    background = mix(background,moon,moonFill);
     vec3 ringColor = mix(vec3(0.16,0.30,0.32),chalk,0.76);
     vec3 result = mix(background,ringColor,ring);
     result = mix(result,body,limb);
@@ -95,15 +125,15 @@ export function createHero(scene: THREE.Scene): Layer {
       const b = heroBeats(f.still ? 0 : pinProgress(hero, hero?.querySelector(".hero-pin")?.clientHeight || f.height));
       const portrait = f.width <= 760 || (f.width < 1100 && f.width / f.height < 1);
       const short = f.height < 720;
-      const portraitY = short ? 0.31 : 0.33;
+      const portraitY = short ? 0.24 : 0.265;
       const pinTop = hero?.querySelector(".hero-pin")?.getBoundingClientRect().top ?? 0;
       uniforms.uSize.value.set(f.width, f.height);
       uniforms.uCentre.value.set(
-        f.width * (portrait ? (0.54 - b.rise*0.04) : (0.75 - b.rise*0.24)),
-        f.height * (portrait ? portraitY - b.rise*0.015 : 0.40 - b.rise*0.035) + pinTop,
+        f.width * (portrait ? (0.54 - b.rise*0.04) : (0.79 - b.rise*0.28)),
+        f.height * (portrait ? portraitY + b.rise*0.015 : 0.37 - b.rise*0.035) + pinTop,
       );
       uniforms.uRadius.value = portrait ? Math.min(f.width * (0.29+b.rise*0.05),f.height*0.205) :
-        Math.min(f.width * (0.174 + b.rise*0.035),f.height * (0.265+b.rise*0.025));
+        Math.min(f.width * (0.161 + b.rise*0.044),f.height * (0.248+b.rise*0.043));
       uniforms.uRise.value = b.rise;
       uniforms.uFade.value = (1-b.apron*0.52) * (box ? smooth(0, f.height*0.56, box.bottom) : 1);
       uniforms.uDpr.value = f.dpr;

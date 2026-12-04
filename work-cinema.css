@@ -1,0 +1,44 @@
+/* Selected work. Original vector dioramas, all painted as static art when
+   motion is unavailable. Scoped to cards carrying the new illustration. */
+.work-media:has(.work-cinema) {
+  background: radial-gradient(ellipse at 48% 38%, #33565b 0, #203941 39%, #13252c 70%, #0c171e 100%);
+}
+.work-media:has(.work-cinema)::before { content: none; }
+.work-media:has(.work-cinema)::after {
+  z-index: 1;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%), inset 0 -94px 66px -43px #0b1419;
+}
+.work-cinema {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  perspective: 520px;
+}
+.work-cinema svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: -4% 0 auto;
+  overflow: visible;
+  transform-origin: 50% 44%;
+}
+.work-cinema__back {
+  opacity: .3;
+  transform: translate3d(calc(var(--work-sway, 0px) * -.35), calc(var(--work-float, 0px) * -.6), -30px)
+    rotateX(calc(var(--work-pitch, 0deg) * .55)) rotateY(calc(var(--work-turn, 0deg) * .6)) scale(1.16);
+}
+.work-cinema__object {
+  transform: translate3d(calc(var(--work-sway, 0px) * .48), calc(var(--work-float, 0px) * .55), 6px)
+    rotateX(var(--work-pitch, 0deg)) rotateY(var(--work-turn, 0deg));
+}
+.work-cinema__front {
+  opacity: .94;
+  transform: translate3d(var(--work-sway, 0px), var(--work-float, 0px), 26px)
+    rotateX(calc(var(--work-pitch, 0deg) * .9)) rotateY(calc(var(--work-turn, 0deg) * 1.05)) scale(.94);
+}
+.work-media:has(.work-cinema) .work-metric { text-shadow: 0 2px 16px #0b1419, 0 1px 3px #0b1419; }
+html[data-motion="paused"] .work-cinema svg { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .work-cinema svg { transform: none; }
+}

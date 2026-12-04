@@ -32,8 +32,8 @@ export interface HeroBeats {
 
 export function heroBeats(p: number): HeroBeats {
   return {
-    copyOut: smoothstep(range(p, 0.04, 0.26)),
-    rise: smoothstep(range(p, 0.03, 0.62)),
+    copyOut: smoothstep(range(p, 0.015, 0.25)),
+    rise: smoothstep(range(p, 0.008, 0.61)),
     mark: easeOutCubic(range(p, 0.22, 0.52)),
     apron: smoothstep(range(p, 0.82, 1)),
   };

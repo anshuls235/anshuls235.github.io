@@ -1,3 +1,5 @@
+import { bindWorkCinema } from "./work-cinema";
+import { bindPassport } from "./passport";
 // Scroll choreography for every chapter. Called after each render; returns a
 // cleanup that reverts every tween and trigger it made.
 import gsap from "gsap";
@@ -148,11 +150,13 @@ function setupChapterMotion() {
 export function bindPage() {
   const offs: (() => void)[] = [clock(), initModelUi(), setupHeroStage()];
   const isStill = still();
+  document.querySelectorAll<HTMLAnchorElement>("[data-orbit-cue]").forEach((a) => { a.href = isStill ? "#about" : "#orbit"; });
   const ctx = gsap.context(() => {
     // Pins go first, so every trigger below them is measured with the pin's spacing.
     if (!isStill) {
       setupWork();
       setupChapterMotion();
+      offs.push(bindWorkCinema(), bindPassport());
     }
     /* ----- Chapters: rail and nav follow the reader ----- */
     const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-rail-link], .main-nav a[href^='#']")];

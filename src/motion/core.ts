@@ -25,7 +25,7 @@ export function onMotionChange(fn: () => void) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-export const headerOffset = () => (innerWidth < 760 ? 64 : 84);
+export const headerOffset = () => 18;
 
 function setupLenis() {
   if (lenis || still()) return;
@@ -43,8 +43,12 @@ gsap.ticker.lagSmoothing(0);
 function syncMotion() {
   root.dataset.motion = still() ? "paused" : "running";
   document.querySelectorAll<HTMLButtonElement>("[data-motion-toggle]").forEach((b) => {
-    b.setAttribute("aria-pressed", String(paused));
-    b.textContent = paused ? "Play motion" : "Pause motion";
+    b.setAttribute("aria-pressed", String(still()));
+    b.disabled = reduced.matches;
+    b.textContent = reduced.matches ? "Motion reduced" : paused ? "Play motion" : "Pause motion";
+  });
+  document.querySelectorAll<HTMLAnchorElement>("[data-orbit-cue]").forEach((a) => {
+    a.href = still() ? "#about" : "#orbit";
   });
   listeners.forEach((fn) => fn());
 }
@@ -64,7 +68,7 @@ function onAnchor(event: MouseEvent) {
   if (lenis) lenis.scrollTo(top, { duration: 1.5, easing: (x) => 1 - Math.pow(1 - x, 4) });
   else scrollTo({ top, behavior: still() ? "auto" : "smooth" });
   if (target.tabIndex < 0 && !/^(A|BUTTON|INPUT)$/.test(target.tagName)) target.setAttribute("tabindex", "-1");
-  target.focus({ preventScroll: true });
+  if (hash !== "#orbit") target.focus({ preventScroll: true });
 }
 
 export function initCore() {

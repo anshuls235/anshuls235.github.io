@@ -1,3 +1,5 @@
+import { workArt } from "./work-art";
+import { renderPassport } from "./passport";
 // The whole site as one HTML string. The build prerenders it from the saved
 // snapshot (so search engines and no-JS visitors get every word), and the page
 // re-renders it when live content arrives. Motion and WebGL are layered on top
@@ -228,7 +230,7 @@ function workCard(project: Project, index: number, total: number, place: string)
   const metric = headlineMetric(project.summary);
   const kind = visualKind(project);
   return `<article class="work-card" id="project-${e(project.slug)}" data-index="${index}" data-kind="${e(kind)}">
-    <a class="work-media kind-${e(kind)}" href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-work-media="${index}" data-cursor="View" tabindex="-1" aria-hidden="true"><span class="work-count mono">${pad(index + 1)}<i>/${pad(total)}</i></span>${metric ? `<strong class="work-metric">${e(metric)}</strong>` : `<strong class="work-metric is-word">${e(shortName(project.slug))}</strong>`}<span class="work-kind mono">${e(kind)}</span></a>
+    <a class="work-media kind-${e(kind)}" href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-work-media="${index}" data-cursor="View" tabindex="-1" aria-hidden="true">${workArt(project.slug)}<span class="work-count mono">${pad(index + 1)}<i>/${pad(total)}</i></span>${metric ? `<strong class="work-metric">${e(metric)}</strong>` : `<strong class="work-metric is-word">${e(shortName(project.slug))}</strong>`}<span class="work-kind mono">${e(kind)}</span></a>
     <div class="work-info"><p class="mono work-place">${e(place)}</p><h3><a href="#work/${e(project.slug)}" data-project="${e(project.slug)}" data-cursor="View">${e(project.title)}</a></h3><p class="work-summary">${e(project.summary)}</p><ul class="tags" aria-label="Technologies">${project.technologies
       .slice(0, 4)
       .map((t) => `<li>${e(t)}</li>`)
@@ -339,7 +341,7 @@ export function renderSite(content: Content, base = "/") {
       </div>
     </div>
     <aside class="now-card glass" aria-label="Now" data-intro><p class="mono"><span class="live-dot" aria-hidden="true"></span>Now · ${e(p.location)} <b data-clock>--:--</b></p><p class="now-focus">${e(p.current_focus)}</p><a class="mono now-link" href="#contact">Open to conversations ${right}</a></aside>
-    <div class="hero-bottom container" data-intro><a class="scroll-cue mono" href="#about"><span class="scroll-cue-line" aria-hidden="true"></span>Scroll to board</a><p class="mono hero-coords" aria-hidden="true">25.20° N · 55.27° E</p><button class="motion-toggle mono" data-motion-toggle type="button" aria-pressed="false" data-interactive hidden>Pause motion</button></div>
+    <div class="hero-bottom container" data-intro><a class="scroll-cue mono" data-orbit-cue href="#about"><span class="scroll-cue-line" aria-hidden="true"></span>Scroll to reveal</a><p class="mono hero-coords" aria-hidden="true">25.20° N · 55.27° E</p><button class="motion-toggle mono" data-motion-toggle type="button" aria-pressed="false" data-interactive hidden>Pause motion</button></div>
     <div class="hero-stage container" aria-hidden="true">
       <p class="hero-readouts mono" data-hero-readouts><span>Ring <b data-ro="ring">04°</b></span><span>Sunlit <b data-ro="lit">38%</b></span><span>Climb <b data-ro="climb">000</b></span></p>
       <p class="hero-caption mono" data-hero-caption>${route.map((c) => e(c)).join(" <i>→</i> ")}</p>
@@ -347,6 +349,7 @@ export function renderSite(content: Content, base = "/") {
     </div>
     <div class="hero-apron" data-hero-apron aria-hidden="true"></div>
     </div>
+    <div id="orbit" class="orbit-scroll-target" aria-hidden="true"></div>
   </section>
   <div class="ticker" aria-hidden="true"><div class="ticker-track">${ticker}</div></div>
   <section class="about chapter" id="about" aria-labelledby="about-heading" data-chapter="about">
@@ -369,7 +372,7 @@ export function renderSite(content: Content, base = "/") {
   </section>
   <section class="work chapter" id="projects" aria-labelledby="work-heading" data-chapter="projects">
     <div class="work-pin" data-work>
-      <div class="container work-top">${head("03", "What I built along the way", "Selected <em>work.</em>", "work-heading")}<p class="section-intro" data-reveal>In the order it happened, from side projects in ${e(CITIES.delhi.name)} to agents in ${e(lastCity || CITIES.dubai.name)}. Open any project to read the case study.</p></div>
+      <div class="container work-top">${head("03", "What I built along the way", "Selected <em>work.</em>", "work-heading")}<p class="section-intro" data-reveal>In the order it happened, from side projects in ${e(CITIES.delhi.name)} to agents in ${e(lastCity || CITIES.dubai.name)}. Scroll through the collection, or swipe the cards on a phone. Open any project to read the case study.</p></div>
       <div class="work-track" data-work-track><div class="work-rail" data-work-rail>${
         showcase.map((x, i) => workCard(x, i, count, places[i].label)).join("") || '<p class="empty-state">Selected work is being updated. Please check back soon.</p>'
       }<div class="work-end"><p class="display">${lines(`${countWord}\n<em>landings.</em>`)}</p><a class="button button-ghost" href="${impact ? "#impact" : "#notes"}" data-magnetic>${impact ? "See what changed" : "Read the notes"} ${down}</a></div></div></div>
@@ -384,10 +387,7 @@ export function renderSite(content: Content, base = "/") {
       <div class="postcards" id="writing">${content.publications.map((a, i) => `<article class="postcard glass" data-reveal data-tilt><span class="stamp" aria-hidden="true"><b>${e(CITIES[i % 2 ? "delhi" : "dubai"].short)}</b><i>AS Air</i></span><span class="postmark" aria-hidden="true">${e(CITIES[i % 2 ? "delhi" : "dubai"].short)}<br>${a.published_on ? new Date(a.published_on).getUTCFullYear() : "new"}</span><p class="mono postcard-meta"><span>Note ${pad(i + 1)} · ${e(a.platform)}</span></p><h3>${link(a.url, `${e(a.title)} ${arrow}`, base, "", 'data-event="social_click" data-platform="medium" data-cursor="Read"')}</h3><p>${e(a.summary)}</p></article>`).join("") || '<p class="empty-state">New writing will appear here.</p>'}
         <aside class="postcard tag-card" data-reveal data-tilt><span class="tag-hole" aria-hidden="true"></span><p class="mono">Checked bag · KGL</p><h3>Curiosity has a notebook.</h3><p>Data-science notebooks and experiments, packed and shared on Kaggle.</p><div class="tag-actions">${link(kaggle, `Explore Kaggle ${arrow}`, base, "button button-ghost", 'data-event="social_click" data-platform="kaggle"')}${link(medium, `All writing ${arrow}`, base, "button button-ghost", 'data-event="social_click" data-platform="medium"')}</div></aside>
       </div>
-      <article class="passport education" id="education" aria-labelledby="education-heading">
-        <div class="passport-id glass" data-reveal><p class="mono">Passport · Foundations</p><div class="portrait"><img src="${base}assets/portrait.webp" srcset="${base}assets/portrait-small.webp 320w, ${base}assets/portrait.webp 655w" sizes="(max-width: 480px) calc(100vw - 90px), (max-width: 960px) 140px, 280px" alt="Portrait of ${e(p.name)}" width="655" height="840" loading="lazy" decoding="async"></div><dl><div><dt class="mono">Name</dt><dd>${e(p.name)}</dd></div>${content.education[0]?.end_year ? `<div><dt class="mono">Graduated</dt><dd>${content.education[0].end_year}</dd></div>` : ""}<div><dt class="mono">Based in</dt><dd>${e(p.location)}</dd></div></dl><p class="passport-mrz mono" aria-hidden="true">P&lt;${e(p.name.toUpperCase().replace(/\s+/g, "<"))}&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</p></div>
-        <div class="passport-visas"><h3 id="education-heading" class="display" data-lines>${lines("Always a <em>student.</em>")}</h3><div class="visas">${content.education.map((x) => `<div class="visa glass" data-reveal><p class="mono">${x.start_year} — ${x.end_year ?? "Present"}</p><h4>${e(x.degree)}</h4><p>${e(x.institution)}</p>${link(x.url, `Institution ${arrow}`, base, "text-link")}</div>`).join("")}${content.certifications.map((x) => `<div class="visa glass" data-reveal><p class="mono">${x.issued_on ? new Date(x.issued_on).getUTCFullYear() : "Certification"}</p><h4>${e(x.title)}</h4><p>${e(x.issuer)}</p>${link(x.url, `View credential ${arrow}`, base, "text-link")}</div>`).join("")}</div></div>
-      </article>
+      ${renderPassport(content, base)}
     </div>
   </section>
   <section class="contact chapter" id="contact" aria-labelledby="contact-heading" data-chapter="contact">

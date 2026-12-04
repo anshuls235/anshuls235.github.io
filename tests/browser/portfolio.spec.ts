@@ -384,7 +384,7 @@ test("touch-size screens get scroll choreography even when WebGL is unavailable"
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (kind: string, ...args: unknown[]) {
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...args: unknown[]) {
       if (kind.startsWith("webgl")) return null;
       return Reflect.apply(getContext, this, [kind, ...args]);
     } as typeof getContext;
@@ -393,7 +393,7 @@ test("touch-size screens get scroll choreography even when WebGL is unavailable"
   const root = page.locator("html");
   const hero = page.locator(".hero-orbit-fallback");
   const initial = await hero.evaluate((el) => getComputedStyle(el).transform);
-  await page.evaluate(() => scrollTo({top: 390, behavior: "instant"}));
+  await page.evaluate(() => window.scrollTo({top: 390, behavior: "instant"}));
   await expect(root).toHaveAttribute("data-motion", "running");
   await expect.poll(() => hero.evaluate((el) => getComputedStyle(el).transform)).not.toBe(initial);
 
@@ -415,4 +415,52 @@ test("touch-size screens get scroll choreography even when WebGL is unavailable"
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(root).toHaveAttribute("data-motion", "paused");
   await expect(line).toHaveCSS("transform", "none");
+});
+
+test("the masthead leaves a short Mac-sized hero unobstructed", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 635 });
+  await page.goto("./");
+  const layout = await page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    return { masthead: box(".site-header").bottom, title: box("#hero-heading").top, actions: box(".hero-actions").bottom, height: innerHeight };
+  });
+  expect(layout.title).toBeGreaterThan(layout.masthead + 15);
+  expect(layout.actions).toBeLessThan(layout.height);
+  await page.getByRole("link", { name: "Scroll to reveal" }).click();
+  await expect.poll(() => page.locator(".hero-pin").evaluate(el => Number(el.style.getPropertyValue("--orbit-rise")))).toBeGreaterThan(.45);
+});
+
+test("work art is distinct and the mobile rail changes its depth pose", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  const art = page.locator(".work-cinema");
+  const images = await art.evaluateAll(els => els.map(x => x.innerHTML));
+  expect(images.length).toBe(storyProjects(fallback.content).length);
+  expect(new Set(images).size).toBe(images.length);
+  await scrollTo(page, "#projects");
+  const card = page.locator(".work-media").nth(1);
+  const value = () => card.evaluate(el => el.style.getPropertyValue("--work-turn"));
+  const track = page.locator("[data-work-track]");
+  await track.evaluate(el => el.scrollTo({left:300,behavior:"instant"}));
+  await expect.poll(value).not.toBe("");
+  const earlier = await value();
+  await track.evaluate(el => el.scrollTo({left:600,behavior:"instant"}));
+  await expect.poll(value).not.toBe(earlier);
+});
+
+test("passport opens and the next page reveals another credential", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./#education");
+  const passport = page.locator("[data-passport]");
+  await expect(passport).toHaveAttribute("data-passport-active", "");
+  const angle = () => passport.evaluate(el => parseFloat(el.style.getPropertyValue("--ep-cover-angle")));
+  await page.getByRole("button", { name: "Next passport page" }).click();
+  await expect.poll(angle).toBeLessThan(-100);
+  const current = page.locator("[data-passport-visible]");
+  const previous = await current.innerText();
+  await page.getByRole("button", { name: "Next passport page" }).click();
+  await expect.poll(() => current.innerText()).not.toEqual(previous);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(passport).not.toHaveAttribute("data-passport-active", "");
+  await expect(page.getByText("BTech · Electronics & Communication", { exact: true })).toBeVisible();
 });
