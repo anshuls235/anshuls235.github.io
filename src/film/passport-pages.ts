@@ -80,7 +80,7 @@ export async function buildPages(content: Content, base: string) {
     label(g, 70, 290, "Institution", edu.institution, 52);
     label(g, 70, 420, "Degree", edu.degree.replace(" · ", ", "), 42);
     label(g, 70, 540, "Years", `${edu.start_year} to ${edu.end_year}`, 42);
-    stamp(g, PW / 2 + 40, 960, -0.12, "#6e4f3a", "DTU", "Delhi", "2011 – 2015", "WHERE THE ENGINEERING STARTED", "oval");
+    stamp(g, PW / 2 + 40, 960, -0.12, "#6e4f3a", "DTU", "Delhi", "2011 to 2015", "WHERE THE ENGINEERING STARTED", "oval");
     out.push(c);
   }
   { // 3: certifications

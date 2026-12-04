@@ -13,10 +13,10 @@ test("repository subpath serves content, portrait, CV and privacy assets", async
   });
   await page.goto("./");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Making intelligence work in the real world.",
+    /From here\s*to what's next\./,
   );
   await page.evaluate(() => document.fonts.ready);
-  await expect(page.locator(".hero-actions a[download]")).toHaveAttribute(
+  await expect(page.locator("#contact a[download]")).toHaveAttribute(
     "href",
     "/portfolio/resume.pdf",
   );

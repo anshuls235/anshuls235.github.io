@@ -84,7 +84,7 @@ export function renderProjectDetail(project: Project, content: Content, base: st
   const visual = image
     ? `<figure class="detail-art"><img src="${e(image)}" alt="${e(project.image_alt || project.title)}" loading="lazy" width="720" height="450"></figure>`
     : `<figure class="detail-art detail-kind kind-${e(visualKind(project))}" aria-hidden="true"><span class="detail-glyph"></span>${metric ? `<strong>${e(metric)}</strong>` : ""}</figure>`;
-  return `<p class="eyebrow mono">${e(project.category)} / ${e(project.organization || "Independent project")}</p><h2 id="detail-title">${e(project.title)}</h2><p class="detail-intro">${e(project.description)}</p>${visual}<dl class="project-facts">${project.role ? `<div><dt class="mono">My role</dt><dd>${e(project.role)}</dd></div>` : ""}${project.start_date ? `<div><dt class="mono">Timeline</dt><dd>${date(project.start_date)} – ${date(project.end_date)}</dd></div>` : ""}<div><dt class="mono">Stack</dt><dd>${e(project.technologies.join(" · "))}</dd></div></dl>${blocks
+  return `<p class="eyebrow mono">${e(project.category)} / ${e(project.organization || "Independent project")}</p><h2 id="detail-title">${e(project.title)}</h2><p class="detail-intro">${e(project.description)}</p>${visual}<dl class="project-facts">${project.role ? `<div><dt class="mono">My role</dt><dd>${e(project.role)}</dd></div>` : ""}${project.start_date ? `<div><dt class="mono">Timeline</dt><dd>${date(project.start_date)} to ${date(project.end_date)}</dd></div>` : ""}<div><dt class="mono">Stack</dt><dd>${e(project.technologies.join(" · "))}</dd></div></dl>${blocks
     .filter(([, body]) => body)
     .map(([title, body]) => `<section><h3>${title}</h3><p>${e(body)}</p></section>`)
     .join("")}${project.responsibilities.length ? `<section><h3>My contribution</h3><ul>${project.responsibilities.map((x) => `<li>${e(x)}</li>`).join("")}</ul></section>` : ""}${project.outcomes.length ? `<section><h3>Documented outcomes</h3><ul>${project.outcomes.map((x) => `<li>${e(x)}</li>`).join("")}</ul></section>` : ""}${links.length ? `<div class="detail-links">${links.map((l) => link(l.url, `${e(l.label)} ${arrow}`, base, "button button-ghost", `data-event="project_link" data-project-id="${project.id}" data-link-id="${l.id}" data-platform="${e(l.kind)}"`)).join("")}</div>` : ""}`;
@@ -404,6 +404,6 @@ export function renderSite(content: Content, base = "/") {
 }
 
 export function metadata(p: Profile, site: string, base: string) {
-  const title = `${p.name} — ${p.title}`;
+  const title = `${p.name} · ${p.title}`;
   return `<title>${e(title)}</title><meta name="description" content="${e(p.introduction)}"><link rel="canonical" href="${e(site)}"><meta property="og:type" content="website"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(p.introduction)}"><meta property="og:url" content="${e(site)}"><meta property="og:image" content="${e(new URL(base + "assets/social-preview.png", site).href)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`;
 }

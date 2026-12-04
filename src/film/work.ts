@@ -1,117 +1,95 @@
-import type { Content } from "../lib/types";
 // 03 What I built: a baggage-claim belt that delivers three flagship case
 // studies. Each case leads with its verified result and carries its own art,
 // drawn in code from the real counts. Native scroll drives everything; the
 // belt never traps the page, and the buttons jump between cases.
-const esc = (s: string | null | undefined) => (s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+import { goTo, progressOf, yAt } from "./scroll";
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const C = { ink: "#090e12", ink2: "#0f181d", slate: "#263d44", slate2: "#1b2c32", teal: "#70ffdf", bone: "#e9e4d8", bone2: "#b7b3a8", bone3: "#6f716c" };
 function rng(seed: number) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
 
-interface Case { slug: string; result: string; resultLine: string; caveat: string; art: (g: CanvasRenderingContext2D, w: number, h: number, t: number) => void; label: string }
+type Art = (g: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
+const ART: Record<string, Art> = {
+  "automall-ai-search": drawSearch,
+  "real-time-lead-scoring": drawScoring,
+  "automall-conversational-ai": drawChat,
+};
 
-const CASES: Case[] = [
-  {
-    slug: "automall-ai-search", label: "Concept art drawn from the real routing shares. The query is illustrative.",
-    result: "AED 1.99M", resultLine: "in attributed invoiced sales from about 322,000 searches, for roughly US$195 of LLM spend.",
-    caveat: "Last-touch attribution checked against SAP billing documents, as of 3 Nov 2026. Not proof of causation.",
-    art: drawSearch,
-  },
-  {
-    slug: "real-time-lead-scoring", label: "Each dot is one of the 2,006 pilot leads. Counts are real; positions are illustrative.",
-    result: "45%", resultLine: "of all sales opportunities came from the 16% of leads the model scored highest, with no qualifying call.",
-    caveat: "Lexus pilot, 14 Sep to 21 Oct 2026. First results; too early to see the effect on sales.",
-    art: drawScoring,
-  },
-  {
-    slug: "automall-conversational-ai", label: "Each square is one of the 1,054 leads. Counts are real; the chat is abstract.",
-    result: "AED 1.33M", resultLine: "in attributed invoiced sales from a WhatsApp assistant whose leads matched real CRM records 92% of the time.",
-    caveat: "Attribution by lead match, checked against SAP billing documents, as of 3 Nov 2026. Not proof of causation.",
-    art: drawChat,
-  },
-];
-
-export function mountWork(section: HTMLElement, content: Content) {
-  const bySlug = Object.fromEntries(content.projects.map((p) => [p.slug, p]));
-  section.innerHTML = `
-    <div class="belt-stage">
-      <header class="belt-head">
-        <p class="eyebrow" id="work-h">03 · What I built</p>
-        <p class="belt-sign"><span>Baggage claim</span> <b>DXB</b> <span class="belt-count" aria-live="polite">1 of 3</span></p>
-      </header>
-      <div class="belt-track">${CASES.map((c, i) => {
-        const p = bySlug[c.slug];
-        return `<article class="case" data-i="${i}" aria-labelledby="case-${i}">
-          <div class="case-copy">
-            <p class="case-tag"><span>${esc(p.organization)}</span><span>${esc(p.category)}</span></p>
-            <p class="case-result"><strong>${esc(c.result)}</strong> ${esc(c.resultLine)}</p>
-            <h3 id="case-${i}">${esc(p.title)}</h3>
-            <p class="case-sum">${esc((p.problem ?? "").split(". ")[0])}.</p>
-            <p class="case-caveat">${esc(c.caveat)}</p>
-            <ul class="case-tech">${p.technologies.slice(0, 5).map((t: string) => `<li>${esc(t)}</li>`).join("")}</ul>
-          </div>
-          <figure class="case-art"><canvas aria-hidden="true"></canvas><figcaption>${esc(c.label)}</figcaption></figure>
-        </article>`;
-      }).join("")}</div>
-      <div class="belt" aria-hidden="true"><div class="belt-slats"></div></div>
-      <nav class="belt-nav" aria-label="Case studies">
-        <button type="button" data-step="-1" aria-label="Previous case study">←</button>
-        ${CASES.map((_, i) => `<button type="button" class="belt-dot" data-go="${i}" aria-label="Case ${i + 1}: ${esc(bySlug[CASES[i].slug].title)}"></button>`).join("")}
-        <button type="button" data-step="1" aria-label="Next case study">→</button>
-      </nav>
-    </div>`;
+/** Binds the belt that markup.ts rendered. Returns a function that unbinds it. */
+export function bindWork(section: HTMLElement, still: () => boolean) {
   const track = section.querySelector<HTMLElement>(".belt-track")!;
   const slats = section.querySelector<HTMLElement>(".belt-slats")!;
   const count = section.querySelector<HTMLElement>(".belt-count")!;
   const dots = [...section.querySelectorAll<HTMLButtonElement>(".belt-dot")];
   const cases = [...section.querySelectorAll<HTMLElement>(".case")];
+  const arts = cases.map((c) => ART[c.dataset.slug!] ?? (() => {}));
   const canvases = cases.map((c) => c.querySelector("canvas")!);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const sizes = canvases.map(() => ({ w: 1, h: 1 }));
-  const N = CASES.length;
-  // Each case gets a slot of scroll: arrive, hold while the art plays, leave.
-  const slot = (P: number) => P * N;
-  let last = -1, current = 0, raf = 0;
-  const progress = () => { const r = section.getBoundingClientRect(); return Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); };
+  const N = cases.length;
+  if (!N) return () => {};
+  let last = -1, current = -1, raf = 0;
+  const draw = (i: number, t: number) => {
+    const g = canvases[i].getContext("2d")!; const { w, h } = sizes[i];
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    arts[i](g, w, h, t);
+  };
   const frame = (force = false) => {
     raf = 0;
-    const P = progress(); if (P === last && !force) return; last = P;
-    const s = slot(P);
-    // belt position: hold each case for the middle 70% of its slot
+    if (still()) {
+      // Reduced motion: every case stands in the page with its finished art.
+      track.style.transform = ""; slats.style.transform = "";
+      cases.forEach((c, i) => { c.removeAttribute("inert"); draw(i, 1); });
+      return;
+    }
+    const P = progressOf(section); if (P === last && !force) return; last = P;
+    // Each case gets a slot of scroll: arrive, hold while the art plays, leave.
+    const s = P * N;
     let x = 0;
     for (let i = 1; i < N; i++) x += ss(i - 0.16, i + 0.16, s);
     track.style.transform = `translate3d(${(-x * 100).toFixed(3)}%, 0, 0)`;
     slats.style.transform = `translate3d(${(-(x * 37) % 1 * 64).toFixed(1)}px, 0, 0)`;
     const idx = Math.min(N - 1, Math.round(x));
-    if (idx !== current) { current = idx; count.textContent = `${idx + 1} of ${N}`; }
-    dots.forEach((d, i) => d.setAttribute("aria-current", i === idx ? "true" : "false"));
-    cases.forEach((c, i) => c.toggleAttribute("inert", i !== idx));
-    canvases.forEach((cv, i) => {
-      const t = ss(i - 0.05, i + 0.75, s);
-      if (Math.abs(i - x) > 1.05) return;
-      const g = cv.getContext("2d")!; const { w, h } = sizes[i];
-      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-      CASES[i].art(g, w, h, t);
-    });
+    if (idx !== current) {
+      current = idx; count.textContent = `${idx + 1} of ${N}`;
+      dots.forEach((d, i) => d.setAttribute("aria-current", i === idx ? "true" : "false"));
+      cases.forEach((c, i) => c.toggleAttribute("inert", i !== idx));
+    }
+    canvases.forEach((_, i) => { if (Math.abs(i - x) <= 1.05) draw(i, ss(i - 0.05, i + 0.75, s)); });
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => frame()); };
   const ro = new ResizeObserver(() => {
-    canvases.forEach((cv, i) => { const r = cv.getBoundingClientRect(); sizes[i] = { w: r.width, h: r.height }; cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); });
+    canvases.forEach((cv, i) => { const r = cv.getBoundingClientRect(); sizes[i] = { w: r.width, h: r.height }; cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr)); });
     frame(true);
   });
   canvases.forEach((c) => ro.observe(c));
   // Jump to the moment a case's art has finished playing.
   const go = (i: number) => {
     i = Math.max(0, Math.min(N - 1, i));
-    const top = section.getBoundingClientRect().top + scrollY;
-    const y = top + ((i + 0.62) / N) * (section.offsetHeight - innerHeight);
-    scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (still()) return cases[i].scrollIntoView();
+    goTo(yAt(section, (i + 0.62) / N));
   };
-  section.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) => b.addEventListener("click", () => go(current + +b.dataset.step!)));
-  dots.forEach((d) => d.addEventListener("click", () => go(+d.dataset.go!)));
-  window.addEventListener("scroll", schedule, { passive: true });
+  const onClick = (event: Event) => {
+    const b = (event.target as Element).closest<HTMLButtonElement>("[data-step],[data-go]");
+    if (!b) return;
+    go(b.dataset.go !== undefined ? +b.dataset.go : Math.max(0, current) + +b.dataset.step!);
+  };
+  section.addEventListener("click", onClick);
+  // A keyboard user tabbing into a case that sits off the belt gets carried to it.
+  const onFocus = (event: FocusEvent) => {
+    const c = (event.target as Element).closest<HTMLElement>(".case");
+    if (c && !still() && +c.dataset.i! !== current) go(+c.dataset.i!);
+  };
+  section.addEventListener("focusin", onFocus);
+  addEventListener("scroll", schedule, { passive: true });
   frame(true);
+  return () => {
+    ro.disconnect();
+    removeEventListener("scroll", schedule);
+    section.removeEventListener("click", onClick);
+    section.removeEventListener("focusin", onFocus);
+    cancelAnimationFrame(raf);
+  };
 }
 
 /* —— Art 1: a bilingual query split into filters, routed by the cheapest path that can answer it */

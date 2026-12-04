@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { validateSnapshot } from "./src/lib/content";
 import { configuredProject } from "./src/lib/settings";
-import { metadata, renderSite } from "./src/lib/render";
+import { metadata } from "./src/lib/render";
+import { renderFilm } from "./src/film/markup";
 export default defineConfig(({ mode, command }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   const config = configuredProject(
@@ -50,7 +51,7 @@ export default defineConfig(({ mode, command }) => {
   return {
     base,
     publicDir: "public",
-    build: { target: "es2022", sourcemap: false, assetsInlineLimit: 0, chunkSizeWarningLimit: 700, rollupOptions: { input: { main: "index.html", prototype: "prototype.html" } } }, // the 3D finale is a lazy chunk
+    build: { target: "es2022", sourcemap: false, assetsInlineLimit: 0, chunkSizeWarningLimit: 800 }, // three.js and the city game are lazy chunks
     plugins: [
       {
         name: "published-portfolio",
@@ -76,7 +77,7 @@ export default defineConfig(({ mode, command }) => {
                 "<!--META-->",
                 `<meta http-equiv="Content-Security-Policy" content="${csp}">${profile ? metadata(profile, site.href, base) + `<script type="application/ld+json">${person}</script>` : "<title>Portfolio</title>"}`,
               )
-              .replace("<!--CONTENT-->", renderSite(snapshot.content, base));
+              .replace("<!--CONTENT-->", renderFilm(snapshot.content, base));
           },
         },
       },

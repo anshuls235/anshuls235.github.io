@@ -3,7 +3,9 @@
 // aircraft → iris on the cockpit window → inside, looking out.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { Earth, type City } from "./earth";
+import { Earth } from "./earth";
+import type { City } from "./cases";
+import { progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
 import { buildSky, SUN } from "./sky";
 
@@ -31,6 +33,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const canvas = root.querySelector<HTMLCanvasElement>(".film-gl")!;
   const stage = root.querySelector<HTMLElement>(".film-stage")!;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  // Shader checks make every program compile synchronously; skip them.
+  renderer.debug.checkShaderErrors = false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2); // fixed for the session: no resolution pumping
   renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -77,16 +81,16 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const caption = root.querySelector<HTMLElement>(".film-caption")!;
 
   let W = 1, H = 1, p = -1, dirty = true, raf = 0, upgraded = false;
+  // Label widths, read once per resize so the frame loop never forces layout.
+  const labelW = new Map<string, number>();
   const size = () => {
     const r = stage.getBoundingClientRect(); W = Math.round(r.width); H = Math.round(r.height);
+    for (const [id, el] of labels) labelW.set(id, el.offsetWidth);
     renderer.setSize(W, H, false);
     camA.aspect = camB.aspect = W / H; camA.updateProjectionMatrix(); camB.updateProjectionMatrix();
     dirty = true; schedule();
   };
-  const progress = () => {
-    const r = root.getBoundingClientRect();
-    return Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - window.innerHeight)));
-  };
+  const progress = () => progressOf(root);
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
   const winLocal = new THREE.Vector3(1.6, 0.075, 0.185);
@@ -134,7 +138,11 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
         const el = labels.get(pt.id)!;
         const show = pt.visible && labelOn > 0.01 && p > 0.03;
         el.style.opacity = show ? String(labelOn) : "0";
-        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
+        // Near the right edge the name sits to the left of its dot instead.
+        const w = labelW.get(pt.id) ?? 0;
+        const flip = pt.x + w > W - 12;
+        el.classList.toggle("is-flipped", flip);
+        el.style.transform = `translate3d(${(flip ? pt.x - w : pt.x).toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
       }
       if (!upgraded && p > 0.02) { upgraded = true; earth.upgrade(loader, base, () => { dirty = true; schedule(); }); }
     } else {
@@ -182,8 +190,21 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
     onFrame?.(p);
   }
 
-  new ResizeObserver(size).observe(stage);
-  window.addEventListener("scroll", schedule, { passive: true });
+  const ro = new ResizeObserver(size); ro.observe(stage);
+  addEventListener("scroll", schedule, { passive: true });
   size();
-  return { render: () => { dirty = true; schedule(); } };
+  // The poster stays up until the textures are in, so the globe never draws black.
+  let live = false;
+  const reveal = () => { if (live) return; live = true; dirty = true; frame(); root.classList.add("is-live"); };
+  return {
+    render: () => { dirty = true; schedule(); },
+    ready: reveal,
+    destroy: () => {
+      ro.disconnect(); removeEventListener("scroll", schedule); cancelAnimationFrame(raf);
+      for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
+      pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      root.classList.remove("is-live");
+      for (const el of [title, flash, iris, cockpit, caption, ...cards, ...labels.values()]) { el.removeAttribute("style"); el.removeAttribute("inert"); }
+    },
+  };
 }

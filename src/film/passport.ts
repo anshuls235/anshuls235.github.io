@@ -4,6 +4,7 @@
 // that curl around the spine. Real shadows follow the lifting paper. Every
 // spread is also real HTML below the book.
 import * as THREE from "three";
+import { goTo, progressOf, yAt } from "./scroll";
 
 const W = 1.25, H = 1.76, SEG = 44, ROWS = 6;
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -113,44 +114,55 @@ class Leaf {
   }
 }
 
-export function mountPassport(section: HTMLElement, spreads: Spread[], pages: () => Promise<HTMLCanvasElement[]>) {
-  section.innerHTML = `
-    <div class="pp-stage">
-      <header class="pp-head"><p class="eyebrow" id="pp-h">05 · Passport</p><p class="pp-count" aria-live="polite">Closed</p></header>
-      <div class="pp-book"><canvas aria-hidden="true"></canvas><button type="button" class="pp-hit pp-hit-l" data-step="-1" aria-label="Previous spread"></button><button type="button" class="pp-hit pp-hit-r" data-step="1" aria-label="Next spread"></button></div>
-      <div class="pp-text">${spreads.map((s, i) => `<section class="pp-spread" data-s="${i}" aria-label="Spread ${i + 1}">${s.html}</section>`).join("")}</div>
-      <nav class="pp-nav" aria-label="Passport spreads"><button type="button" data-step="-1">← Previous</button><button type="button" data-step="1">Next →</button></nav>
-    </div>`;
+/** Binds the passport that markup.ts rendered. Returns a function that unbinds it. */
+export function bindPassport(section: HTMLElement, pages: () => Promise<HTMLCanvasElement[]>, still: () => boolean, gl: boolean) {
   const cv = section.querySelector<HTMLCanvasElement>(".pp-book canvas")!;
   const bookEl = section.querySelector<HTMLElement>(".pp-book")!;
   const count = section.querySelector<HTMLElement>(".pp-count")!;
   const spreadEls = [...section.querySelectorAll<HTMLElement>(".pp-spread")];
   // Scroll stops: closed, then each spread held open.
   const STOPS = [0.04, 0.34, 0.64, 0.94];
+  let k = -1;
+  // Step from the spread showing now, so one press always turns one page.
   const go = (dir: number) => {
-    const P = progress(); let k = STOPS.findIndex((s) => s > P + 0.01); if (k < 0) k = STOPS.length;
-    const cur = dir > 0 ? k : Math.max(0, k - 2);
-    const target = STOPS[Math.max(0, Math.min(STOPS.length - 1, cur))];
-    const top = section.getBoundingClientRect().top + scrollY;
-    scrollTo({ top: top + target * (section.offsetHeight - innerHeight), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    const P = progressOf(section);
+    const cur = P < 0.2 ? 0 : P < 0.5 ? 1 : P < 0.8 ? 2 : 3;
+    goTo(yAt(section, STOPS[Math.max(0, Math.min(STOPS.length - 1, cur + dir))]));
   };
-  section.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) => b.addEventListener("click", () => go(+b.dataset.step!)));
-  const progress = () => { const r = section.getBoundingClientRect(); return Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); };
-  const showSpread = (P: number) => {
-    const k = P < 0.2 ? 0 : P < 0.5 ? 1 : P < 0.8 ? 2 : 3;
+  const setSpread = (next: number) => {
+    if (next === k) return; k = next;
     count.textContent = k === 0 ? "Closed" : `Spread ${k} of 3`;
-    spreadEls.forEach((el, i) => { const on = i === k; el.hidden = !on; });
+    section.dataset.spread = String(k);
+    spreadEls.forEach((el, i) => (el.hidden = i !== k));
   };
-  showSpread(0);
-  if (!(() => { try { return !!document.createElement("canvas").getContext("webgl2"); } catch { return false; } })()) {
-    section.classList.add("pp-nogl"); window.addEventListener("scroll", () => showSpread(progress()), { passive: true }); return;
+  const showSpread = (P: number) => setSpread(P < 0.2 ? 0 : P < 0.5 ? 1 : P < 0.8 ? 2 : 3);
+  const onClick = (event: Event) => { const b = (event.target as Element).closest<HTMLButtonElement>("[data-step]"); if (b) go(+b.dataset.step!); };
+  section.addEventListener("click", onClick);
+  const onKey = (event: KeyboardEvent) => {
+    if (!(event.target as Element).closest(".pp-book")) return;
+    if (event.key === "ArrowRight") { event.preventDefault(); go(1); }
+    if (event.key === "ArrowLeft") { event.preventDefault(); go(-1); }
+  };
+  section.addEventListener("keydown", onKey);
+  const cleanups: (() => void)[] = [() => { section.removeEventListener("click", onClick); section.removeEventListener("keydown", onKey); }];
+  const destroy = () => cleanups.forEach((f) => f());
+  if (still() || !gl) {
+    // Reduced motion or no WebGL: the poster shows the open record and every
+    // spread's text stands in the page at once.
+    section.classList.add("pp-nogl");
+    spreadEls.forEach((el) => (el.hidden = false));
+    return destroy;
   }
-  let started = false;
+  showSpread(progressOf(section));
+  let started = false, alive = true;
   const io = new IntersectionObserver(async ([e]) => { if (!e.isIntersecting || started) return; started = true; io.disconnect(); await start(); }, { rootMargin: "100% 0px" });
   io.observe(section);
+  cleanups.push(() => { alive = false; io.disconnect(); });
+  return destroy;
 
   async function start() {
-    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+    let renderer: THREE.WebGLRenderer;
+    try { renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); } catch { section.classList.add("pp-nogl"); return; }
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
@@ -164,7 +176,7 @@ export function mountPassport(section: HTMLElement, spreads: Spread[], pages: ()
     const table = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: "#0d1418", roughness: 0.92 }));
     table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
 
-    const canv = await pages(); const cover = coverMaps();
+    const canv = await pages(); if (!alive) { renderer.dispose(); return; } const cover = coverMaps();
     const pageTex = canv.map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; });
     const edge = edgeTexture();
     const edgeMat = new THREE.MeshStandardMaterial({ map: edge, roughness: 0.9 });
@@ -199,7 +211,7 @@ export function mountPassport(section: HTMLElement, spreads: Spread[], pages: ()
     let w = 1, h = 1, last = -1, raf = 0;
     const resize = () => { const r = bookEl.getBoundingClientRect(); w = r.width; h = r.height; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); last = -1; schedule(); };
     const frame = () => {
-      raf = 0; const P = progress(); if (P === last) return; last = P;
+      raf = 0; const P = progressOf(section); if (P === last) return; last = P;
       showSpread(P);
       const c = ss(0.06, 0.3, P), l1 = ss(0.38, 0.6, P), l2 = ss(0.68, 0.9, P);
       pivot.rotation.z = c * Math.PI;
@@ -217,8 +229,17 @@ export function mountPassport(section: HTMLElement, spreads: Spread[], pages: ()
       renderer.render(scene, cam);
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
-    new ResizeObserver(resize).observe(bookEl);
-    window.addEventListener("scroll", schedule, { passive: true });
+    if (!alive) return;
+    const ro = new ResizeObserver(resize); ro.observe(bookEl);
+    addEventListener("scroll", schedule, { passive: true });
     resize();
+    frame();
+    section.classList.add("pp-live");
+    cleanups.push(() => {
+      ro.disconnect(); removeEventListener("scroll", schedule); cancelAnimationFrame(raf);
+      scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
+      pageTex.forEach((t) => t.dispose());
+      renderer.dispose(); renderer.forceContextLoss();
+    });
   }
 }
