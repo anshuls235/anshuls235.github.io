@@ -161,7 +161,7 @@ document.addEventListener("click", (event) => {
 // The header steps aside while the film runs under it and comes back on the
 // way up, so it never sits on top of a card or the cockpit copy.
 let lastY = scrollY;
-const avatar = document.querySelector<SVGSVGElement>(".monogram .av");
+const avatar = document.querySelector<HTMLElement>(".monogram .av");
 let glance = 0;
 addEventListener(
   "scroll",
@@ -182,17 +182,8 @@ addEventListener(
   { passive: true },
 );
 
-/* ---------- The header avatar: blinks, says hello once, aviators in Dubai ---------- */
+/* ---------- The header avatar: says hello once, then waves when you point at it ---------- */
 if (avatar && !still()) {
-  const blink = () =>
-    window.setTimeout(() => {
-      if (!document.hidden && !root.classList.contains("is-hidden-header")) {
-        avatar.classList.add("is-blink");
-        window.setTimeout(() => avatar.classList.remove("is-blink"), 160);
-      }
-      blink();
-    }, 4200 + Math.random() * 3800);
-  blink();
   window.setTimeout(() => {
     avatar.classList.add("is-hello");
     window.setTimeout(() => avatar.classList.remove("is-hello"), 2300);
@@ -213,11 +204,6 @@ function bindLight() {
   if (cabin) unbind.push(bindCabin(cabin, still));
   if (arrivals) unbind.push(bindArrivals(arrivals, still));
   if (hold) unbind.push(bindHold(hold, still));
-  if (avatar && arrivals && "IntersectionObserver" in window) {
-    const io = new IntersectionObserver(([e]) => avatar.classList.toggle("is-shady", e.isIntersecting), { rootMargin: "-30% 0px -30% 0px" });
-    io.observe(arrivals);
-    unbind.push(() => io.disconnect());
-  }
 }
 
 /* ---------- The heavy layers: WebGL film, passport and Lenis ---------- */
