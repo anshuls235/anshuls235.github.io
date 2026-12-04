@@ -14,9 +14,10 @@
 :is(.still, .no-gl) .film-cards { grid-row: 3; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; padding: 28px var(--gut) 0; max-width: 1440px; margin: 0 auto; width: 100%; }
 :is(.still, .no-gl) .card { position: relative; left: auto; top: auto; bottom: auto; translate: none; width: auto; opacity: 1; visibility: visible; transform: none; }
 :is(.still, .no-gl) .cockpit { grid-row: 4; position: relative; inset: auto; opacity: 1; visibility: visible; transform: none; padding: clamp(80px, 12vh, 140px) var(--gut) 20px; }
-:is(.still, .no-gl) .cockpit-panel { position: relative; left: auto; bottom: auto; translate: none; margin: 0 auto; align-items: start; }
+:is(.still, .no-gl) .cockpit-panel { position: relative; left: auto; bottom: auto; translate: none; margin: 0 auto; align-items: start; width: min(1020px, calc(100vw - 32px)); grid-template-columns: 168px 1fr; }
 :is(.still, .no-gl) .cockpit-copy > p { display: block; }
-:is(.still, .no-gl) .cockpit-frame, :is(.still, .no-gl) .film-gl, :is(.still, .no-gl) .film-labels, :is(.still, .no-gl) .film-caption, :is(.still, .no-gl) .film-flash, :is(.still, .no-gl) .film-iris { display: none; }
+:is(.still, .no-gl) .cockpit::before { display: none; }
+:is(.still, .no-gl) .film-gl, :is(.still, .no-gl) .film-labels, :is(.still, .no-gl) .film-caption, :is(.still, .no-gl) .film-flash, :is(.still, .no-gl) .film-iris { display: none; }
 @media (max-aspect-ratio: 9/10) {
   :is(.still, .no-gl) .film-stage > .film-poster:first-child { height: 92svh; }
   :is(.still, .no-gl) .film-title { margin-top: calc(var(--hdr) + 14px); }

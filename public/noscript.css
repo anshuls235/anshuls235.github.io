@@ -15,9 +15,10 @@ html .film-poster-route { display: block; position: relative; grid-row: 2; aspec
 html .film-cards { grid-row: 3; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; padding: 28px var(--gut) 0; max-width: 1440px; margin: 0 auto; width: 100%; }
 html .card { position: relative; left: auto; top: auto; bottom: auto; translate: none; width: auto; opacity: 1; visibility: visible; transform: none; }
 html .cockpit { grid-row: 4; position: relative; inset: auto; opacity: 1; visibility: visible; transform: none; padding: clamp(80px, 12vh, 140px) var(--gut) 20px; }
-html .cockpit-panel { position: relative; left: auto; bottom: auto; translate: none; margin: 0 auto; align-items: start; }
+html .cockpit-panel { position: relative; left: auto; bottom: auto; translate: none; margin: 0 auto; align-items: start; width: min(1020px, calc(100vw - 32px)); grid-template-columns: 168px 1fr; }
 html .cockpit-copy > p { display: block; }
-html .cockpit-frame, html .film-gl, html .film-labels, html .film-caption, html .film-flash, html .film-iris { display: none; }
+html .cockpit::before { display: none; }
+html .film-gl, html .film-labels, html .film-caption, html .film-flash, html .film-iris { display: none; }
 @media (max-aspect-ratio: 9/10) {
   html .film-stage > .film-poster:first-child { height: 92svh; }
   html .film-title { margin-top: calc(var(--hdr) + 14px); }

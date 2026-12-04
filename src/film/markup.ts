@@ -76,19 +76,6 @@ function departures(content: Content, base: string) {
       <div class="film-flash" aria-hidden="true"></div>
       <div class="film-iris" aria-hidden="true"></div>
       <div class="cockpit" id="controls">
-        <svg class="cockpit-frame" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs><linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#121b20"/><stop offset="1" stop-color="#070b0e"/></linearGradient></defs>
-          <path fill="#090e12" fill-rule="evenodd" d="M0 0H1600V900H0Z
-            M652 168 Q722 150 784 148 Q792 148 792 158 L790 428 Q790 438 780 438 L610 452 Q598 452 599 440 L624 196 Q628 174 652 168Z
-            M948 168 Q878 150 816 148 Q808 148 808 158 L810 428 Q810 438 820 438 L990 452 Q1002 452 1001 440 L976 196 Q972 174 948 168Z
-            M574 196 Q578 184 566 186 L392 236 Q378 240 375 254 L338 448 Q336 462 350 461 L560 446 Q572 445 573 433Z
-            M1026 196 Q1022 184 1034 186 L1208 236 Q1222 240 1225 254 L1262 448 Q1264 462 1250 461 L1040 446 Q1028 445 1027 433Z
-            M340 262 Q342 252 330 255 L230 290 Q218 295 216 308 L196 470 Q195 480 206 480 L306 474 Q316 473 318 463Z
-            M1260 262 Q1258 252 1270 255 L1370 290 Q1382 295 1384 308 L1404 470 Q1405 480 1394 480 L1294 474 Q1284 473 1282 463Z"/>
-          <path fill="url(#gs)" d="M0 560 C 260 500 520 470 800 466 C 1080 470 1340 500 1600 560 V900 H0Z"/>
-          <path d="M0 560 C 260 500 520 470 800 466 C 1080 470 1340 500 1600 560" fill="none" stroke="#263d44" stroke-width="2"/>
-          <path d="M0 574 C 260 514 520 484 800 480 C 1080 484 1340 514 1600 574" fill="none" stroke="#70ffdf" stroke-opacity=".18" stroke-width="1"/>
-        </svg>
         <div class="cockpit-panel">
           <figure class="crew-card">
             <img src="${base}assets/portrait.webp" srcset="${base}assets/portrait-small.webp 400w, ${base}assets/portrait.webp 655w" sizes="(max-width: 700px) 30vw, 180px" width="655" height="840" alt="Portrait of ${e(p.name)}" loading="lazy" decoding="async">
@@ -107,35 +94,118 @@ function departures(content: Content, base: string) {
   </section>`;
 }
 
-/* ---------- 02 The cabin: skills as seat clusters ---------- */
+/* ---------- 02 The cabin: every skill has a seat ---------- */
+// A top-down airliner drawn in SVG. Each skill gets a real seat (row and
+// letter), cabins follow the skill categories, and the same seat number sits
+// beside the skill in the list, so the drawing and the words always agree.
+const PLANE = {
+  body: "M60 170C60 146 92 132 140 132H860C905 132 950 152 978 166V174C950 188 905 208 860 208H140C92 208 60 194 60 170Z",
+  wings: "M430 132L612 20H648L582 132M430 208L612 320H648L582 208",
+  engines: "M483 88a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8a8 8 0 0 1-8 8h-48a8 8 0 0 1-8-8ZM483 252a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8a8 8 0 0 1-8 8h-48a8 8 0 0 1-8-8Z",
+  tail: "M850 132L925 72H948L915 132M850 208L925 268H948L915 208",
+  deck: "M84 158L104 151V161L86 165ZM84 182L104 189V179L86 175Z",
+};
 function cabin(content: Content) {
   const order: string[] = [];
   for (const s of [...content.skills].sort((a, b) => a.sort_order - b.sort_order)) if (!order.includes(s.category)) order.push(s.category);
   const zones = order.map((cat) => ({ cat, skills: content.skills.filter((s) => s.category === cat).sort((a, b) => a.sort_order - b.sort_order) }));
-  let row = 1;
-  const lists = zones.map((z, i) => {
+  const rowsTotal = zones.reduce((n, z) => n + Math.ceil(z.skills.length / 4), 0);
+  const gap = 20, x0 = 168, x1 = 836;
+  const pitch = (x1 - x0 - gap * (zones.length - 1)) / Math.max(1, rowsTotal);
+  const SEAT_Y = [139, 154, 173, 188];
+  let row = 1, x = x0;
+  const svgZones: string[] = [], lists: string[] = [], walls: string[] = [];
+  zones.forEach((z, i) => {
     const rows = Math.ceil(z.skills.length / 4);
+    const zx = x;
+    const seats = z.skills.map((_, k) => {
+      const r = Math.floor(k / 4), sx = (zx + r * pitch + (pitch - 15) / 2).toFixed(1);
+      return `<rect class="seat" x="${sx}" y="${SEAT_Y[k % 4]}" width="15" height="13" rx="3"/>`;
+    });
+    const w = rows * pitch;
+    svgZones.push(`<g class="zone" data-zone="${i}"><rect class="aisle" x="${zx.toFixed(1)}" y="168.5" width="${w.toFixed(1)}" height="3" rx="1.5"/>${seats.join("")}</g>`);
+    if (i) walls.push(`M${(zx - gap / 2).toFixed(1)} 137V203`);
     const label = `Rows ${pad(row)} to ${pad(row + rows - 1)}`;
-    const seats = Array.from({ length: rows }, (_, r) =>
-      `<span class="srow">${z.skills.slice(r * 4, r * 4 + 4).map((_, k) => `<span class="seat" data-seat="${pad(row + r)}${"ABCD"[k]}"></span>`).join("")}</span>`,
-    ).join("");
+    lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills
+      .map((s, k) => `<li><span class="seat-no" aria-hidden="true">${pad(row + Math.floor(k / 4))}${"ABCD"[k % 4]}</span>${e(s.name)}</li>`)
+      .join("")}</ul></section>`);
     row += rows;
-    return {
-      plan: `<div class="zone" data-zone="${i}"><p class="zone-tag">${e(z.cat)}</p><div class="seats">${seats}</div></div>`,
-      list: `<section class="zone-list" data-zone="${i}" tabindex="0" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills.map((s) => `<li>${e(s.name)}</li>`).join("")}</ul></section>`,
-    };
+    x += w + gap;
   });
+  const hud = zones.map((z, i) => `<li data-zone="${i}"><span class="hud-bar"><i></i></span><span class="hud-name">${e(z.cat)}</span></li>`).join("");
   return `<section id="cabin" class="cabin" aria-labelledby="cabin-h">
-    <div class="cabin-inner">
+    <div class="cabin-stage">
       <header class="cabin-head">
         <p class="eyebrow">02 · Behind the flight deck</p>
-        <h2 id="cabin-h">The cabin: <em>${content.skills.length} tools, seated by how they work together.</em></h2>
-        <p class="cabin-intro">Each seat is a skill I use in production. Choose a cabin to light its rows.</p>
+        <h2 id="cabin-h">The cabin: <em>${content.skills.length} tools, each with a seat.</em></h2>
+        <p class="cabin-intro">Seated by how they work together. Every lit seat is a skill I use in production.</p>
       </header>
-      <div class="cabin-plan" aria-hidden="true"><div class="fuselage"><span class="nose"></span>${lists.map((l) => l.plan).join("")}<span class="tail"></span></div></div>
-      <div class="cabin-lists">${lists.map((l) => l.list).join("")}</div>
+      <div class="cabin-plane" aria-hidden="true"><svg viewBox="0 0 1000 340" preserveAspectRatio="xMidYMid meet">
+        <defs><linearGradient id="cabin-sweep" x1="0" x2="1"><stop offset="0" stop-color="#70ffdf" stop-opacity="0"/><stop offset=".55" stop-color="#70ffdf" stop-opacity=".28"/><stop offset="1" stop-color="#70ffdf" stop-opacity="0"/></linearGradient><linearGradient id="cabin-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14262d"/><stop offset=".5" stop-color="#1b323a"/><stop offset="1" stop-color="#11222a"/></linearGradient><clipPath id="cabin-clip"><path d="${PLANE.body}"/></clipPath></defs>
+        <g class="plane-fill"><path d="${PLANE.wings}"/><path d="${PLANE.tail}"/><path d="${PLANE.engines}"/><path d="${PLANE.body}"/></g>
+        <g class="plane-ln"><path pathLength="1" d="${PLANE.wings}"/><path pathLength="1" d="${PLANE.tail}"/><path pathLength="1" d="${PLANE.engines}"/><path pathLength="1" d="${PLANE.body}"/><path pathLength="1" d="${PLANE.deck}"/><path pathLength="1" class="walls" d="${walls.join("")}"/></g>
+        <g clip-path="url(#cabin-clip)"><rect class="sweep" x="-200" y="120" width="220" height="100" fill="url(#cabin-sweep)"/></g>
+        <path class="plane-win" d="M150 135.5H850M150 204.5H850"/>
+        ${svgZones.join("")}
+        <circle class="nav-light star" cx="636" cy="22" r="3"/><circle class="nav-light port" cx="636" cy="318" r="3"/><circle class="nav-light tail" cx="978" cy="170" r="2.5"/>
+      </svg></div>
+      <ol class="cabin-hud" aria-hidden="true">${hud}</ol>
+      <div class="cabin-lists">${lists.join("")}</div>
     </div>
   </section>`;
+}
+
+/* ---------- 03b The hold: one airline bag tag per project ---------- */
+// Everything on a tag is drawn from the project itself: a three-letter code
+// from its slug, the organisation's code, a colour and mark for its category
+// and a barcode seeded by its slug, so no two tags look alike.
+const hash = (s: string) => [...s].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
+const CAT: Record<string, { k: string; short: string; icon: string }> = {
+  "Generative AI": { k: "gen", short: "GENAI", icon: '<path d="M4 5.5h16v10H10l-5 4v-4H4z"/><path d="M12 7.6l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/>' },
+  "Machine learning": { k: "ml", short: "ML", icon: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.7 7.1l3.6 3.8M6.7 16.9l3.6-3.8M13.7 10.9l3.6-3.8M13.7 13.1l3.6 3.8"/>' },
+  "ML engineering": { k: "ops", short: "MLOPS", icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' },
+  "Data visualization": { k: "viz", short: "DATAVIZ", icon: '<path d="M4 20h16"/><path d="M6 20v-6M10 20V8M14 20v-9M18 20V5"/>' },
+};
+const catOf = (c: string) => CAT[c] ?? { k: "gen", short: c.slice(0, 6).toUpperCase(), icon: '<circle cx="12" cy="12" r="6"/>' };
+function slugCode(slug: string) {
+  const w = slug.split("-").filter(Boolean);
+  const digits = w.find((x) => /\d/.test(x));
+  if (digits) return (digits[0] + digits.replace(/\D/g, "")).slice(0, 3).toUpperCase();
+  const init = w.map((x) => x[0]).join("");
+  return (init.length >= 3 ? init : init + w.at(-1)!.slice(1)).slice(0, 3).toUpperCase();
+}
+function orgCode(org: string) {
+  const w = org.split(/[\s-]+/).filter(Boolean);
+  if (w.length >= 3) return w.slice(0, 3).map((x) => x[0]).join("").toUpperCase();
+  const tail = w.at(-1)!.slice(1).replace(/[aeiou]/gi, "");
+  return (w.map((x) => x[0]).join("") + tail).slice(0, 3).toUpperCase();
+}
+function barcode(seed: number) {
+  let x = seed || 1, at = 0, bars = "";
+  const r = () => ((x = Math.imul(x, 48271) % 2147483647 >>> 0) % 4) + 1;
+  while (at < 112) { const w = r(); bars += `<rect x="${at}" width="${w}" height="24"/>`; at += w + r(); }
+  return `<svg class="tag-bars" viewBox="0 0 ${at} 24" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
+}
+function bagTag(p: Project, i: number, all: Project[]) {
+  const c = catOf(p.category);
+  const taken = all.slice(0, i).map((q) => slugCode(q.slug));
+  let code = slugCode(p.slug);
+  for (let n = 2; taken.includes(code); n++) code = code.slice(0, 2) + n;
+  const org = p.organization || "Independent";
+  const h = hash(p.slug);
+  const num = String(h % 1e9).padStart(9, "0");
+  const when = p.start_date ? month(p.start_date).toUpperCase() : c.short;
+  return `<li class="tag-slot"><div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
+      <span class="tag-hole" aria-hidden="true"></span>
+      <span class="tag-band" aria-hidden="true"><span>Hold ${pad(i + 1)}</span><span>${e(when)}</span></span>
+      <span class="tag-code" aria-hidden="true">${code}</span>
+      <span class="tag-route" aria-hidden="true"><span>${orgCode(org)}</span><svg viewBox="0 0 40 8"><path d="M0 4h37M33 1l4 3-4 3"/></svg><span>${code}</span></span>
+      <span class="tag-meta">${e(org)} · ${e(p.category)}</span>
+      <span class="tag-title">${e(p.title)}</span>
+      <span class="tag-sum">${e(p.summary)}</span>
+      <span class="tag-foot" aria-hidden="true"><svg class="tag-icon" viewBox="0 0 24 24">${c.icon}</svg><span class="tag-bar">${barcode(h)}<span class="tag-num">0AS ${num.slice(0, 3)} ${num.slice(3)}</span></span></span>
+      <span class="tag-more" aria-hidden="true">Open the tag →</span>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
+    </button></div></li>`;
 }
 
 /* ---------- 03 What I built: the belt, then the rest of the hold ---------- */
@@ -175,35 +245,41 @@ function work(content: Content) {
       </nav>
     </div>
   </section>`;
-  const card = (p: Project) => `<li><button type="button" class="hold-card" data-project="${e(p.slug)}">
-      <span class="hold-meta">${e(p.organization || "Independent")} · ${e(p.category)}</span>
-      <span class="hold-title">${e(p.title)}</span>
-      <span class="hold-sum">${e(p.summary)}</span>
-      <span class="hold-more" aria-hidden="true">Open →</span>
-    </button></li>`;
   const hold = rest.length
     ? `<section id="hold" class="hold" aria-labelledby="hold-h">
-      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${rest.length} more projects, <em>packed light.</em></h2></header>
-      <ul class="hold-grid">${rest.map(card).join("")}</ul>
+      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${rest.length} more projects, <em>tagged and stowed.</em></h2><p class="hold-intro">Each one carries its own bag tag. Open any tag for the story behind it.</p></header>
+      <ul class="hold-rack">${rest.map((p, i) => bagTag(p, i, rest)).join("")}</ul>
     </section>`
     : "";
   return belt + hold;
 }
 
 /* ---------- 04 Arrivals board ---------- */
+// One split-flap cell per character. The final characters are in the HTML, so
+// the board reads with no script; arrivals.ts flips them in once. Screen
+// readers get the plain words in an sr-only span and never the cells.
+function flaps(text: string, width = 0, cls = "") {
+  const up = text.toUpperCase();
+  const cell = (ch: string, pad = false) =>
+    `<i class="c${ch === " " ? " sp" : ""}${pad ? " pad" : ""}"><b class="t">${e(ch)}</b><b class="u">${e(ch)}</b></i>`;
+  const words = up.split(" ").map((w) => `<span class="w">${[...w].map((ch) => cell(ch)).join("")}</span>`);
+  const fill = Array.from({ length: Math.max(0, width - up.length) }, () => cell(" ", true)).join("");
+  return `<span class="flaps${cls ? ` ${cls}` : ""}"><span class="sr-only">${e(text)}</span><span class="fl" aria-hidden="true">${words.join(cell(" "))}${fill}</span></span>`;
+}
+
 function arrivals(content: Content, base: string) {
   const exps = [...content.experiences].sort((a, b) => b.start_date.localeCompare(a.start_date));
   const code = (loc: string) => CITIES.find((c) => c.id === cityOf(loc))!.code;
+  const wide = Math.max(...exps.map((x) => x.company.length), 8);
   const rows = exps.map((x) => {
     const now = !x.end_date;
     const remark = x.highlights[0] ?? "First posting, straight out of university.";
     return `<tr${now ? ' class="is-now"' : ""}>
-      <td data-h="Dates"><span class="flap" data-flap>${e(month(x.start_date))}</span></td>
-      <td data-h="City"><span class="flap" data-flap>${code(x.location)}</span></td>
-      <th scope="row" data-h="Employer">${e(x.company)}</th>
-      <td data-h="Role">${e(x.position)}</td>
-      <td data-h="Remarks" class="remarks">${e(remark)}</td>
-      <td data-h="Status"><span class="flap status" data-flap>${now ? "Here now" : "Landed"}</span></td>
+      <td data-h="Dates">${flaps(month(x.start_date), 8)}</td>
+      <td data-h="City">${flaps(code(x.location), 3)}</td>
+      <th scope="row" data-h="Employer">${flaps(x.company, wide, "emp")}</th>
+      <td data-h="Role" class="role"><span class="pos">${e(x.position)}</span> <span class="remarks">${e(remark)}</span></td>
+      <td data-h="Status" class="st"><span class="led" aria-hidden="true"></span>${flaps(now ? "Here now" : "Landed", 8)}</td>
     </tr>`;
   });
   const p = content.profile[0];
@@ -219,9 +295,10 @@ function arrivals(content: Content, base: string) {
         <p class="arr-intro">${exps.length} roles at ${new Set(exps.map((x) => x.company)).size} employers since ${yr(exps.at(-1)?.start_date ?? null)}. ${link(p.resume_url, "Download the CV", base, "text-link", 'data-event="cv_download" download')}</p>
       </header>
       <div class="board" data-board>
+        <div class="board-bar" aria-hidden="true"><span class="board-title"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M2 19h20M3.5 13.2l2.2-.6 3.6 2.3 4.6-1.2-4.9-5.6 2.6-.7 7.4 4.7 3.5-.9c.9-.2 1.7.3 1.9 1.1.2.8-.3 1.6-1.1 1.8L6.6 18 3.5 13.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Arrivals</span><span class="board-sub">Newest first · local time</span></div>
         <table>
           <caption class="sr-only">Career history, most recent first</caption>
-          <thead><tr><th scope="col">Dates</th><th scope="col">City</th><th scope="col">Employer</th><th scope="col">Role</th><th scope="col">Remarks</th><th scope="col">Status</th></tr></thead>
+          <thead><tr><th scope="col">Arrived</th><th scope="col">City</th><th scope="col">Employer</th><th scope="col">Role and remarks</th><th scope="col">Status</th></tr></thead>
           <tbody>${rows.join("")}</tbody>
         </table>
       </div>

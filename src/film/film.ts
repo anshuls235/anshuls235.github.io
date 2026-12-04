@@ -8,6 +8,7 @@ import type { City } from "./cases";
 import { progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
 import { buildSky, SUN } from "./sky";
+import { buildCockpit } from "./cockpit3d";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
@@ -40,6 +41,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const aniso = renderer.capabilities.getMaxAnisotropy();
   const loader = new THREE.TextureLoader();
 
@@ -67,7 +70,11 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   sceneB.environmentIntensity = 0.55;
   const sunLight = new THREE.DirectionalLight("#ffd9b0", 3.2); sunLight.position.copy(SUN).multiplyScalar(10);
   const fill = new THREE.DirectionalLight("#c4d3d6", 1.15); fill.position.set(0.3, 0.6, 1);
-  sceneB.add(sunLight, fill, new THREE.HemisphereLight("#9fb6bd", "#4a4038", 0.6));
+  const hemi = new THREE.HemisphereLight("#9fb6bd", "#4a4038", 0.6);
+  sceneB.add(sunLight, fill, hemi);
+  const deck = buildCockpit();
+  sceneB.add(deck.group, deck.light, deck.light.target);
+  deck.group.visible = false;
   const aircraft = buildAircraft(aniso);
   const bank = new THREE.Group(); bank.add(aircraft); sceneB.add(bank);
 
@@ -94,6 +101,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
   const winLocal = new THREE.Vector3(1.6, 0.075, 0.185);
+  const eye = new THREE.Vector3(1.62, 0.1, 0);
   function frame() {
     raf = 0;
     const np = progress();
@@ -163,12 +171,19 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
         camB.position.copy(pos); camB.up.set(0, 1, 0); camB.lookAt(look);
         camB.fov = lerp(30, 34, tB) * (narrow ? 1.6 : 1); camB.updateProjectionMatrix();
       } else {
-        // Inside: the view through the windshield, roll level
-        const c = ss(0.865, 0.95, p);
-        camB.position.set(1.62, 0.1, 0); camB.up.set(0, 1, 0);
-        camB.lookAt(12, lerp(-1.6, -0.9, c), lerp(0.6, 0, c));
-        camB.fov = narrow ? 72 : 52; camB.updateProjectionMatrix();
+        // Inside, in the captain's seat: start close to the glass looking out,
+        // then settle back as the displays power up and the sun lands on the panel.
+        const c = ss(0.865, 0.97, p);
+        eye.set(1.62, 0.1, 0);
+        camB.position.set(lerp(1.645, 1.618, c), lerp(0.1, 0.102, c), lerp(0.004, 0, c));
+        camB.up.set(0, 1, 0);
+        camB.lookAt(12, lerp(0.25, narrow ? -7.4 : -2.9, c), lerp(1.4, narrow ? 1.6 : 1.4, c));
+        camB.fov = narrow ? lerp(70, 80, c) : lerp(50, 58, c); camB.updateProjectionMatrix();
+        deck.update(eye, c, true);
       }
+      if (!inside) deck.update(eye, 0, false);
+      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0.12 : 1.15; hemi.intensity = inside ? 0.28 : 0.6;
+      sceneB.environmentIntensity = inside ? 0.18 : 0.55;
       renderer.render(sceneB, camB);
       // Iris on the cockpit side window (match cut)
       const w = winLocal.clone().applyEuler(bank.rotation).project(camB);

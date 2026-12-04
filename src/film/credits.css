@@ -229,7 +229,7 @@
 .credits .nav.glass {background: #17282e;}
 .credits .glass {background: linear-gradient(145deg, var(--k-glass-2), var(--k-glass) 76%);}
 .credits .eyebrow-rule {transform-origin: left center;}
-.credits .sky-invite) {translate: 0 calc((1 - var(--k-settle, 1)) * clamp(20px, 5svh, 64px));}
+.credits .sky-invite {translate: 0 calc((1 - var(--k-settle, 1)) * clamp(20px, 5svh, 64px));}
 @keyframes sky-hurry { 50% { opacity: 0.4; } }
 @keyframes sky-bonus { 0% { opacity: 0; transform: translate(-50%, -6px) scale(0.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 70% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, 6px); } }
 @keyframes sky-count { from { transform: scale(1.3); opacity: 0.3; } 30% { transform: scale(1); opacity: 1; } }
