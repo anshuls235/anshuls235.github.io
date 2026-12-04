@@ -28,7 +28,10 @@ export interface StageControls {
 
 const FOV = 35;
 const DISTANCE = 10;
-const DPR = [0.75, 1, 1.5, 2];
+const DPR = [0.75, 1, 1.5, 1.5];
+// Above this many drawn pixels a frame costs more than it shows (a Retina
+// laptop at 2x is ~6M), so the pixel ratio is capped to stay under it.
+const PIXEL_BUDGET = 3.4e6;
 
 function starfield(count: number) {
   const pos = new Float32Array(count * 3);
@@ -59,9 +62,11 @@ function starfield(count: number) {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         vY = gl_Position.y / gl_Position.w;
-        vTw = 0.55 + 0.45 * sin(uTime * (0.6 + aInfo.y * 2.0) + aInfo.y * 50.0);
+        // A slow, shallow twinkle: tiny points that change size or brightness
+        // quickly read as flicker on a dense screen.
+        vTw = 0.78 + 0.22 * sin(uTime * (0.35 + aInfo.y * 0.8) + aInfo.y * 50.0);
         vSeed = aInfo.y;
-        gl_PointSize = aInfo.x * uDpr * (0.8 + 0.4 * vTw);
+        gl_PointSize = max(1.0, aInfo.x * uDpr);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uLight;
@@ -123,7 +128,9 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
 
   let width = 1;
   let height = 1;
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: tier >= 2 ? 4 : 0 });
+  // MSAA matters most at 1x; on dense screens the pixels do the smoothing.
+  const startRatio = Math.min(DPR[tier], Math.max(1, devicePixelRatio || 1));
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: tier >= 2 ? (startRatio > 1.2 ? 2 : 4) : 0 });
   const composer = new EffectComposer(renderer, target);
   const mainPass = new RenderPass(scene, camera);
   const galleryPass = new RenderPass(gallery.scene, gallery.camera);
@@ -170,7 +177,8 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   function resize() {
     width = Math.max(1, canvas.clientWidth || innerWidth);
     height = Math.max(1, canvas.clientHeight || innerHeight);
-    const dpr = Math.min(DPR[tier], Math.max(1, devicePixelRatio || 1));
+    const budget = Math.sqrt(PIXEL_BUDGET / (width * height));
+    const dpr = Math.max(1, Math.min(DPR[tier], devicePixelRatio || 1, budget));
     renderer.setPixelRatio(tier === 0 ? DPR[0] : dpr);
     renderer.setSize(width, height, false);
     composer.setPixelRatio(renderer.getPixelRatio());
@@ -205,6 +213,26 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   document.documentElement.addEventListener("pointerleave", onLeave);
   const onScroll = () => (dirty = true);
   window.addEventListener("scroll", onScroll, { passive: true });
+  // If the GPU drops the context (sleep, driver reset, memory pressure), show
+  // the CSS sky instead of a frozen or black canvas, and pick up again when
+  // the browser restores it.
+  let lost = false;
+  const onLost = (ev: Event) => {
+    ev.preventDefault();
+    lost = true;
+    canvas.classList.remove("is-live");
+    root.classList.remove("has-gl");
+  };
+  const onRestored = () => {
+    lost = false;
+    resize();
+    applyTheme();
+    dirty = true;
+    canvas.classList.add("is-live");
+    root.classList.add("has-gl");
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onRestored);
   const ro = new ResizeObserver(() => resize());
   ro.observe(canvas);
   const onTheme = () => applyTheme();
@@ -231,7 +259,6 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   let paceFrames = 0;
   let paceTime = 0;
   let slow = 0;
-  let fast = 0;
   let dropped = false;
   const frame: Frame = { time: 0, dt: 0, width: 1, height: 1, dpr: 1, scroll: 0, velocity: 0, mouse, pointer, light: false, still: false, tier };
 
@@ -250,7 +277,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     last = now;
     const still = options.still() || lite;
     const flying = root.classList.contains("is-flying");
-    if (document.hidden || flying || skyCover > 0.85) return;
+    if (lost || document.hidden || flying || skyCover > 0.85) return;
     const sy = scrollY;
     const dy = sy - lastScroll;
     lastScroll = sy;
@@ -276,38 +303,36 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     for (const layer of layers) layer.update(frame, place);
     sky.update(frame);
     galleryPass.enabled = gallery.update(frame);
-    finish.uniforms.uTime.value = time;
-    finish.uniforms.uAberration.value = 0.0012 + Math.min(0.0032, Math.abs(velocity) * 0.00006);
+    // Grain changes at film rate, not at the display's 120 Hz, so it reads as
+    // texture rather than shimmer.
+    finish.uniforms.uTime.value = Math.floor(time * 24) / 24;
     composer.render(rawDt);
 
     // Adapt: below ~48 fps drop a tier; with lots of headroom, step back up once.
     if (!still) {
       paceFrames++;
       paceTime += rawDt;
-      if (paceTime > 1.5) {
+      if (paceTime > 2) {
         const fps = paceFrames / paceTime;
         paceFrames = 0;
         paceTime = 0;
-        if (fps < 48) {
-          fast = 0;
-          if (++slow >= 2 && tier > 0) {
+        // Step down once, and only after a sustained slump: changing the
+        // resolution mid-scroll is itself a visible jump, so it never steps
+        // back up and never oscillates.
+        if (fps < 40) {
+          if (++slow >= 3 && tier > 0 && !dropped) {
             slow = 0;
             dropped = true;
             setTier(tier - 1);
           }
-        } else if (fps > 58) {
-          slow = 0;
-          if (++fast >= (dropped ? 8 : 3) && tier < (coarse ? 2 : 3) && !software) {
-            fast = 0;
-            setTier(tier + 1);
-          }
-        } else slow = fast = 0;
+        } else slow = 0;
       }
     }
   }
 
   resize();
   applyTheme();
+  if (params.has("gldebug")) (window as unknown as { __gl: unknown }).__gl = { setTier, tier: () => tier };
   let alive = true;
   // Compile every program before the first frame so the reveal never hitches.
   void renderer
@@ -341,6 +366,8 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("portfolio-theme-change", onTheme);
       ro.disconnect();
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
       skyObserver?.disconnect();
       layers.forEach((l) => l.destroy());
       sky.destroy();

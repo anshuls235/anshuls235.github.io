@@ -215,11 +215,11 @@ export function renderModel(content: Content) {
   const shipped = skills.filter((n) => n.projects.length).length;
   return `<div class="container model-grid">
     <div class="model-copy">${head("02", "What the journey trained", "The model\nbehind the <em>work.</em>", "skills-heading")}
-      <p class="section-intro" data-reveal>${topics.length} topics, ${skills.length} skills, and an edge wherever two skills shipped in the same project. Pick a topic, or hover the constellation, to see the work behind it.</p>
+      <p class="section-intro" data-reveal>${topics.length} topics, ${skills.length} skills, and an edge wherever two skills shipped in the same project. Pick a topic, or hover a star, to see the work behind it.</p>
       <div class="topics" role="group" aria-label="Topics" data-reveal>${topics.map((t, i) => `<button type="button" class="topic" data-topic="${i}" aria-pressed="false"><span class="mono">${pad(i + 1)}</span>${e(t.name)}<b class="mono">${t.skills.length}</b></button>`).join("")}</div>
       <div class="model-detail glass" data-model-detail aria-live="polite"><p class="mono">${shipped} of ${skills.length} skills appear in published work. Bright stars shipped; faint ones are in the toolkit.</p></div>
     </div>
-    <div class="model-stage" data-model data-graph="${e(JSON.stringify(graph))}" data-cursor="Drag"><p class="model-hint mono" aria-hidden="true" data-interactive hidden>Drag to turn · hover a star</p><p class="model-tip mono" data-model-tip aria-hidden="true"></p></div>
+    <div class="model-stage" data-model data-graph="${e(JSON.stringify(graph))}"><p class="model-hint mono" aria-hidden="true" data-interactive hidden>Hover a star · click to focus · drag to tilt</p><p class="model-tip mono" data-model-tip aria-hidden="true"></p></div>
   </div>
   <div class="sr-only">${topics.map((t) => `<h3>${e(t.name)}</h3><ul>${t.skills.map((s) => `<li>${e(s.name)}${s.projects.length ? `: used in ${s.projects.map((slug) => e(shortName(slug))).join(", ")}` : ""}</li>`).join("")}</ul>`).join("")}</div>`;
 }

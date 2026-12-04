@@ -1,19 +1,14 @@
-// Chapter 02: the skills as a constellation. Each topic is a hub; its skills
-// orbit it; an edge joins two skills wherever they shipped in the same
-// project, with signals running along it. Drag to turn, hover to read.
+// Chapter 02: the skills as a labelled star map. Each topic is a cluster
+// around its hub, with the skills that shipped nearest the centre; an edge
+// joins two skills wherever they shipped in the same project. The map sways
+// gently rather than spinning, and names sit on the stars so it reads at a
+// glance. Drag to turn it, hover a star to read it, click to focus.
 import * as THREE from "three";
 import { modelState, readGraph, type Graph } from "../motion/model-ui";
 import { damp, smooth, type Frame, type Layer, type Placement, hex } from "./types";
 
 const TOPIC_COLORS = ["#f2b45a", "#ff6a3d", "#7cf0b8", "#9db4ff", "#f7d9a6", "#ff9f6b"].map((c) => hex(c));
 const LIGHT_COLORS = ["#a3620f", "#c2380e", "#14845a", "#3150b8", "#8a6a2a", "#b4531c"].map((c) => hex(c));
-
-function fibonacci(i: number, n: number, r: number) {
-  const y = 1 - (2 * (i + 0.5)) / n;
-  const rad = Math.sqrt(1 - y * y);
-  const a = i * Math.PI * (3 - Math.sqrt(5));
-  return new THREE.Vector3(Math.cos(a) * rad * r, y * r, Math.sin(a) * rad * r);
-}
 
 export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera): Layer {
   const root = new THREE.Group();
@@ -32,6 +27,37 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
   let edgeFocus: THREE.BufferAttribute | null = null;
   let light = false;
   const cleanup: (() => void)[] = [];
+  // Names on the map: topics always, the most-used skills by default, and
+  // every skill of a topic once it is picked or hovered.
+  let labelLayer: HTMLElement | null = null;
+  let labels: (HTMLElement | null)[] = [];
+  let labelAt: THREE.Vector3[] = [];
+  let prefLeft: boolean[] = [];
+  let labelWidth: number[] = [];
+  let featured = new Set<number>();
+  function buildLabels(g: Graph, wide: boolean) {
+    labelLayer?.remove();
+    labelLayer = document.createElement("div");
+    labelLayer.className = "model-labels";
+    labelLayer.setAttribute("aria-hidden", "true");
+    featured = new Set<number>();
+    g.topics.forEach((_, topic) => {
+      g.nodes
+        .filter((n) => !n.hub && n.topic === topic && n.projects.length)
+        .sort((a, b) => b.projects.length - a.projects.length)
+        .slice(0, wide ? 2 : 0)
+        .forEach((n) => featured.add(n.id));
+    });
+    labels = g.nodes.map((n) => {
+      const el = document.createElement("span");
+      el.className = n.hub ? "model-label is-hub" : "model-label";
+      el.textContent = n.hub ? g.topics[n.topic] : n.label;
+      el.style.setProperty("--c", (light ? LIGHT_COLORS : TOPIC_COLORS)[n.topic % TOPIC_COLORS.length].getStyle());
+      labelLayer!.append(el);
+      return el;
+    });
+    stage!.append(labelLayer);
+  }
 
   const nodeUniforms = { uTime: { value: 0 }, uOpacity: { value: 0 }, uUnit: { value: 1 }, uLight: { value: 0 } };
   const nodeMaterial = new THREE.ShaderMaterial({
@@ -42,21 +68,21 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
       attribute vec3 aColor;
-      attribute vec2 aInfo; // size, shipped
+      attribute vec3 aInfo; // size, shipped, hub
       attribute float aFocus;
-      uniform float uTime;
       uniform float uUnit;
       varying vec2 vUv;
       varying vec3 vColor;
       varying float vBright;
+      varying float vHub;
       void main() {
         vec4 mv = modelViewMatrix * vec4(aOffset, 1.0);
-        float pulse = 1.0 + 0.08 * sin(uTime * 2.0 + aOffset.x * 9.0);
-        float size = aInfo.x * pulse * (0.75 + 0.6 * aFocus);
+        float size = aInfo.x * (0.85 + 0.3 * aFocus);
         mv.xy += position.xy * size * uUnit;
         vUv = uv;
         vColor = aColor;
-        vBright = (0.35 + 0.65 * aInfo.y) * (0.25 + 0.75 * aFocus);
+        vHub = aInfo.z;
+        vBright = (0.3 + 0.7 * aInfo.y) * (0.18 + 0.82 * aFocus);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -65,12 +91,16 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       varying vec2 vUv;
       varying vec3 vColor;
       varying float vBright;
+      varying float vHub;
       void main() {
         float d = length(vUv - 0.5) * 2.0;
-        float core = smoothstep(0.32, 0.18, d);
-        float halo = pow(max(0.0, 1.0 - d), 3.0) * mix(0.9, 0.35, uLight);
-        float a = (core + halo) * vBright * uOpacity;
-        vec3 col = mix(vColor * 1.25, vec3(1.0, 0.97, 0.9) * 1.5, core * (1.0 - uLight) * 0.6);
+        float aa = fwidth(d) * 1.5;
+        // Skills: a crisp disc with a short glow. Hubs: a ring around a dot.
+        float core = mix(1.0 - smoothstep(0.3 - aa, 0.3 + aa, d), 1.0 - smoothstep(0.16 - aa, 0.16 + aa, d), vHub);
+        float ring = vHub * (1.0 - smoothstep(0.035, 0.035 + aa, abs(d - 0.62)));
+        float halo = pow(max(0.0, 1.0 - d), 4.0) * mix(0.32, 0.12, uLight) * (1.0 - vHub * 0.5);
+        float a = (core + ring * 0.9 + halo) * vBright * uOpacity;
+        vec3 col = mix(vColor, vec3(1.0, 0.96, 0.88), core * (1.0 - uLight) * 0.45);
         gl_FragColor = vec4(col * a, a);
       }`,
   });
@@ -101,38 +131,13 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       varying float vFocus;
       varying vec3 vColor;
       void main() {
-        float head = fract(uTime * (0.18 + vSeed * 0.25) + vSeed * 7.0);
-        float pulse = smoothstep(0.09, 0.0, abs(vT - head));
-        float base = mix(0.05, 0.32, vFocus);
-        float a = (base + pulse * mix(0.25, 1.0, vFocus)) * uOpacity;
-        gl_FragColor = vec4(vColor * (1.0 + pulse * 2.0) * a, a);
+        // Still lines, no travelling pulses: moving sparks on thin lines are
+        // what made the old constellation shimmer.
+        float a = vFocus * uOpacity * (0.75 + 0.25 * sin(vT * 3.14159));
+        gl_FragColor = vec4(vColor * a, a);
       }`,
   });
-  // A shell of faint points: the latent space the skills live in.
-  const shellCount = 900;
-  const shellGeo = new THREE.BufferGeometry();
-  shellGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(Array.from({ length: shellCount }, (_, i) => fibonacci(i, shellCount, 1.9).toArray()).flat()), 3));
-  const shellUniforms = { uOpacity: { value: 0 }, uDpr: { value: 1 }, uTime: { value: 0 }, uLight: { value: 0 } };
-  const shell = new THREE.Points(
-    shellGeo,
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: shellUniforms,
-      vertexShader: /* glsl */ `
-        uniform float uDpr; uniform float uTime; varying float vA;
-        void main() {
-          vec4 mv = modelViewMatrix * vec4(position * (1.0 + 0.02 * sin(uTime + position.y * 4.0)), 1.0);
-          gl_Position = projectionMatrix * mv;
-          gl_PointSize = 1.6 * uDpr;
-          vA = smoothstep(-2.0, 2.0, (modelMatrix * vec4(position, 1.0)).z - (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uOpacity; uniform float uLight; varying float vA;
-        void main() { gl_FragColor = vec4(mix(vec3(0.8, 0.7, 0.55), vec3(0.3, 0.25, 0.2), uLight), (0.12 + 0.3 * vA) * uOpacity); }`,
-    }),
-  );
-  spin.add(shell);
+  const shellUniforms = { uTime: { value: 0 }, uOpacity: { value: 0 }, uDpr: { value: 1 }, uLight: { value: 0 } };
 
   function build() {
     if (nodeMesh) {
@@ -150,24 +155,31 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     if (!graph || !stage) return;
     const g = graph;
     const topics = g.topics.length;
-    // Hubs sit around a tilted ring, so every topic reads as its own cluster.
+    // Hubs sit on a wide, shallow ellipse, so every topic reads as its own
+    // cluster and nothing hides behind anything else.
+    const wide = stage.clientWidth > 560;
     const hubs = g.topics.map((_, i) => {
       if (topics < 2) return new THREE.Vector3();
-      const t = (i / topics) * Math.PI * 2 + 0.4;
-      return new THREE.Vector3(Math.cos(t) * 1.2, Math.sin(t) * 0.95, Math.sin(t * 2) * 0.45);
+      const t = (i / topics) * Math.PI * 2 + Math.PI / 4;
+      return new THREE.Vector3(Math.cos(t) * (wide ? 1.12 : 1.15), Math.sin(t) * (wide ? 0.78 : 1.1), Math.sin(t * 2) * 0.12);
     });
     positions = [];
-    const perTopic = new Map<number, number>();
-    g.nodes.forEach((n) => {
-      if (n.hub) positions[n.id] = hubs[n.topic].clone();
-      else {
-        const count = g.nodes.filter((m) => !m.hub && m.topic === n.topic).length;
-        const k = perTopic.get(n.topic) ?? 0;
-        perTopic.set(n.topic, k + 1);
-        const local = fibonacci(k, count, 0.42 + 0.08 * Math.sin(k * 3.1));
-        positions[n.id] = hubs[n.topic].clone().multiplyScalar(0.92).add(local);
-      }
+    g.topics.forEach((_, topic) => {
+      // Shipped skills (by how many projects used them) sit nearest the hub.
+      const skills = g.nodes.filter((m) => !m.hub && m.topic === topic).sort((a, b) => b.projects.length - a.projects.length);
+      skills.forEach((n, k) => {
+        const r = (0.22 + 0.42 * Math.sqrt((k + 0.5) / skills.length)) * (wide ? 1 : 0.68);
+        const a = k * 2.39996 + topic;
+        positions[n.id] = new THREE.Vector3(hubs[topic].x + Math.cos(a) * r * 1.15, hubs[topic].y + Math.sin(a) * r * 0.85, hubs[topic].z + Math.sin(k * 1.7) * 0.06);
+      });
     });
+    g.nodes.forEach((n) => n.hub && (positions[n.id] = hubs[n.topic].clone()));
+    // Topic names sit on the outer side of their cluster, clear of its stars;
+    // skill names point away from their hub.
+    labelAt = g.nodes.map((n) => (n.hub ? hubs[n.topic].clone().add(new THREE.Vector3(0, Math.sign(hubs[n.topic].y || 1) * (wide ? 0.78 : 0.55), 0)) : positions[n.id]));
+    buildLabels(g, wide);
+    prefLeft = g.nodes.map((n) => !n.hub && positions[n.id].x < hubs[n.topic].x);
+    labelWidth = labels.map((el) => el?.offsetWidth ?? 0);
     const colors = light ? LIGHT_COLORS : TOPIC_COLORS;
     const quad = new THREE.PlaneGeometry(1, 1);
     const geo = new THREE.InstancedBufferGeometry();
@@ -177,7 +189,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     const n = g.nodes.length;
     geo.setAttribute("aOffset", new THREE.InstancedBufferAttribute(new Float32Array(positions.flatMap((p) => p.toArray())), 3));
     geo.setAttribute("aColor", new THREE.InstancedBufferAttribute(new Float32Array(g.nodes.flatMap((nd) => colors[nd.topic % colors.length].toArray())), 3));
-    geo.setAttribute("aInfo", new THREE.InstancedBufferAttribute(new Float32Array(g.nodes.flatMap((nd) => [nd.hub ? 0.26 : 0.09 + Math.min(0.08, nd.projects.length * 0.02), nd.hub || nd.projects.length ? 1 : 0])), 2));
+    geo.setAttribute("aInfo", new THREE.InstancedBufferAttribute(new Float32Array(g.nodes.flatMap((nd) => [nd.hub ? 0.24 : 0.065 + Math.min(0.05, nd.projects.length * 0.012), nd.hub || nd.projects.length ? 1 : 0, nd.hub ? 1 : 0])), 3));
     focusAttr = new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1);
     geo.setAttribute("aFocus", focusAttr);
     geo.instanceCount = n;
@@ -207,7 +219,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       const cb = colors[g.nodes[j].topic % colors.length];
       // Bow each edge outwards a little so the web reads as curved space.
       const mid = positions[i].clone().add(positions[j]).multiplyScalar(0.5);
-      mid.multiplyScalar(spoke ? 1 : 1.12);
+      if (!spoke) mid.z += 0.12;
       const curve = new THREE.QuadraticBezierCurve3(positions[i], mid, positions[j]);
       for (let q = 0; q < SEG; q++) {
         curve.getPoint(q / SEG, a);
@@ -278,7 +290,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
   const pointer = { x: -9999, y: -9999 };
   let velX = 0;
   let velY = 0;
-  let rotX = 0.25;
+  let rotX = 0.12;
   let rotY = 0;
   let weight = 0;
   let lastFocusKey = "";
@@ -307,11 +319,19 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
     } else if (topic >= 0) g.nodes.forEach((nd) => nd.topic === topic && lit.add(nd.id));
     const all = lit.size === 0;
     g.nodes.forEach((nd, i) => focusAttr!.setX(i, all ? 1 : lit.has(nd.id) ? 1 : 0.12));
+    labels.forEach((el, i) => {
+      if (!el) return;
+      const nd = g.nodes[i];
+      const on = all ? nd.hub || featured.has(nd.id) : lit.has(nd.id);
+      el.classList.toggle("is-on", on);
+      el.classList.toggle("is-dim", !all && !lit.has(nd.id));
+    });
     focusAttr.needsUpdate = true;
     const ends = edgeLines.geometry.userData.ends as [number, number][];
     const seg = edgeLines.geometry.userData.seg as number;
     ends.forEach(([a, b], k) => {
-      const on = all ? 0.55 : lit.has(a) && lit.has(b) && (node < 0 || a === node || b === node || g.nodes[a].hub || g.nodes[b].hub) ? 1 : 0.04;
+      const spoke = g.nodes[a].hub || g.nodes[b].hub;
+      const on = all ? (spoke ? 0.4 : 0.14) : lit.has(a) && lit.has(b) && (node < 0 || a === node || b === node || spoke) ? (spoke ? 0.45 : 0.8) : 0.02;
       for (let q = 0; q < seg * 2; q++) edgeFocus!.setX(k * seg * 2 + q, on);
     });
     edgeFocus.needsUpdate = true;
@@ -341,31 +361,57 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       root.visible = weight > 0.003;
       if (!root.visible) {
         if (tip) tip.classList.remove("is-shown");
+        if (labelLayer) labelLayer.style.opacity = "0";
         return;
       }
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       place.at(cx, cy, 0, anchor);
       root.position.copy(anchor);
-      const radius = Math.min(rect.width * 0.5, rect.height * 0.46);
+      const radius = Math.min(rect.width * 0.5, rect.height * 0.52);
       const unit = place.unit(0);
-      root.scale.setScalar((radius / 2) * unit);
+      root.scale.setScalar((radius / 1.62) * unit);
 
       const dt = f.dt || 1 / 60;
-      if (!drag) velY += (f.still ? 0 : 0.05) * dt;
-      rotY += velY * 0.12;
-      rotX = Math.max(-0.9, Math.min(0.9, rotX + velX * 0.12));
+      // A slow sway, never a spin: a dragged map eases back to face you.
+      rotY = Math.max(-1, Math.min(1, rotY + velY * 0.12));
+      rotX = Math.max(-0.6, Math.min(0.6, rotX + velX * 0.12));
       velX *= Math.exp(-4 * dt);
       velY *= Math.exp(-3 * dt);
-      spin.rotation.set(rotX + f.mouse.y * 0.1, rotY + f.mouse.x * 0.2, 0);
+      if (!drag) {
+        rotY = damp(rotY, 0, 0.8, dt);
+        rotX = damp(rotX, 0.12, 0.8, dt);
+      }
+      const sway = f.still ? 0 : Math.sin(f.time * 0.13) * 0.14;
+      spin.rotation.set(rotX + f.mouse.y * 0.05, rotY + sway + f.mouse.x * 0.08, 0);
       // Entering, the constellation unfolds from a point.
-      const unfold = 0.35 + 0.65 * smooth(0, 1, weight);
+      const unfold = 0.6 + 0.4 * smooth(0, 1, weight);
       spin.scale.setScalar(unfold);
 
       nodeUniforms.uTime.value = edgeUniforms.uTime.value = shellUniforms.uTime.value = f.time;
       nodeUniforms.uOpacity.value = edgeUniforms.uOpacity.value = shellUniforms.uOpacity.value = weight;
       nodeUniforms.uUnit.value = root.scale.x * unfold;
       shellUniforms.uDpr.value = f.dpr;
+
+      // Pin each name to its star.
+      if (labelLayer) {
+        labelLayer.style.opacity = String(smooth(0.45, 0.9, weight));
+        spin.updateMatrixWorld();
+        labelAt.forEach((p, i) => {
+          const el = labels[i];
+          if (!el) return;
+          screen.copy(p).applyMatrix4(spin.matrixWorld).project(camera);
+          const x = (screen.x * 0.5 + 0.5) * f.width - rect.left;
+          const y = (-screen.y * 0.5 + 0.5) * f.height - rect.top;
+          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+          // Names point away from their hub, unless that would leave the map.
+          if (!graph!.nodes[i].hub) {
+            const w = labelWidth[i] + 12;
+            const left = prefLeft[i] ? x - w > 0 : x + w > rect.width;
+            if (left !== el.classList.contains("is-left")) el.classList.toggle("is-left", left);
+          }
+        });
+      }
 
       // Hover: the star nearest the pointer, within reach.
       let best = -1;
@@ -409,8 +455,7 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       edgeLines?.geometry.dispose();
       nodeMaterial.dispose();
       edgeMaterial.dispose();
-      shellGeo.dispose();
-      (shell.material as THREE.Material).dispose();
+      labelLayer?.remove();
     },
   };
 }

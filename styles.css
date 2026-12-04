@@ -360,6 +360,15 @@ details[open] .role-toggle::after { transform: translate(-50%, -50%) rotate(0deg
 .model-hint[hidden] { display: none; }
 .model-tip { position: absolute; top: 0; left: 0; padding: 6px 12px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 10px; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -160%); transition: opacity 0.2s; }
 .model-tip.is-shown { opacity: 1; }
+.model-labels { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+.model-label { position: absolute; top: 0; left: 0; white-space: nowrap; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--ink-2); opacity: 0; translate: 10px -50%; transition: opacity 0.35s var(--ease), color 0.35s; will-change: transform; text-shadow: 0 1px 8px rgb(8 7 12 / 90%); }
+.model-label.is-left { translate: calc(-100% - 10px) -50%; }
+.model-label.is-hub { translate: -50% -50%; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--c, var(--gold)); }
+.model-label.is-on { opacity: 0.92; }
+.model-label.is-hub.is-on { opacity: 1; }
+.model-label.is-dim { opacity: 0; }
+@media (max-width: 760px) { .model-label { font-size: 10px; } .model-label.is-hub { font-size: 10px; letter-spacing: 0.08em; } }
+html[data-theme="light"] .model-label { text-shadow: 0 1px 8px rgb(241 236 226 / 90%); }
 
 /* ---------- Work: a pinned horizontal gallery ---------- */
 .story > .work { padding-block: 0; }

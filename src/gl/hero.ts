@@ -43,7 +43,7 @@ function flareMaterial() {
         float r = length(p);
         float core = exp(-r * r * 900.0) * 1.4 + exp(-r * r * 60.0) * 0.16 + exp(-r * 7.0) * 0.05;
         float streak = exp(-abs(p.y) * 320.0) * exp(-abs(p.x) * 3.2) * 0.7;
-        float flicker = 0.92 + 0.08 * sin(uTime * 1.7) * sin(uTime * 2.9);
+        float flicker = 1.0;
         vec3 col = vec3(1.0, 0.86, 0.62) * core + vec3(1.0, 0.62, 0.3) * streak;
         gl_FragColor = vec4(col * flicker * uOpacity, 1.0);
       }`,
@@ -316,9 +316,9 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
         float rad = 0.7 * uUnit;
         float push = exp(-dot(d, d) / (rad * rad)) * 0.4 * uUnit;
         mv.xy += normalize(d + 0.0001) * push;
-        float tw = 0.65 + 0.35 * sin(uTime * (1.0 + aExtra.y * 3.0) + aExtra.y * 60.0);
+        float tw = 0.86 + 0.14 * sin(uTime * (0.4 + aExtra.y * 0.8) + aExtra.y * 60.0);
         // A few grains catch the sun and flash, like ice in a real ring.
-        float glint = step(0.92, aExtra.y) * pow(max(0.0, sin(uTime * 1.1 + aExtra.y * 310.0)), 28.0) * 3.0;
+        float glint = step(0.95, aExtra.y) * pow(max(0.0, sin(uTime * 0.5 + aExtra.y * 310.0)), 12.0) * 0.9;
         mv.xy += position.xy * aParams.z * tw * uUnit;
         vUv = uv;
         vSeed = aParams.w;
