@@ -316,9 +316,9 @@ function ring(count: number, inner: number, outer: number, thickness: number, si
         float rad = 0.7 * uUnit;
         float push = exp(-dot(d, d) / (rad * rad)) * 0.4 * uUnit;
         mv.xy += normalize(d + 0.0001) * push;
-        float tw = 0.86 + 0.14 * sin(uTime * (0.4 + aExtra.y * 0.8) + aExtra.y * 60.0);
+        float tw = 0.96 + 0.04 * sin(uTime * (0.3 + aExtra.y * 0.4) + aExtra.y * 60.0);
         // A few grains catch the sun and flash, like ice in a real ring.
-        float glint = step(0.95, aExtra.y) * pow(max(0.0, sin(uTime * 0.5 + aExtra.y * 310.0)), 12.0) * 0.9;
+        float glint = 0.0;
         mv.xy += position.xy * aParams.z * tw * uUnit;
         vUv = uv;
         vSeed = aParams.w;
@@ -533,7 +533,7 @@ export function createHero(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       // The pointer in the planet's view space, for the dust to part around.
       place.at(f.pointer.x, f.pointer.y, z, probe);
       mouseWorld.set(probe.x - camera.position.x, probe.y - camera.position.y);
-      const scatter = pv * 0.6 + Math.min(0.4, Math.abs(f.velocity) * 0.004);
+      const scatter = pv * 0.6;
       for (const r of [main, dust]) {
         r.material.uniforms.uTime.value = f.time;
         r.material.uniforms.uOpacity.value = weight * (f.light ? 0.85 : 1);

@@ -114,13 +114,12 @@ function setupHeroStage() {
     last = p;
     const b = heroBeats(p);
     pin.style.setProperty("--out", b.copyOut.toFixed(4));
-    // Title resolve: wide and soft to tight and sharp.
+    // Title resolve: it settles from slightly large to its size. Only
+    // transform and opacity move, so the glyphs never re-rasterise mid-scroll
+    // (animated tracking and blur shimmer on high-refresh screens).
     const m = b.mark;
-    mark.style.letterSpacing = `${(0.3 - 0.32 * m).toFixed(4)}em`;
-    mark.style.filter = m < 0.999 ? `blur(${(10 * (1 - m)).toFixed(2)}px)` : "none";
     mark.style.opacity = (m * (1 - b.apron)).toFixed(3);
-    mark.style.transform = `translate3d(0, ${((1 - m) * 6).toFixed(2)}vh, 0)`;
-    caption.style.letterSpacing = `${(0.6 - 0.36 * m).toFixed(4)}em`;
+    mark.style.transform = `translate3d(0, ${((1 - m) * 6).toFixed(2)}vh, 0) scale(${(1 + 0.05 * (1 - m)).toFixed(4)})`;
     caption.style.opacity = (m * (1 - b.apron)).toFixed(3);
     readouts.style.opacity = (Math.min(1, b.rise * 3) * (1 - b.apron)).toFixed(3);
     if (ro.ring) ro.ring.textContent = `${String(Math.round(4 + 23 * b.rise)).padStart(2, "0")}°`;

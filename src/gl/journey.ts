@@ -104,10 +104,12 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
         // A scan of light rolls across the land, raising the dots it passes.
         float band = p.x * 0.8 - p.y * 0.45 - (mod(uTime * 0.32, 4.6) - 2.3);
         float sweep = exp(-band * band * 18.0);
-        p.z += glow * 0.05 + wave * 0.08 + sweep * 0.035 + sin(uTime * 0.8 + aRand * 20.0 + p.x * 3.0) * 0.006;
+        p.z += glow * 0.05 + wave * 0.08 + sweep * 0.035;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = uPx * uDpr * (0.85 + glow * 0.9 + wave * 1.2 + sweep * 0.45) * (10.0 / -mv.z);
+        // Size moves only with a city's glow or a ripple, never with the passing
+        // scan, and never below 1.6 px: sub-pixel dots crawl and sparkle.
+        gl_PointSize = max(1.6, uPx * uDpr * (0.85 + glow * 0.9 + wave * 1.2) * (10.0 / -mv.z));
         vSweep = sweep;
         // Warm light falls from the north-west, so the map has relief and depth.
         vSun = smoothstep(-2.2, 1.2, -p.x * 0.4 + p.y * 0.9);
@@ -135,7 +137,7 @@ export function createJourney(scene: THREE.Scene, camera: THREE.PerspectiveCamer
         vec3 dim = mix(mix(vec3(0.86, 0.7, 0.54), vec3(1.0, 0.86, 0.62), vSun), vec3(0.3, 0.25, 0.2), uLight);
         vec3 gold = mix(vec3(1.0, 0.7, 0.32), vec3(0.65, 0.38, 0.08), uLight);
         vec3 hot = mix(vec3(1.0, 0.36, 0.12), vec3(0.8, 0.22, 0.05), uLight);
-        float tw = 0.85 + 0.15 * sin(uTime * 1.5 + vRand * 40.0);
+        float tw = 1.0;
         vec3 col = mix(dim * tw, gold * (0.85 + 0.35 * vGlow), clamp(vGlow, 0.0, 1.0));
         col = mix(col, hot * 1.6, clamp(vWave, 0.0, 1.0));
         col += gold * vSweep * 0.55 * (1.0 - uLight * 0.6);

@@ -25,12 +25,13 @@ const palette = (top: string, mid: string, low: string, horizon: string, glow: s
   glow: hex(glow),
 });
 
-// Lower tones stay deep enough that cream text keeps AA contrast over them.
-const DUSK = palette("#0f0c2b", "#211a4d", "#3a1f57", "#5c2a4f", "#ff9450");
-// Ink: near black with a trace of the dusk's violet, warmest at the foot.
-const INK = palette("#08070c", "#0b0a10", "#0f0d15", "#15111a", "#ff9450", 0.08);
-const INK_BLUE = palette("#06070d", "#090b14", "#0d0f1b", "#141320", "#ff9a5c", 0.1);
-const GOLDEN = palette("#151036", "#2f1d56", "#552555", "#7f3445", "#ffa052");
+// One sky for the whole page: midnight indigo. The opening and the close
+// keep a low warm horizon; every chapter between is the same hue, dimmer,
+// so the page never flips between violet and black.
+const DUSK = palette("#0b0920", "#16123b", "#241949", "#38214a", "#ff9450", 0.7);
+const INK = palette("#0b0920", "#0f0c26", "#141030", "#1b1438", "#ff9450", 0.14);
+const INK_BLUE = INK;
+const GOLDEN = DUSK;
 
 /** Which palette each chapter of the page asks for, in page order. */
 const CHAPTERS: [string, Palette][] = [

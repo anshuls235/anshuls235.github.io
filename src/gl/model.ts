@@ -357,7 +357,8 @@ export function createModel(scene: THREE.Scene, camera: THREE.PerspectiveCamera)
       if (!stage || !graph) return;
       const H = f.height;
       const rect = stage.getBoundingClientRect();
-      const target = smooth(H, H * 0.55, rect.top) * smooth(0, H * 0.4, rect.bottom);
+      // Gone before the next chapter's heading comes up under it.
+      const target = smooth(H, H * 0.55, rect.top) * smooth(H * 0.25, H * 0.7, rect.bottom);
       weight = f.still ? target : damp(weight, target, 5, f.dt || 1 / 60);
       root.visible = weight > 0.003;
       if (!root.visible) {

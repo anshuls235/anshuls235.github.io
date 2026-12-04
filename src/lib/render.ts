@@ -264,6 +264,7 @@ function renderSky() {
     <div class="sky-shade" aria-hidden="true"></div>
     <p class="sky-loading mono" aria-hidden="true"><span data-sky-loading-label>Loading the city…</span><span class="sky-progress"><i data-sky-progress></i></span></p>
     <div class="sky-cities" role="group" aria-label="Choose a city to fly over" data-interactive hidden>${cities}</div>
+    <div class="sky-cities sky-time" role="group" aria-label="Time of day in the city" data-interactive hidden><button type="button" data-sky-time="day" aria-pressed="false"><span class="mono">Sun</span>Day</button><button type="button" data-sky-time="night" aria-pressed="true"><span class="mono">Lights</span>Night</button></div>
     <div class="sky-speedlines" aria-hidden="true"></div>
     <div class="sky-clock" aria-hidden="true"><span class="mono">Time</span><strong data-hud="time">75</strong><span class="sky-meter" data-sky-meter><i></i></span><span class="mono sky-meter-label">Boost</span><span class="sky-bonus mono" data-sky-bonus></span></div>
     <div class="sky-hud" aria-hidden="true">${stat("score", "Score", "")}${stat("combo", "Combo", "")}${stat("rings", "Rings", "")}${stat("speed", "Speed", "km/h")}${stat("alt", "Height", "m")}${stat("vario", "Climb", "m/s")}<p class="sky-chip sky-lift mono">Rising air</p><p class="sky-chip sky-stall mono">Too slow — dive</p></div>

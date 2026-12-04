@@ -138,7 +138,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let preparingFlight = false; // a flight is loading behind the progress bar
   let built: BuiltWorld | null = null;
   const effective = () => (mode === "play" ? quality : Math.min(quality, 1));
-  let night = document.documentElement.dataset.theme === "dark";
+  // The page keeps one dark look; the city has its own day and night, the
+  // reader's pick, remembered. Night by default, to sit with the page.
+  let night = stored("sky-day") !== 1;
   const applyQuality = () => {
     const q = effective();
     // In play, phones get 2× (below that the city's thin lines, window bands, roads
@@ -1243,6 +1245,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
     if (!target || !root.contains(target)) return;
     if (target.dataset.city) void setCity(target.dataset.city as CityId);
+    if (target.dataset.skyTime) {
+      const next = target.dataset.skyTime === "night";
+      if (next !== night) {
+        night = next;
+        stored("sky-day", night ? 0 : 1);
+        theme();
+        say(night ? "Night: the city lights up." : "Day: full sun over the city.");
+      }
+    }
     if (target.hasAttribute("data-sky-play")) {
       // Show the progress bar first, then do the heavy switch once it has painted.
       root.classList.add("is-preparing");
@@ -1260,9 +1271,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       say(assisted ? "Assist on: up climbs, down dives, let go to level out." : "Assist off: the stick moves the elevons directly.");
     }
   };
+  const syncTimeButtons = () =>
+    root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.skyTime === "night") === night)));
   const theme = () => {
-    night = document.documentElement.dataset.theme === "dark";
     built?.setNight(night);
+    syncTimeButtons();
     applyQuality();
     if (built) {
       scene.environment = built.environment;
@@ -1284,6 +1297,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   canvas.addEventListener("webglcontextlost", contextLost);
   root.addEventListener("click", click);
   window.addEventListener("portfolio-theme-change", theme);
+  syncTimeButtons();
   document.addEventListener("visibilitychange", start);
   if (soundButton) {
     soundButton.setAttribute("aria-pressed", String(!muted));

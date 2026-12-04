@@ -64,7 +64,7 @@ function starfield(count: number) {
         vY = gl_Position.y / gl_Position.w;
         // A slow, shallow twinkle: tiny points that change size or brightness
         // quickly read as flicker on a dense screen.
-        vTw = 0.78 + 0.22 * sin(uTime * (0.35 + aInfo.y * 0.8) + aInfo.y * 50.0);
+        vTw = 0.92 + 0.08 * sin(uTime * (0.2 + aInfo.y * 0.3) + aInfo.y * 50.0);
         vSeed = aInfo.y;
         gl_PointSize = max(1.0, aInfo.x * uDpr);
       }`,
@@ -162,12 +162,12 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
 
   function applyTheme() {
     const isLight = light();
-    renderer.setClearColor(hex(isLight ? "#f1ece2" : "#1b1440"), 1);
+    renderer.setClearColor(hex(isLight ? "#f1ece2" : "#0b0920"), 1);
     sky.mesh.visible = !isLight;
     layers.forEach((l) => l.setTheme?.(isLight));
     stars.material.uniforms.uLight.value = isLight ? 1 : 0;
-    bloom.threshold = isLight ? 0.98 : 0.8;
-    bloom.strength = isLight ? 0.3 : 0.62;
+    bloom.threshold = isLight ? 0.98 : 0.86;
+    bloom.strength = isLight ? 0.3 : 0.5;
     bloom.radius = isLight ? 0.3 : 0.5;
     finish.uniforms.uVignette.value = isLight ? 0.32 : 0.12;
     finish.uniforms.uLight.value = isLight ? 1 : 0;
@@ -284,7 +284,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     if (still) {
       if (!dirty && dy === 0) return;
       velocity = 0;
-    } else velocity = damp(velocity, dy / Math.max(0.25, rawDt * 60), 10, rawDt);
+    } else velocity = damp(velocity, dy / Math.max(0.25, rawDt * 60), 4, rawDt);
     dirty = false;
     lastDraw = now;
     const dt = still ? 0 : rawDt;
@@ -303,9 +303,9 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     for (const layer of layers) layer.update(frame, place);
     sky.update(frame);
     galleryPass.enabled = gallery.update(frame);
-    // Grain changes at film rate, not at the display's 120 Hz, so it reads as
-    // texture rather than shimmer.
-    finish.uniforms.uTime.value = Math.floor(time * 24) / 24;
+    // Grain is fixed to the screen: it breaks up banding in the gradients
+    // without ever moving, so it can't read as shimmer.
+    finish.uniforms.uTime.value = 0;
     composer.render(rawDt);
 
     // Adapt: below ~48 fps drop a tier; with lots of headroom, step back up once.
