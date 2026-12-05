@@ -95,6 +95,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .film-title h1 { font: 400 clamp(48px, 7.4vw, 108px)/.95 var(--serif); margin: 0 0 22px; letter-spacing: -.01em; }
 .film-title h1 em { color: var(--bone-2); }
 .film-title .lede { color: var(--bone-2); font-size: clamp(15px, 1.25vw, 18px); max-width: 30em; margin: 0 0 28px; }
+.globe-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 500 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--bone-2); margin: 0 0 18px; }
+.globe-key > span:not(.sr-only)::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 0; box-shadow: 0 0 10px currentColor; }
+.key-home::before { background: #ffbf6b; color: #ffbf6b; }
+.key-away::before { background: var(--teal); color: var(--teal); }
 .film-title .cue { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); margin: 0; }
 @media (max-aspect-ratio: 9/10) { .film-title { top: calc(var(--hdr) + 14px); } .film-title h1 { font-size: clamp(42px, 12vw, 64px); margin-bottom: 14px; } .film-title .lede { margin-bottom: 16px; } }
 .film-cards { list-style: none; margin: 0; padding: 0; }

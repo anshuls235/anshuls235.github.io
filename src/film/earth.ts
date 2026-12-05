@@ -16,7 +16,7 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const earthFrag = /* glsl */ `
-uniform sampler2D uDay, uNight, uCloud, uSurf; uniform vec3 uSun; uniform float uCloudShift, uExposure;
+uniform sampler2D uDay, uNight, uCloud, uSurf, uVisit; uniform vec3 uSun, uHome, uAway; uniform float uCloudShift, uExposure, uMark;
 varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 void main(){
   vec3 n = normalize(vN); vec3 v = normalize(cameraPosition - vP);
@@ -31,14 +31,24 @@ void main(){
   day = mix(day, day * vec3(0.82, 0.92, 1.05), water * 0.5);
   vec3 col = day * (1.0 - 0.45 * shadow) * (max(ndl, 0.) * 1.15 + 0.012);
   vec3 h = normalize(uSun + v);
-  float glint = pow(max(dot(n, h), 0.), 160.) * 0.55 + pow(max(dot(n, h), 0.), 18.) * 0.035;
+  float glint = pow(max(dot(n, h), 0.), 900.) * 0.22 + pow(max(dot(n, h), 0.), 40.) * 0.02;
   col += vec3(1.0, 0.93, 0.8) * glint * water * (1. - cloud) * step(0., ndl);
   float lights = texture2D(uNight, vUv).r; lights = pow(lights, 1.6);
   col += vec3(1.0, 0.72, 0.42) * lights * (1. - lit) * (1. - cloud * 0.85) * 1.9;
   vec3 cloudCol = vec3(1.0, 0.985, 0.96) * (max(ndl, 0.) * 1.05 + 0.006);
   // a warm band along the terminator
   cloudCol *= mix(vec3(1.), vec3(1.0, 0.72, 0.5), smoothstep(0.35, 0.0, ndl) * step(0.0, ndl));
-  col = mix(col, cloudCol, cloud * 0.92);
+  // Home (R) and the countries he has been to (G): a light wash over the land,
+  // and a hairline border traced on the 0.5 contour so it stays crisp at any zoom.
+  vec2 m = texture2D(uVisit, vUv).rg;
+  float fill = max(m.r, m.g);
+  vec3 tint = m.r >= m.g ? uHome : uAway;
+  float fw = max(fwidth(fill), 1e-4);
+  float line = (1. - smoothstep(fw * 0.7, fw * 1.9, abs(fill - 0.5))) * uMark * smoothstep(0.04, 0.22, dot(n, v));
+  float wash = smoothstep(0.35, 0.65, fill) * uMark;
+  col = mix(col, col * 0.7 + tint * col * 0.9 + tint * 0.025, wash * 0.55);
+  col = mix(col, cloudCol, cloud * 0.92 * (1. - wash * 0.3));
+  col = mix(col, tint * (0.55 + 0.6 * lit), line * 0.85);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6);
   col += vec3(0.32, 0.6, 1.0) * rim * smoothstep(-0.25, 0.4, ndl) * 0.55;
   gl_FragColor = vec4(col * uExposure, 1.);
@@ -75,6 +85,7 @@ void main(){
 
 export class Earth {
   readonly root = new THREE.Group();
+  readonly lean = new THREE.Group();
   readonly tilt = new THREE.Group();
   readonly spin = new THREE.Group();
   readonly sun = new THREE.Vector3(-0.85, 0.3, 0.43).normalize();
@@ -97,6 +108,8 @@ export class Earth {
       uniforms: {
         uDay: { value: tex("day-2k.webp") }, uNight: { value: tex("night-2k.webp") },
         uCloud: { value: tex("clouds-2k.webp", false) }, uSurf: { value: tex("surface-1k.png", false) },
+        uVisit: { value: tex("visited-4k.webp", false) }, uMark: { value: 1 },
+        uHome: { value: new THREE.Color("#ffbf6b") }, uAway: { value: new THREE.Color("#70ffdf") },
         uSun: { value: this.sun.clone() }, uCloudShift: { value: 0 }, uExposure: { value: 1.15 },
       },
     });
@@ -110,7 +123,8 @@ export class Earth {
     atmo.renderOrder = 2;
     this.spin.add(globe);
     this.tilt.add(this.spin);
-    this.root.add(this.tilt, atmo);
+    this.lean.add(this.tilt);
+    this.root.add(this.lean, atmo);
 
     const byId = Object.fromEntries(cities.map((c) => [c.id, c]));
     const legs: [string, string][] = [["bengaluru", "delhi"], ["delhi", "dubai"]];
@@ -170,6 +184,17 @@ export class Earth {
       this.marker.visible = true;
       this.marker.position.copy(this.arcs[plane.leg].curve.getPointAt(Math.min(0.999, plane.t)));
     } else this.marker.visible = false;
+  }
+
+  /** Axial tilt toward the viewer's frame, in degrees (Earth's is 23.44). */
+  setLean(deg: number) { this.lean.rotation.z = (-deg * Math.PI) / 180; }
+
+  /** Turn the sunlight: yaw around the globe and declination, in degrees. */
+  setSun(yawDeg: number, decDeg: number) {
+    const v = this.sun.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), (yawDeg * Math.PI) / 180);
+    v.y += Math.sin((decDeg * Math.PI) / 180); v.normalize();
+    (this.mat.uniforms.uSun.value as THREE.Vector3).copy(v);
+    (this.atmo.uniforms.uSun.value as THREE.Vector3).copy(v);
   }
 
   setClouds(shift: number) { this.mat.uniforms.uCloudShift.value = shift; }

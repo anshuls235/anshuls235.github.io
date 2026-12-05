@@ -7,6 +7,10 @@ import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
 import { spreads } from "./passport-pages";
 
+// Lit on the globe (the mask is public/assets/earth/visited-4k.webp).
+const HOME = ["India", "the UAE"];
+const VISITED = ["Sri Lanka", "Singapore", "Malaysia", "Thailand", "Australia", "the USA", "France", "Switzerland", "Germany", "Austria", "the Netherlands", "the Czech Republic", "Hungary", "England", "Scotland", "Turkey"];
+
 const yr = (d: string | null) => (d ? d.slice(0, 4) : "now");
 const month = (d: string | null) =>
   d ? new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(d)) : "Now";
@@ -69,6 +73,7 @@ function departures(content: Content, base: string) {
         <p class="eyebrow">${e(p.name)} · ${e(p.title)}</p>
         <h1 id="film-h">From here<br><em>to what's next.</em></h1>
         <p class="lede">${e(route)}. ${words[years] ?? years} years, from enterprise code to AI in production.</p>
+        <p class="globe-key"><span class="key-home">Home</span><span class="key-away">${VISITED.length} countries I've been to</span><span class="sr-only">: home is ${HOME.join(" and ")}; I've also been to ${VISITED.slice(0, -1).join(", ")} and ${VISITED.at(-1)}.</span></p>
         <p class="cue"><span aria-hidden="true">↓</span> Scroll to depart</p>
       </div>
       <ol class="film-cards" aria-label="The route, city by city">${cards.join("")}</ol>

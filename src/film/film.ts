@@ -15,7 +15,7 @@ const lerp = THREE.MathUtils.lerp;
 
 type Key = [p: number, lon: number, lat: number, dist: number, shift: number];
 const EARTH_KEYS: Key[] = [
-  [0.0, 52, 16, 3.3, 0.34],
+  [0.0, 52, 26, 3.5, 0.34],
   [0.09, 74, 19, 2.4, 0.2],
   [0.28, 73, 22, 2.3, 0.2],
   [0.42, 62, 24, 2.0, 0.12],
@@ -100,11 +100,28 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const progress = () => progressOf(root);
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
+  // On the poster frame the Earth turns on its tilted axis, west to east, and the
+  // sunlight swings with the seasons as it goes round the Sun. It only moves
+  // while that frame is on screen and the tab is visible; the first scroll
+  // eases it back to the route.
+  const DAY_S = 36, YEAR_S = 96, AXIS = 23.44;
+  let turn = 0, year = 0, last = 0;
+  const spinning = () => live && !document.hidden && p < 0.06;
+
   const winLocal = new THREE.Vector3(1.6, 0.075, 0.185);
   const eye = new THREE.Vector3(1.62, 0.1, 0);
   function frame() {
     raf = 0;
     const np = progress();
+    const now = performance.now();
+    const free = 1 - ss(0.0, 0.06, np);
+    if (free >= 0.999 && live && !document.hidden) {
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      turn = (turn + (dt * 360) / DAY_S) % 360;
+      year = (year + dt / YEAR_S) % 1;
+      dirty = true;
+    }
+    last = now;
     if (np === p && !dirty) return;
     p = np; dirty = false;
     const narrow = W / H < 0.9;
@@ -127,7 +144,12 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
     const inEarth = p < 0.5;
     if (inEarth) {
       const [, lon, lat, dist, shift] = earthAt(p);
-      earth.face(lon, lat);
+      const free = 1 - ss(0.0, 0.06, p);
+      const swing = turn > 180 ? turn - 360 : turn;
+      earth.face(lon - swing * free, lat);
+      earth.setLean(AXIS * free);
+      const season = Math.sin(year * Math.PI * 2);
+      earth.setSun(season * 18 * free, season * AXIS * free);
       const aspect = W / H;
       const sx = narrow ? 0 : shift;
       // On portrait screens, pull back so the region fits the width, and sit the
@@ -203,19 +225,21 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
     flash.style.opacity = String(fl);
     caption.style.opacity = String(ss(0.52, 0.56, p) * (1 - ss(0.76, 0.8, p)));
     onFrame?.(p);
+    if (spinning()) schedule(); else last = 0;
   }
 
   const ro = new ResizeObserver(size); ro.observe(stage);
   addEventListener("scroll", schedule, { passive: true });
-  size();
+  document.addEventListener("visibilitychange", schedule);
   // The poster stays up until the textures are in, so the globe never draws black.
   let live = false;
+  size();
   const reveal = () => { if (live) return; live = true; dirty = true; frame(); root.classList.add("is-live"); };
   return {
     render: () => { dirty = true; schedule(); },
     ready: reveal,
     destroy: () => {
-      ro.disconnect(); removeEventListener("scroll", schedule); cancelAnimationFrame(raf);
+      ro.disconnect(); removeEventListener("scroll", schedule); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
       for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
       pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
       root.classList.remove("is-live");
