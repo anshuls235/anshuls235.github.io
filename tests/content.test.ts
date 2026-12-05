@@ -75,6 +75,15 @@ test("content validation refuses drafts, orphan links, invalid types and script 
   data = structuredClone(snapshot.content);
   data.projects[0].technologies = null as unknown as string[];
   assert.throws(() => validateContent(data));
+  data = structuredClone(snapshot.content);
+  data.travel_places[2].map_code = "india";
+  assert.throws(() => validateContent(data));
+  data = structuredClone(snapshot.content);
+  data.travel_places[2].lat = 120;
+  assert.throws(() => validateContent(data));
+  data = structuredClone(snapshot.content);
+  data.travel_places[2].flight_origin = true;
+  assert.throws(() => validateContent(data), /one flight origin/);
 });
 test("live fetch is atomic, explicitly published and credential-free", async () => {
   let calls = 0;
@@ -89,7 +98,7 @@ test("live fetch is atomic, explicitly published and credential-free", async () 
     return new Response(JSON.stringify(snapshot.content[name]));
   };
   const content = await fetchContent(config, fetcher);
-  assert.equal(calls, 9);
+  assert.equal(calls, 10);
   assert.deepEqual(content, snapshot.content);
 });
 test("paused, invalid and empty responses have distinct semantics", async () => {

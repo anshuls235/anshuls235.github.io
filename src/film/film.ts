@@ -9,7 +9,7 @@ import { progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
 import { buildSky, SUN } from "./sky";
 import { buildCockpit } from "./cockpit3d";
-import { PLACES } from "./countries";
+import type { Place } from "./countries";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
@@ -31,7 +31,7 @@ function earthAt(p: number) {
   return EARTH_KEYS.at(-1)!;
 }
 
-export function mountFilm(root: HTMLElement, cities: City[], base: string, onFrame?: (p: number) => void) {
+export function mountFilm(root: HTMLElement, cities: City[], base: string, places: Place[], onFrame?: (p: number) => void) {
   const canvas = root.querySelector<HTMLCanvasElement>(".film-gl")!;
   const stage = root.querySelector<HTMLElement>(".film-stage")!;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -50,7 +50,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   // —— Scene A: the globe
   const sceneA = new THREE.Scene(); sceneA.background = new THREE.Color("#090e12");
   const camA = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
-  const earth = new Earth(cities, loader, base, aniso);
+  const earth = new Earth(cities, places, loader, base, aniso);
   sceneA.add(earth.root);
   {
     const n = 900, pos = new Float32Array(n * 3);
@@ -142,7 +142,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   function placeTags(on: number) {
     if (on <= 0.001) { for (const el of tags) if (el.style.opacity !== "0") el.style.opacity = "0"; return; }
     const pts = earth.places(camA, W, H);
-    const order = pts.map((_, i) => i).sort((a, b) => (PLACES[b].home ? 1 : 0) - (PLACES[a].home ? 1 : 0) || pts[b].facing - pts[a].facing);
+    const order = pts.map((_, i) => i).sort((a, b) => (places[b].home ? 1 : 0) - (places[a].home ? 1 : 0) || pts[b].facing - pts[a].facing);
     placed.length = 0;
     for (const i of order) {
       const pt = pts[i], el = tags[i], w = tagW[i] ?? 80;

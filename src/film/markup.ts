@@ -6,11 +6,17 @@ import type { Content, Project } from "../lib/types";
 import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
 import { spreads } from "./passport-pages";
-import { PLACES } from "./countries";
+import { toPlaces, type Place } from "./countries";
 
-// Lit on the globe (the mask is public/assets/earth/visited-4k.webp).
-const HOME = PLACES.filter((x) => x.home).map((x) => x.name);
-const VISITED = PLACES.filter((x) => !x.home).map((x) => x.name);
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "");
+/** The key under the intro, with the full list for screen readers. */
+function globeKey(places: Place[]) {
+  const home = places.filter((x) => x.home).map((x) => x.name);
+  const away = places.filter((x) => !x.home).map((x) => x.name);
+  if (!home.length && !away.length) return "";
+  const said = [home.length ? `home is ${list(home)}` : "", away.length ? `I've ${home.length ? "also " : ""}been to ${list(away)}` : ""].filter(Boolean).join("; ");
+  return `<p class="globe-key">${home.length ? '<span class="key-home">Home</span>' : ""}${away.length ? `<span class="key-away">${away.length} ${away.length === 1 ? "country" : "countries"} I've been to</span>` : ""}<span class="sr-only">: ${e(said)}.</span></p>`;
+}
 
 const yr = (d: string | null) => (d ? d.slice(0, 4) : "now");
 const month = (d: string | null) =>
@@ -40,6 +46,7 @@ function departures(content: Content, base: string) {
   const years = first ? new Date().getUTCFullYear() - first : 0;
   const words = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen"];
   const route = cities.map((c) => c.name).join(" to ");
+  const places = toPlaces(content.travel_places);
   const cards = cities.map((c, i) => {
     const roles = exps.filter((x) => cityOf(x.location) === c.id);
     const lines: { company: string; roles: string[]; start: string; end: string | null }[] = [];
@@ -69,13 +76,13 @@ function departures(content: Content, base: string) {
         <img src="${base}assets/film/route.webp" width="1600" height="900" alt="The route on a globe: Bengaluru to Delhi NCR to Dubai" loading="lazy" decoding="async">
       </picture>
       <canvas class="film-gl" aria-hidden="true"></canvas>
-      <div class="globe-tags" aria-hidden="true">${PLACES.map((x, i) => `<span class="globe-tag${x.home ? " is-home" : ""}" data-place="${i}">${e(x.label)}</span>`).join("")}</div>
+      <div class="globe-tags" aria-hidden="true">${places.map((x, i) => `<span class="globe-tag${x.home ? " is-home" : ""}" data-place="${i}">${e(x.label)}</span>`).join("")}</div>
       <div class="film-labels" aria-hidden="true">${cities.map((c) => `<span class="city-label" data-label="${c.id}"><i></i><b>${c.code}</b> ${e(c.name)}</span>`).join("")}</div>
       <div class="film-title">
         <p class="eyebrow">${e(p.name)} · ${e(p.title)}</p>
         <h1 id="film-h">From here<br><em>to what's next.</em></h1>
         <p class="lede">${e(route)}. ${words[years] ?? years} years, from enterprise code to AI in production.</p>
-        <p class="globe-key"><span class="key-home">Home</span><span class="key-away">${VISITED.length} countries I've been to</span><span class="sr-only">: home is ${HOME.join(" and ")}; I've also been to ${VISITED.slice(0, -1).join(", ")} and ${VISITED.at(-1)}.</span></p>
+        ${globeKey(places)}
         <p class="cue"><span aria-hidden="true">↓</span> Scroll to depart</p>
       </div>
       <ol class="film-cards" aria-label="The route, city by city">${cards.join("")}</ol>

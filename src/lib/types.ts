@@ -16,6 +16,7 @@ export type Skill = Tables["skills"]["Row"];
 export type Certification = Tables["certifications"]["Row"];
 export type Publication = Tables["publications"]["Row"];
 export type SocialLink = Tables["social_links"]["Row"];
+export type TravelPlace = Omit<Tables["travel_places"]["Row"], "kind"> & { kind: "home" | "visited" };
 export interface Content {
   profile: Profile[];
   projects: Project[];
@@ -26,6 +27,7 @@ export interface Content {
   certifications: Certification[];
   publications: Publication[];
   social_links: SocialLink[];
+  travel_places: TravelPlace[];
 }
 export interface Snapshot {
   version: 1;
@@ -42,4 +44,5 @@ export const TABLES = [
   "certifications",
   "publications",
   "social_links",
+  "travel_places",
 ] as const;

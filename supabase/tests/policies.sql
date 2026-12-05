@@ -6,13 +6,14 @@ create policy expected_read on expected_public for select to anon,authenticated 
 -- Only test-local changes; the final rollback restores existing quota state.
 delete from private.analytics_limits where bucket=date_trunc('minute',now());
 do $$ declare t text; r jsonb; begin
- foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links'] loop
+ foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links','travel_places'] loop
   execute format('insert into expected_public select %L,count(*) from public.%I where status=''published''',t,t);
   execute format('select to_jsonb(x) from public.%I x limit 1',t) into r;
   r := r || jsonb_build_object('id',gen_random_uuid(),'status','draft');
   if r ? 'slug' then r:=r || jsonb_build_object('slug','test-draft-'||replace(gen_random_uuid()::text,'-','')); end if;
   if t='skills' then r:=r||jsonb_build_object('name','test-draft-skill'); end if;
   if t='social_links' then r:=r||jsonb_build_object('network','test-draft-network'); end if;
+  if t='travel_places' then r:=r||jsonb_build_object('map_code','ZZZ','flight_origin',false); end if;
   if t='project_links' then r:=r||jsonb_build_object('url','https://example.com/test-draft');end if;
   execute format('insert into public.%I select * from jsonb_populate_record(null::public.%I,$1)',t,t) using r;
  end loop;
@@ -24,7 +25,7 @@ insert into public.project_links(project_id,kind,label,url,status)
 
 set local role anon;
 do $$ declare t text; n bigint; expected bigint; begin
- foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links'] loop
+ foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links','travel_places'] loop
   execute format('select count(*) from public.%I',t) into n;
   select ep.n into expected from expected_public ep where table_name=t;
   assert n=expected,format('Anon read leaked draft rows: %s (%s vs %s)',t,n,expected);
@@ -43,7 +44,7 @@ end $$;
 reset role;
 set local role authenticated;
 do $$ declare t text; n bigint; expected bigint; begin
- foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links'] loop
+ foreach t in array array['profile','projects','project_links','experiences','education','skills','certifications','publications','social_links','travel_places'] loop
   execute format('select count(*) from public.%I',t) into n;
   select ep.n into expected from expected_public ep where table_name=t;
   assert n=expected,'Authenticated draft leakage';
