@@ -2,6 +2,8 @@
 // lights on the night side, ocean glint from a water mask, and clouds composited
 // in the same pass (with their own shadows) so nothing needs depth sorting.
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { PLACES, HUB } from "./countries";
 
 export interface City { id: string; name: string; code: string; lon: number; lat: number }
 
@@ -16,7 +18,7 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const earthFrag = /* glsl */ `
-uniform sampler2D uDay, uNight, uCloud, uSurf, uVisit; uniform vec3 uSun, uHome, uAway; uniform float uCloudShift, uExposure, uMark;
+uniform sampler2D uDay, uNight, uCloud, uSurf, uVisit; uniform vec3 uSun, uHome, uAway; uniform float uCloudShift, uExposure, uMark, uTime;
 varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 void main(){
   vec3 n = normalize(vN); vec3 v = normalize(cameraPosition - vP);
@@ -31,24 +33,32 @@ void main(){
   day = mix(day, day * vec3(0.82, 0.92, 1.05), water * 0.5);
   vec3 col = day * (1.0 - 0.45 * shadow) * (max(ndl, 0.) * 1.15 + 0.012);
   vec3 h = normalize(uSun + v);
-  float glint = pow(max(dot(n, h), 0.), 900.) * 0.22 + pow(max(dot(n, h), 0.), 40.) * 0.02;
+  float glint = pow(max(dot(n, h), 0.), 900.) * 0.07 + pow(max(dot(n, h), 0.), 60.) * 0.004;
   col += vec3(1.0, 0.93, 0.8) * glint * water * (1. - cloud) * step(0., ndl);
   float lights = texture2D(uNight, vUv).r; lights = pow(lights, 1.6);
   col += vec3(1.0, 0.72, 0.42) * lights * (1. - lit) * (1. - cloud * 0.85) * 1.9;
   vec3 cloudCol = vec3(1.0, 0.985, 0.96) * (max(ndl, 0.) * 1.05 + 0.006);
   // a warm band along the terminator
   cloudCol *= mix(vec3(1.), vec3(1.0, 0.72, 0.5), smoothstep(0.35, 0.0, ndl) * step(0.0, ndl));
-  // Home (R) and the countries he has been to (G): a light wash over the land,
-  // and a hairline border traced on the 0.5 contour so it stays crisp at any zoom.
-  vec2 m = texture2D(uVisit, vUv).rg;
+  // Home (R), the countries he has been to (G) and a wide halo round both (B).
+  // Marked land is lit from within in its colour so it reads on the night side
+  // too, with a bright border on the 0.5 contour, a glow outside it and a slow
+  // band of light that sweeps across.
+  vec3 m = texture2D(uVisit, vUv).rgb;
   float fill = max(m.r, m.g);
   vec3 tint = m.r >= m.g ? uHome : uAway;
+  float face = smoothstep(0.1, 0.32, dot(n, v));
+  float inside = smoothstep(0.4, 0.6, fill) * uMark;
   float fw = max(fwidth(fill), 1e-4);
-  float line = (1. - smoothstep(fw * 0.7, fw * 1.9, abs(fill - 0.5))) * uMark * smoothstep(0.14, 0.38, dot(n, v));
-  float wash = smoothstep(0.35, 0.65, fill) * uMark;
-  col = mix(col, col * 0.7 + tint * col * 0.9 + tint * 0.025, wash * 0.55);
-  col = mix(col, cloudCol, cloud * 0.92 * (1. - wash * 0.3));
-  col = mix(col, tint * (0.55 + 0.6 * lit), line * 0.85);
+  float line = (1. - smoothstep(fw * 0.9, fw * 2.6, abs(fill - 0.5))) * uMark * face;
+  float halo = m.b * (1. - inside) * uMark;
+  float luma = dot(col, vec3(0.3, 0.59, 0.11));
+  float sweep = pow(max(0., sin(vUv.x * 18.85 - uTime * 0.9)), 30.);
+  vec3 glowLand = tint * (0.11 + 1.25 * luma + sweep * 0.35) + col * 0.3;
+  col = mix(col, glowLand, inside * 0.9);
+  col = mix(col, cloudCol, cloud * 0.92 * (1. - inside * 0.75));
+  col += tint * halo * halo * 0.16 * face;
+  col = mix(col, mix(tint, vec3(1.), 0.35) * 1.25, line);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6);
   col += vec3(0.32, 0.6, 1.0) * rim * smoothstep(-0.25, 0.4, ndl) * 0.55;
   gl_FragColor = vec4(col * uExposure, 1.);
@@ -83,6 +93,25 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// Flight lines from Dubai to every country he has been to. Each line draws in
+// on its own beat, then a light runs along it now and then, like a departure.
+const tripVert = /* glsl */ `
+attribute float aPhase; varying vec2 vUv; varying float vPhase;
+void main(){ vUv = uv; vPhase = aPhase; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
+const tripFrag = /* glsl */ `
+uniform float uTime, uShow, uGrow; uniform vec3 uColor; varying vec2 vUv; varying float vPhase;
+void main(){
+  float t = vUv.x;
+  float draw = clamp(uGrow * 1.8 - vPhase * 0.8, 0., 1.);
+  if (t > draw || uShow < 0.002) discard;
+  float head = fract(uTime * 0.16 + vPhase * 1.7) * 1.6;
+  float trail = smoothstep(head - 0.28, head, t) * step(t, head);
+  float tip = smoothstep(draw - 0.06, draw, t) * step(draw, 0.999);
+  float edge = 1. - abs(vUv.y - 0.5) * 2.;
+  vec3 c = uColor * (0.32 + trail * 2.6 + tip * 2.2) * (0.35 + edge * 0.75);
+  gl_FragColor = vec4(c * uShow, 1.);
+}`;
+
 export class Earth {
   readonly root = new THREE.Group();
   readonly lean = new THREE.Group();
@@ -95,6 +124,8 @@ export class Earth {
   readonly marker: THREE.Mesh;
   private markers: THREE.Mesh[] = [];
   private hiRes = false;
+  private trips: THREE.ShaderMaterial;
+  private anchors = PLACES.map((x) => lonLat(x.lon, x.lat, 1.0));
 
   constructor(private cities: City[], loader: THREE.TextureLoader, base: string, maxAniso: number) {
     const tex = (name: string, srgb = true) => {
@@ -108,7 +139,7 @@ export class Earth {
       uniforms: {
         uDay: { value: tex("day-2k.webp") }, uNight: { value: tex("night-2k.webp") },
         uCloud: { value: tex("clouds-2k.webp", false) }, uSurf: { value: tex("surface-1k.png", false) },
-        uVisit: { value: tex("visited-4k.webp", false) }, uMark: { value: 1 },
+        uVisit: { value: tex("visited-4k.webp", false) }, uMark: { value: 1 }, uTime: { value: 0 },
         uHome: { value: new THREE.Color("#ffbf6b") }, uAway: { value: new THREE.Color("#70ffdf") },
         uSun: { value: this.sun.clone() }, uCloudShift: { value: 0 }, uExposure: { value: 1.15 },
       },
@@ -154,6 +185,27 @@ export class Earth {
       m.position.copy(pos); m.lookAt(pos.clone().multiplyScalar(2));
       this.spin.add(m); this.markers.push(m);
     }
+    const hub = lonLat(HUB.lon, HUB.lat);
+    const geos = PLACES.filter((x) => !x.home).map((x, i, all) => {
+      const q = lonLat(x.lon, x.lat); const ang = hub.angleTo(q);
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= 64; k++) {
+        const t = k / 64;
+        const v = hub.clone().multiplyScalar(Math.sin((1 - t) * ang) / Math.sin(ang)).add(q.clone().multiplyScalar(Math.sin(t * ang) / Math.sin(ang)));
+        pts.push(v.normalize().multiplyScalar(1.003 + Math.sin(Math.PI * t) * Math.min(0.12, 0.02 + ang * 0.07)));
+      }
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 96, 0.0026, 6, false);
+      g.setAttribute("aPhase", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(i / all.length), 1));
+      return g;
+    });
+    this.trips = new THREE.ShaderMaterial({
+      vertexShader: tripVert, fragmentShader: tripFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uShow: { value: 0 }, uGrow: { value: 0 }, uColor: { value: new THREE.Color("#70ffdf") } },
+    });
+    const trips = new THREE.Mesh(mergeGeometries(geos), this.trips);
+    geos.forEach((g) => g.dispose());
+    trips.renderOrder = 1;
+    this.spin.add(trips);
     // The aircraft at globe scale is a small light, never a continent-sized model.
     this.marker = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.0), toneMapped: false }));
     this.marker.visible = false;
@@ -195,6 +247,31 @@ export class Earth {
     v.y += Math.sin((decDeg * Math.PI) / 180); v.normalize();
     (this.mat.uniforms.uSun.value as THREE.Vector3).copy(v);
     (this.atmo.uniforms.uSun.value as THREE.Vector3).copy(v);
+  }
+
+  /** Sunlight from an explicit direction (world space). */
+  setSunVec(v: THREE.Vector3) {
+    (this.mat.uniforms.uSun.value as THREE.Vector3).copy(v).normalize();
+    (this.atmo.uniforms.uSun.value as THREE.Vector3).copy(v).normalize();
+  }
+
+  /** The opening's flight lines and glow: show fades them, grow draws them in. */
+  setTrips(show: number, grow: number, time: number) {
+    const u = this.trips.uniforms; u.uShow.value = show; u.uGrow.value = grow; u.uTime.value = time;
+    this.mat.uniforms.uTime.value = time;
+  }
+
+  /** Screen positions of the marked countries, with how squarely each faces the camera. */
+  places(camera: THREE.Camera, w: number, h: number) {
+    this.root.updateMatrixWorld();
+    const cam = new THREE.Vector3(); camera.getWorldPosition(cam);
+    return this.anchors.map((a) => {
+      const p = a.clone().applyMatrix4(this.spin.matrixWorld);
+      const c = new THREE.Vector3(); this.root.getWorldPosition(c);
+      const facing = p.clone().sub(c).normalize().dot(cam.clone().sub(p).normalize());
+      const s = p.project(camera);
+      return { x: (s.x * 0.5 + 0.5) * w, y: (-s.y * 0.5 + 0.5) * h, facing };
+    });
   }
 
   setClouds(shift: number) { this.mat.uniforms.uCloudShift.value = shift; }

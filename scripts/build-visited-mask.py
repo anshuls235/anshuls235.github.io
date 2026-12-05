@@ -28,7 +28,9 @@ for f in mu['features']:
 for f in ind['features']:
     if f['properties']['ADM0_A3']=='IND': draw(home,f['geometry']); found.add('IND')
 print('missing',(HOME|VISIT)-found)
-z=Image.new('L',(W,H))
+# B: a wide halo around every marked country, so even Singapore shows as a glow.
+both=ImageChops.lighter(home,visit)
+glow=ImageChops.lighter(both.filter(ImageFilter.GaussianBlur(28)).point(lambda v:min(255,v*2.2)),both.filter(ImageFilter.GaussianBlur(10)))
 home=home.filter(ImageFilter.GaussianBlur(5)); visit=visit.filter(ImageFilter.GaussianBlur(5))
-out=Image.merge('RGB',[home,visit,z]).resize((4096,2048),Image.LANCZOS)
+out=Image.merge('RGB',[home,visit,glow]).resize((4096,2048),Image.LANCZOS)
 out.save(sys.argv[3],lossless=True,method=6)

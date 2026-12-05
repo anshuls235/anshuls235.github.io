@@ -9,6 +9,7 @@ import { progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
 import { buildSky, SUN } from "./sky";
 import { buildCockpit } from "./cockpit3d";
+import { PLACES } from "./countries";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
@@ -86,6 +87,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const iris = root.querySelector<HTMLElement>(".film-iris")!;
   const cockpit = root.querySelector<HTMLElement>(".cockpit")!;
   const caption = root.querySelector<HTMLElement>(".film-caption")!;
+  const tags = [...root.querySelectorAll<HTMLElement>(".globe-tag")];
+  let tagW: number[] = [], titleBox = { right: 0, bottom: 0 };
 
   let W = 1, H = 1, p = -1, dirty = true, raf = 0, upgraded = false;
   // Label widths, read once per resize so the frame loop never forces layout.
@@ -93,6 +96,9 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   const size = () => {
     const r = stage.getBoundingClientRect(); W = Math.round(r.width); H = Math.round(r.height);
     for (const [id, el] of labels) labelW.set(id, el.offsetWidth);
+    tagW = tags.map((el) => el.offsetWidth);
+    const t = title.getBoundingClientRect();
+    titleBox = { right: t.right - r.left, bottom: t.bottom - r.top };
     renderer.setSize(W, H, false);
     camA.aspect = camB.aspect = W / H; camA.updateProjectionMatrix(); camB.updateProjectionMatrix();
     dirty = true; schedule();
@@ -105,11 +111,51 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   // while that frame is on screen and the tab is visible; the first scroll
   // eases it back to the route.
   const DAY_S = 36, YEAR_S = 96, AXIS = 23.44;
-  let turn = 0, year = 0, last = 0;
+  let turn = 0, year = 0, last = 0, clock = 0, liveAt = 0;
+
+  // The opening shot frames the whole Earth: beside the title on wide screens,
+  // under it on phones. Returns the camera distance and where the globe sits.
+  const T16 = Math.tan((16 * Math.PI) / 180);
+  function openShot(narrow: boolean) {
+    let R: number, cx: number, cy: number;
+    if (!narrow) {
+      R = Math.min(H * 0.41, W * 0.27);
+      cx = Math.max(W * 0.69, titleBox.right + R + 28);
+      if (cx + R > W - 20) { R = Math.max(H * 0.26, (W - 20 - titleBox.right - 28) / 2); cx = W - 20 - R; }
+      cy = H * 0.54;
+    } else {
+      const room = H - titleBox.bottom - 28;
+      R = Math.min(W * 0.46, room * 0.47);
+      cx = W / 2; cy = Math.min(H - R - 18, titleBox.bottom + 22 + R + (room - 2 * R) * 0.5);
+    }
+    const k = (R / (H / 2)) * T16, d = Math.sqrt(1 + 1 / (k * k)), hh = d * T16;
+    return { d, x: ((cx - W / 2) / (H / 2)) * hh, y: (-(cy - H / 2) / (H / 2)) * hh };
+  }
+  const openSun = new THREE.Vector3();
   const spinning = () => live && !document.hidden && p < 0.06;
 
   const winLocal = new THREE.Vector3(1.6, 0.075, 0.185);
   const eye = new THREE.Vector3(1.62, 0.1, 0);
+  // Country names follow the globe as it turns. A name shows once its country
+  // faces you, and gives way to a name already placed rather than overlap it.
+  const placed: number[][] = [];
+  function placeTags(on: number) {
+    if (on <= 0.001) { for (const el of tags) if (el.style.opacity !== "0") el.style.opacity = "0"; return; }
+    const pts = earth.places(camA, W, H);
+    const order = pts.map((_, i) => i).sort((a, b) => (PLACES[b].home ? 1 : 0) - (PLACES[a].home ? 1 : 0) || pts[b].facing - pts[a].facing);
+    placed.length = 0;
+    for (const i of order) {
+      const pt = pts[i], el = tags[i], w = tagW[i] ?? 80;
+      const a = ss(0.28, 0.55, pt.facing) * on;
+      const box = [pt.x - 10, pt.y - 11, pt.x - 10 + w, pt.y + 11];
+      const clash = placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
+      const show = a > 0.02 && !clash && box[1] > 64 && box[2] < W - 4 && box[3] < H - 4;
+      if (show) placed.push(box);
+      el.style.opacity = show ? a.toFixed(3) : "0";
+      if (show) el.style.transform = `translate3d(${(pt.x - 9).toFixed(1)}px, ${(pt.y - 9).toFixed(1)}px, 0)`;
+    }
+  }
+
   function frame() {
     raf = 0;
     const np = progress();
@@ -118,6 +164,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
     if (free >= 0.999 && live && !document.hidden) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       turn = (turn + (dt * 360) / DAY_S) % 360;
+      clock += dt;
       year = (year + dt / YEAR_S) % 1;
       dirty = true;
     }
@@ -150,14 +197,25 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
       earth.setLean(AXIS * free);
       const season = Math.sin(year * Math.PI * 2);
       earth.setSun(season * 18 * free, season * AXIS * free);
+      // On the opening shot the sun sits over the viewer's shoulder, so the face
+      // turned toward you is in daylight, and still drifts with the seasons.
+      if (free > 0) {
+        openSun.set(-0.62 + season * 0.1, 0.38 + Math.sin((season * AXIS * Math.PI) / 180) * 0.5, 0.69).normalize();
+        const base = new THREE.Vector3().copy(earth.sun).applyAxisAngle(new THREE.Vector3(0, 1, 0), (season * 18 * free * Math.PI) / 180);
+        earth.setSunVec(base.lerp(openSun, free));
+      }
       const aspect = W / H;
       const sx = narrow ? 0 : shift;
       // On portrait screens, pull back so the region fits the width, and sit the
-      // globe low under the title, then high above the chapter cards.
-      const d = dist * (narrow ? Math.min(1.9, Math.max(1, 0.78 / aspect)) : 1);
-      const sy = narrow ? lerp(-0.42, 0.1, ss(0.02, 0.08, p)) * (1 - ss(0.44, 0.5, p)) * d * 0.55 : 0;
-      earth.root.position.set(sx * dist * 0.9, sy, 0);
+      // globe high above the chapter cards.
+      const dK = dist * (narrow ? Math.min(1.9, Math.max(1, 0.78 / aspect)) : 1);
+      const syK = narrow ? lerp(-0.42, 0.1, ss(0.02, 0.08, p)) * (1 - ss(0.44, 0.5, p)) * dK * 0.55 : 0;
+      const o = openShot(narrow), k = ss(0.0, 0.09, p);
+      const d = lerp(o.d, dK, k);
+      earth.root.position.set(lerp(o.x, sx * dist * 0.9, k), lerp(o.y, syK, k), 0);
       camA.position.set(0, 0, d); camA.lookAt(0, 0, 0);
+      const grow = liveAt ? Math.min(1, (now - liveAt) / 2600) : 0;
+      earth.setTrips(free, grow, clock);
       const l0 = ss(0.115, 0.255, p), l1 = ss(0.3, 0.44, p);
       earth.setLegs(l0, l1, p < 0.1 ? null : p < 0.28 ? { leg: 0, t: l0 } : { leg: 1, t: l1 });
       earth.setClouds(p * 0.015);
@@ -174,9 +232,11 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
         el.classList.toggle("is-flipped", flip);
         el.style.transform = `translate3d(${(flip ? pt.x - w : pt.x).toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
       }
+      placeTags(free * ss(0.25, 0.75, grow));
       if (!upgraded && p > 0.02) { upgraded = true; earth.upgrade(loader, base, () => { dirty = true; schedule(); }); }
     } else {
       for (const el of labels.values()) el.style.opacity = "0";
+      placeTags(0);
       // Close-up: q runs 0..1 across the exterior shots
       const q = ss(0.5, 0.86, p);
       const roll = lerp(-0.42, -0.08, ss(0.0, 0.7, q));
@@ -234,7 +294,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
   // The poster stays up until the textures are in, so the globe never draws black.
   let live = false;
   size();
-  const reveal = () => { if (live) return; live = true; dirty = true; frame(); root.classList.add("is-live"); };
+  const reveal = () => { if (live) return; live = true; liveAt = performance.now(); dirty = true; frame(); root.classList.add("is-live"); };
   return {
     render: () => { dirty = true; schedule(); },
     ready: reveal,
@@ -243,7 +303,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, onFra
       for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
       pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
       root.classList.remove("is-live");
-      for (const el of [title, flash, iris, cockpit, caption, ...cards, ...labels.values()]) { el.removeAttribute("style"); el.removeAttribute("inert"); }
+      for (const el of [title, flash, iris, cockpit, caption, ...cards, ...labels.values(), ...tags]) { el.removeAttribute("style"); el.removeAttribute("inert"); }
     },
   };
 }

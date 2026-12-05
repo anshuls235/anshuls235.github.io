@@ -6,10 +6,11 @@ import type { Content, Project } from "../lib/types";
 import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
 import { spreads } from "./passport-pages";
+import { PLACES } from "./countries";
 
 // Lit on the globe (the mask is public/assets/earth/visited-4k.webp).
-const HOME = ["India", "the UAE"];
-const VISITED = ["Sri Lanka", "Singapore", "Malaysia", "Thailand", "Australia", "the USA", "France", "Switzerland", "Germany", "Austria", "the Netherlands", "the Czech Republic", "Hungary", "England", "Scotland", "Turkey"];
+const HOME = PLACES.filter((x) => x.home).map((x) => x.name);
+const VISITED = PLACES.filter((x) => !x.home).map((x) => x.name);
 
 const yr = (d: string | null) => (d ? d.slice(0, 4) : "now");
 const month = (d: string | null) =>
@@ -68,6 +69,7 @@ function departures(content: Content, base: string) {
         <img src="${base}assets/film/route.webp" width="1600" height="900" alt="The route on a globe: Bengaluru to Delhi NCR to Dubai" loading="lazy" decoding="async">
       </picture>
       <canvas class="film-gl" aria-hidden="true"></canvas>
+      <div class="globe-tags" aria-hidden="true">${PLACES.map((x, i) => `<span class="globe-tag${x.home ? " is-home" : ""}" data-place="${i}">${e(x.label)}</span>`).join("")}</div>
       <div class="film-labels" aria-hidden="true">${cities.map((c) => `<span class="city-label" data-label="${c.id}"><i></i><b>${c.code}</b> ${e(c.name)}</span>`).join("")}</div>
       <div class="film-title">
         <p class="eyebrow">${e(p.name)} · ${e(p.title)}</p>
