@@ -44,7 +44,7 @@ void main(){
   float fill = max(m.r, m.g);
   vec3 tint = m.r >= m.g ? uHome : uAway;
   float fw = max(fwidth(fill), 1e-4);
-  float line = (1. - smoothstep(fw * 0.7, fw * 1.9, abs(fill - 0.5))) * uMark * smoothstep(0.04, 0.22, dot(n, v));
+  float line = (1. - smoothstep(fw * 0.7, fw * 1.9, abs(fill - 0.5))) * uMark * smoothstep(0.14, 0.38, dot(n, v));
   float wash = smoothstep(0.35, 0.65, fill) * uMark;
   col = mix(col, col * 0.7 + tint * col * 0.9 + tint * 0.025, wash * 0.55);
   col = mix(col, cloudCol, cloud * 0.92 * (1. - wash * 0.3));
