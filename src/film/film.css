@@ -91,10 +91,20 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .city-label b { color: var(--teal); font-weight: 600; margin-left: 10px; }
 .city-label.is-flipped { padding-right: 12px; }
 .city-label.is-flipped b { margin-left: 0; }
+/* Names of the countries on the opening globe, placed by film.ts each frame. */
+.globe-tags { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.globe-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; font: 600 10.5px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: #9ffff0; white-space: nowrap; opacity: 0; will-change: transform, opacity; padding: 4px 8px 4px 6px; border-radius: 99px; background: rgba(6, 12, 16, .66); box-shadow: inset 0 0 0 1px rgba(112, 255, 223, .32); }
+.globe-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #70ffdf; box-shadow: 0 0 8px 2px rgba(112, 255, 223, .75); }
+.globe-tag.is-home { color: #ffd9a3; box-shadow: inset 0 0 0 1px rgba(255, 191, 107, .45); }
+.globe-tag.is-home::before { background: #ffbf6b; box-shadow: 0 0 9px 2px rgba(255, 191, 107, .8); }
 .film-title { position: absolute; z-index: 2; left: var(--gut); top: calc(var(--hdr) + clamp(24px, 12vh, 140px)); max-width: min(540px, 86vw); text-shadow: 0 2px 24px #090e12, 0 0 2px #090e12; }
 .film-title h1 { font: 400 clamp(48px, 7.4vw, 108px)/.95 var(--serif); margin: 0 0 22px; letter-spacing: -.01em; }
 .film-title h1 em { color: var(--bone-2); }
 .film-title .lede { color: var(--bone-2); font-size: clamp(15px, 1.25vw, 18px); max-width: 30em; margin: 0 0 28px; }
+.globe-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 500 11px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--bone-2); margin: 0 0 18px; }
+.globe-key > span:not(.sr-only)::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 0; box-shadow: 0 0 10px currentColor; }
+.key-home::before { background: #ffbf6b; color: #ffbf6b; }
+.key-away::before { background: var(--teal); color: var(--teal); }
 .film-title .cue { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); margin: 0; }
 @media (max-aspect-ratio: 9/10) { .film-title { top: calc(var(--hdr) + 14px); } .film-title h1 { font-size: clamp(42px, 12vw, 64px); margin-bottom: 14px; } .film-title .lede { margin-bottom: 16px; } }
 .film-cards { list-style: none; margin: 0; padding: 0; }

@@ -8,6 +8,7 @@ import "./static.css";
 import "./credits.css";
 import fallback from "../content/fallback.json";
 import { validateSnapshot, fetchContent } from "../lib/content";
+import { toPlaces } from "./countries";
 import { configuredProject, configuredAnalytics } from "../lib/settings";
 import { renderProjectDetail } from "../lib/render";
 import { createAnalytics, type EventName } from "../lib/analytics";
@@ -218,7 +219,7 @@ async function bindHeavy() {
   const [{ mountFilm }, { bindPassport }, pages, THREE] = await Promise.all([import("./film"), import("./passport"), import("./passport-pages"), import("three")]);
   if (film && gl && !still()) {
     try {
-      const f = mountFilm(film, CITIES, base);
+      const f = mountFilm(film, CITIES, base, toPlaces(content.travel_places));
       THREE.DefaultLoadingManager.onLoad = () => f.ready();
       THREE.DefaultLoadingManager.onProgress = () => f.render();
       // A slow or failed texture must never strand the poster.

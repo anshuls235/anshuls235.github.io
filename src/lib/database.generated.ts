@@ -415,6 +415,54 @@ export interface Database {
         };
         Relationships: [];
       };
+      travel_places: {
+        Row: {
+          id: string;
+          slug: string;
+          name: string;
+          label: string;
+          map_code: string;
+          lon: number;
+          lat: number;
+          kind: string;
+          flight_origin: boolean;
+          status: "draft" | "published";
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug: string;
+          name: string;
+          label: string;
+          map_code: string;
+          lon: number;
+          lat: number;
+          kind: string;
+          flight_origin?: boolean;
+          status?: "draft" | "published";
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          name?: string;
+          label?: string;
+          map_code?: string;
+          lon?: number;
+          lat?: number;
+          kind?: string;
+          flight_origin?: boolean;
+          status?: "draft" | "published";
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

@@ -61,6 +61,7 @@ const fields: Record<keyof Content, string[]> = {
   certifications: ["title", "issuer"],
   publications: ["slug", "title", "summary", "platform", "url"],
   social_links: ["network", "url"],
+  travel_places: ["slug", "name", "label", "map_code", "kind"],
 };
 export function validateContent(value: unknown): Content {
   if (!value || typeof value !== "object")
@@ -148,6 +149,19 @@ export function validateContent(value: unknown): Content {
       )
         throw new Error("Invalid project display");
       if (
+        table === "travel_places" &&
+        (!["home", "visited"].includes(row.kind as string) ||
+          !/^[A-Z]{3}$/.test(row.map_code as string) ||
+          typeof row.lon !== "number" ||
+          typeof row.lat !== "number" ||
+          !(Math.abs(row.lon) <= 180) ||
+          !(Math.abs(row.lat) <= 90) ||
+          typeof row.flight_origin !== "boolean" ||
+          (row.label as string).length > 40 ||
+          (row.name as string).length > 80)
+      )
+        throw new Error("Invalid travel place");
+      if (
         table === "education" &&
         (!Number.isInteger(row.start_year) ||
           (row.end_year !== null && !Number.isInteger(row.end_year)))
@@ -166,6 +180,12 @@ export function validateContent(value: unknown): Content {
     )
   )
     throw new Error("Orphan project link");
+  if (
+    (object.travel_places as Content["travel_places"]).filter(
+      (p) => p.flight_origin,
+    ).length > 1
+  )
+    throw new Error("Only one flight origin is supported");
   const content = object as unknown as Content;
   return Object.fromEntries(
     TABLES.map((table) => [
