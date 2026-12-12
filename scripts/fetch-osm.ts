@@ -12,8 +12,8 @@ interface CityBounds {
 
 const CITIES: CityBounds[] = [
   { id: "dubai", bounds: [25.058, 55.1, 25.204, 55.284], grid: 5 },
-  { id: "bengaluru", bounds: [12.926, 77.566, 13.016, 77.656], grid: 3 },
-  { id: "delhi", bounds: [28.574, 77.176, 28.664, 77.274], grid: 3 },
+  { id: "bengaluru", bounds: [12.9, 77.52, 13.05, 77.69], grid: 5 },
+  { id: "delhi", bounds: [28.535, 77.13, 28.685, 77.3], grid: 5 },
 ];
 
 const ENDPOINTS = [
@@ -112,7 +112,8 @@ async function fetchCity(spec: CityBounds, outDir: string) {
     const batch = jobs.slice(i, i + 2);
     const results = await Promise.all(
       batch.map(async (j) => {
-        const cellPath = join(cellDir, `${spec.id}_${j.r}_${j.c}.json`);
+        // The bounds are in the name, so cells from an older map area are never reused.
+        const cellPath = join(cellDir, `${spec.id}_${spec.bounds.join("_")}_${g}_${j.r}_${j.c}.json`);
         const label = `${spec.id} [${j.r + 1}/${g},${j.c + 1}/${g}]`;
         if (existsSync(cellPath)) {
           const cached = JSON.parse(readFileSync(cellPath, "utf8")) as { elements: Record<string, unknown>[] };

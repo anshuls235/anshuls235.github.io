@@ -103,7 +103,7 @@ export const SPECS: Spec[] = [
   {
     id: "bengaluru",
     name: "Bengaluru",
-    bounds: [12.926, 77.566, 13.016, 77.656],
+    bounds: [12.9, 77.52, 13.05, 77.69],
     spawnLatLon: [12.9742, 77.6055, -72], // MG Road / Chinnaswamy looking straight across Cubbon Park at Red High Court, Vidhana Soudha & UB City!
     style: (h, _a, t, r) => (h > 28 ? (r < 0.65 ? 2 : 0) : /commercial|office|retail/.test(t.building ?? "") && r < 0.5 ? 2 : 3),
     fallback: (area, t, r, lat, lon) => {
@@ -122,7 +122,7 @@ export const SPECS: Spec[] = [
   {
     id: "delhi",
     name: "Delhi",
-    bounds: [28.574, 77.176, 28.664, 77.274],
+    bounds: [28.535, 77.13, 28.685, 77.3],
     spawnLatLon: [28.6126, 77.2368, -88], // East of India Gate looking straight through the Arch down Kartavya Path to Rashtrapati Bhavan & CP!
     style: (h, _a, t, r) => (h > 30 ? (r < 0.7 ? 2 : 0) : /commercial|office/.test(t.building ?? "") && r < 0.45 ? 2 : r < 0.35 ? 1 : 3),
     fallback: (area, t, r, lat, lon) => {
