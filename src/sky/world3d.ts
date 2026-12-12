@@ -24,7 +24,6 @@ import { buildTileGeometry, type BuiltTileData, type TileLod } from "./tile-geom
 import { paintFacades, paintRipples } from "./facade-paint";
 import { loadLandmarkModels } from "./landmarks";
 import { loadSkyline } from "./skyline";
-import { buildDubaiCrescent } from "./crescent";
 import type { WorkerMessageIn, WorkerResponse } from "./tile-worker";
 
 // Sun, haze and water per city: a low golden sun so towers throw long shadows
@@ -1098,12 +1097,6 @@ export async function buildWorld(
     keep(skyline);
     group.add(skyline.mesh);
   }
-  // Palm Jumeirah's crescent runs past the map's edge; carry it on so Atlantis stands on land.
-  const crescent = id === "dubai" ? keep(buildDubaiCrescent(city.data.half, atmo, look.groundDay)) : null;
-  if (crescent) {
-    crescent.setNight(night);
-    group.add(crescent.mesh);
-  }
   landmarks.group.traverse((o) => {
     o.castShadow = true;
     o.receiveShadow = true;
@@ -1185,7 +1178,6 @@ export async function buildWorld(
       }
     }
     baseGround.setNight(isNight);
-    crescent?.setNight(isNight);
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
     renderer.toneMappingExposure = isNight ? 0.85 : 0.5;

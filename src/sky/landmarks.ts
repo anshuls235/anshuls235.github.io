@@ -15,10 +15,10 @@ const MODELS: Partial<Record<CityId, string>> = { dubai: "landmarks.glb" };
 /** Facing of each model (radians about the vertical), from the real buildings. */
 const YAW: Record<string, number> = {
   "Burj Al Arab": 0.75, // the sail faces the beach
-  "Ain Dubai": 0.72, // face-on to JBR
+  "Ain Dubai": -1.37, // along its base in the map data, face-on to JBR
   "Atlantis The Palm": 0.8, // looking down the Palm's trunk
   "Museum of the Future": 0.8, // the ring stands along Sheikh Zayed Road
-  "JW Marriott Marquis": 0.62,
+  "JW Marriott Marquis": 0.92, // the twin towers as the map data has them
 };
 
 type Kind = "glass" | "metal" | "matte" | "sail" | "led" | "ledCool" | "windows" | "museum";

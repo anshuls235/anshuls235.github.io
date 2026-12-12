@@ -102,8 +102,10 @@ export const ROOF_LIN: Record<CityId, [number, number, number][]> = {
 
 /** Shallow-water colour painted into the ground (matches the sea shader's body colour from above). */
 const WATER_PAINT: Record<CityId, string> = { dubai: "#2a8a92", bengaluru: "#355650", delhi: "#3f5a55" };
+/** Colour of the shallows that fade out from each shore. */
+const SHALLOW_PAINT: Record<CityId, string> = { dubai: "#5fc9c0", bengaluru: "#4d6f66", delhi: "#56746c" };
 
-const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLight: string; parkA: string; parkB: string; sand: string }> = {
+const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLight: string; parkA: string; parkB: string; sand: string; wetSand?: string }> = {
   dubai: {
     ground: "#dec9a2",
     grainDark: "rgba(165,135,92,0.16)",
@@ -111,6 +113,7 @@ const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLi
     parkA: "#4e7c38",
     parkB: "#5d8c42",
     sand: "#ecd9b2",
+    wetSand: "#cdb88e",
   },
   bengaluru: {
     ground: "#9e947c",
@@ -577,33 +580,67 @@ function paintTileGroundBitmaps(
       const mc = new OffscreenCanvas(cw, rh);
       const mg = mc.getContext("2d")!;
       const img = mg.createImageData(cw, rh);
+      const lc = new OffscreenCanvas(cw, rh);
+      const lg = lc.getContext("2d")!;
+      const limg = lg.createImageData(cw, rh);
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
-          if (sea.mask[r * sea.cols + c]) {
-            const idx = ((r - r0) * cw + (c - c0)) * 4;
-            img.data[idx + 3] = 255;
-          }
+          const idx = ((r - r0) * cw + (c - c0)) * 4;
+          if (sea.mask[r * sea.cols + c]) img.data[idx + 3] = 255;
+          else limg.data[idx + 3] = 255;
         }
       }
       mg.putImageData(img, 0, 0);
+      lg.putImageData(limg, 0, 0);
       const wx0 = (c0 * sea.cell - sea.half[0] - minX) * scale;
       const wz0 = (r0 * sea.cell - sea.half[1] - minZ) * scale;
-      // The 10 m sea grid, smoothed into a soft coastline: drawn into a tinted
-      // copy, blurred by about one cell, and laid over the ground.
+      const ww = cw * sea.cell * scale;
+      const wh = rh * sea.cell * scale;
+      const cellPx = sea.cell * scale;
+      // The 10 m sea grid, smoothed just enough to round its steps, so the
+      // beach keeps a crisp edge instead of a fuzzy halo.
       const tint = new OffscreenCanvas(size, size);
       const tg = tint.getContext("2d")!;
       tg.imageSmoothingEnabled = true;
-      tg.filter = `blur(${Math.max(1, sea.cell * scale * 0.9)}px)`;
-      tg.drawImage(mc, wx0, wz0, cw * sea.cell * scale, rh * sea.cell * scale);
+      tg.filter = `blur(${Math.max(0.6, cellPx * 0.45)}px)`;
+      tg.drawImage(mc, wx0, wz0, ww, wh);
       tg.filter = "none";
-      tg.globalCompositeOperation = "source-in";
-      tg.fillStyle = waterPaint;
-      tg.fillRect(0, 0, size, size);
-      g.drawImage(tint, 0, 0);
-      // Then cut the sea out, so the live 3D sea shows through and meets the
-      // open sea beyond the tile without a seam; the soft rim stays as shallows.
+      // Near tiles only, since each extra blur costs a few milliseconds.
+      const near = lod === 0;
+      if (near) {
+        // A pale strip of wet sand just inside the waterline.
+        const wet = new OffscreenCanvas(size, size);
+        const wg = wet.getContext("2d")!;
+        wg.filter = `blur(${Math.max(1, cellPx * 1.2)}px)`;
+        wg.drawImage(mc, wx0, wz0, ww, wh);
+        wg.filter = "none";
+        wg.globalCompositeOperation = "source-in";
+        wg.fillStyle = palette.wetSand ?? palette.sand;
+        wg.fillRect(0, 0, size, size);
+        g.globalAlpha = 0.85;
+        g.drawImage(wet, 0, 0);
+        g.globalAlpha = 1;
+      }
+      // Cut the sea out, so the live 3D sea shows through and meets the open
+      // sea beyond the tile without a seam.
       g.globalCompositeOperation = "destination-out";
       g.drawImage(tint, 0, 0);
+      if (near) {
+        // Turquoise shallows fading out from every shore, laid only where the
+        // sea was cut away, over the deeper live sea.
+        const shallow = new OffscreenCanvas(size, size);
+        const sg = shallow.getContext("2d")!;
+        sg.filter = `blur(${Math.max(2, cellPx * 4.5)}px)`;
+        sg.drawImage(lc, wx0, wz0, ww, wh);
+        sg.filter = "none";
+        sg.globalCompositeOperation = "source-in";
+        sg.fillStyle = SHALLOW_PAINT[cityId];
+        sg.fillRect(0, 0, size, size);
+        g.globalCompositeOperation = "destination-over";
+        g.globalAlpha = 0.9;
+        g.drawImage(shallow, 0, 0);
+        g.globalAlpha = 1;
+      }
       g.globalCompositeOperation = "source-over";
     }
   }

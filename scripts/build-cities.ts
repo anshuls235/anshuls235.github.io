@@ -4,6 +4,7 @@
 // Data © OpenStreetMap contributors, ODbL. The output keeps that attribution.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import {
   TILE_SIZE,
@@ -38,6 +39,8 @@ interface LandmarkSpec {
   yaw?: number;
   /** Keep underlying OSM buildings (e.g. around Connaught Place / Stadium) if false */
   clearFootprint?: boolean;
+  /** Clear OSM footprints this far from the centre, when the model spans more than its radius. */
+  clearRadius?: number;
 }
 
 interface Spec {
@@ -71,7 +74,7 @@ function inDubaiSkyscraperZone(lat: number, lon: number): number {
   return 0;
 }
 
-const SPECS: Spec[] = [
+export const SPECS: Spec[] = [
   {
     id: "dubai",
     name: "Dubai",
@@ -89,12 +92,12 @@ const SPECS: Spec[] = [
     landmarks: [
       { name: "Burj Khalifa", lat: 25.1972, lon: 55.2744, height: 828, radius: 58, kind: "burj", color: 0xd6e4f0 },
       { name: "Burj Al Arab", lat: 25.1412, lon: 55.1852, height: 321, radius: 42, kind: "sail", color: 0xf8f6f0, yaw: 0.6 },
-      { name: "Ain Dubai", lat: 25.0796, lon: 55.1225, height: 250, radius: 36, kind: "wheel", color: 0xf5f5f2, yaw: 0.7 },
+      { name: "Ain Dubai", lat: 25.08, lon: 55.1238, height: 250, radius: 36, kind: "wheel", color: 0xf5f5f2, yaw: 0.7, clearRadius: 60 },
       { name: "Cayan Tower", lat: 25.0869, lon: 55.1453, height: 306, radius: 24, kind: "twist", color: 0xc5d6e6 },
       { name: "Princess Tower", lat: 25.0887, lon: 55.1469, height: 413, radius: 25, kind: "spire", color: 0xd0e0ee },
       { name: "Atlantis The Palm", lat: 25.1304, lon: 55.1171, height: 98, radius: 75, kind: "atlantis", color: 0xe8b49a, yaw: -0.75 },
       { name: "Museum of the Future", lat: 25.2032, lon: 55.2815, height: 78, radius: 44, kind: "torus", color: 0xdde5ec, yaw: 0.5 },
-      { name: "JW Marriott Marquis", lat: 25.1856, lon: 55.2581, height: 355, radius: 26, kind: "spire", color: 0xaec4d8 },
+      { name: "JW Marriott Marquis", lat: 25.1857, lon: 55.258, height: 355, radius: 26, kind: "spire", color: 0xaec4d8, clearRadius: 60 },
     ],
   },
   {
@@ -415,7 +418,7 @@ function build(spec: Spec, dir: string) {
   const clearLandmarks = spec.landmarks
     .map((lm, i) => ({ lm, local: landmarks[i] }))
     .filter(({ lm }) => lm.clearFootprint !== false)
-    .map(({ local: l }) => l);
+    .map(({ lm, local: l }) => ({ ...l, clear: lm.clearRadius ?? l.radius * 0.85 }));
 
   // Track all buildings for spatial grid (thermals / legs / obstacles)
   const allBuildings: { h: number; x0: number; z0: number; x1: number; z1: number }[] = [];
@@ -454,7 +457,7 @@ function build(spec: Spec, dir: string) {
         }
         cx /= ring.length; cz /= ring.length;
         // Skip generic OSM footprints directly under a procedural hero landmark so they don't z-fight
-        if (clearLandmarks.some((lm) => Math.hypot(cx - lm.x, cz - lm.z) < lm.radius * 0.85)) continue;
+        if (clearLandmarks.some((lm) => Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
 
         const r = hash(String(g[0].lat) + String(g[0].lon));
         const tagged = metres(t.height) || (Number(t["building:levels"]) ? Number(t["building:levels"]) * 3.4 + 3 : NaN);
@@ -835,8 +838,10 @@ function build(spec: Spec, dir: string) {
   );
 }
 
-const dir = process.argv[2];
-if (!dir) throw new Error("Pass the folder holding <city>.json Overpass extracts");
-const filter = process.argv.slice(3);
-const list = filter.length ? SPECS.filter((s) => filter.includes(s.id)) : SPECS;
-for (const spec of list) build(spec, dir);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const dir = process.argv[2];
+  if (!dir) throw new Error("Pass the folder holding <city>.json Overpass extracts");
+  const filter = process.argv.slice(3);
+  const list = filter.length ? SPECS.filter((s) => filter.includes(s.id)) : SPECS;
+  for (const spec of list) build(spec, dir);
+}
