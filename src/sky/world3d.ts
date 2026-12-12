@@ -468,7 +468,35 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled?: 
 }
 
 /** Fallback distant land skirt outside the streamed tile ring so the horizon is seamless. */
-function createBaseGround(city: City, night: boolean, atmo: Atmosphere) {
+/** One texel per tile: 255 where a streamed tile's own painted ground is down. */
+interface TileGroundMask {
+  tex: THREE.DataTexture;
+  set(tx: number, tz: number, on: boolean): void;
+}
+
+function createTileGroundMask(index: City["index"]): TileGroundMask {
+  const cols = index.maxTx - index.minTx + 1;
+  const rows = index.maxTz - index.minTz + 1;
+  const data = new Uint8Array(cols * rows);
+  const tex = new THREE.DataTexture(data, cols, rows, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  tex.userData = { minTx: index.minTx, minTz: index.minTz, cols, rows };
+  return {
+    tex,
+    set(tx, tz, on) {
+      const x = tx - index.minTx;
+      const z = tz - index.minTz;
+      if (x < 0 || z < 0 || x >= cols || z >= rows) return;
+      const v = on ? 255 : 0;
+      if (data[z * cols + x] === v) return;
+      data[z * cols + x] = v;
+      tex.needsUpdate = true;
+    },
+  };
+}
+
+function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask: TileGroundMask | null, tileSize: number) {
   const look = LOOK[city.data.id];
   const [hx, hz] = city.data.half;
   const disposables: { dispose(): void }[] = [];
@@ -520,6 +548,32 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere) {
       }),
       atmo,
       "base-ground",
+      (shader) => {
+        // Under a streamed tile the base is only an underlay for the tile's soft
+        // coastline. Its mask is filtered by the long axis of each pixel's footprint,
+        // so at a low angle narrow water (a frond gap, a marina) blurs into sand
+        // bars across the sea. There it is sampled by the short axis instead, which
+        // keeps the coast where the tile has it.
+        if (!tileMask) return;
+        const u = tileMask.tex.userData as { minTx: number; minTz: number; cols: number; rows: number };
+        shader.uniforms.uTileMask = { value: tileMask.tex };
+        shader.uniforms.uTileInfo = { value: new THREE.Vector4(u.minTx, u.minTz, u.cols, u.rows) };
+        shader.uniforms.uTileSize = { value: tileSize };
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform sampler2D uTileMask;\nuniform vec4 uTileInfo;\nuniform float uTileSize;")
+          .replace(
+            "#include <alphamap_fragment>",
+            `#include <alphamap_fragment>
+            vec2 aSize = vec2(textureSize(alphaMap, 0));
+            vec2 aDx = dFdx(vAlphaMapUv) * aSize;
+            vec2 aDy = dFdy(vAlphaMapUv) * aSize;
+            float aLod = max(0.0, log2(max(1e-4, min(length(aDx), length(aDy)))));
+            float aSharp = textureLod(alphaMap, vAlphaMapUv, aLod).g;
+            ivec2 tCell = ivec2(floor(vAtmoPos.xz / uTileSize) - uTileInfo.xy);
+            if (tCell.x >= 0 && tCell.y >= 0 && tCell.x < int(uTileInfo.z) && tCell.y < int(uTileInfo.w)
+                && texelFetch(uTileMask, tCell, 0).r > 0.5) diffuseColor.a = opacity * aSharp;`,
+          );
+      },
     ),
   );
   const basePlane = new THREE.Mesh(keep(new THREE.PlaneGeometry(hx * 2, hz * 2)), baseMat);
@@ -1066,6 +1120,12 @@ export async function buildWorld(
   const tileSize = city.index.tileSize || TILE_SIZE;
   const sharedTilePlane = keep(new THREE.PlaneGeometry(tileSize, tileSize));
   sharedTilePlane.rotateX(-Math.PI / 2);
+  // The ground maps arrive as ImageBitmaps, which WebGL uploads without flipping
+  // (UNPACK_FLIP_Y is ignored for them): row 0, the tile's north edge, lands at
+  // v = 0. Flip the quad's v so north stays north, or each tile's roads, parks
+  // and coastline sit mirrored under its buildings.
+  const tileUv = sharedTilePlane.getAttribute("uv") as THREE.BufferAttribute;
+  for (let i = 0; i < tileUv.count; i++) tileUv.setY(i, 1 - tileUv.getY(i));
 
   // The ground is three layers within half a metre of each other: sea, the whole
   // city's base, then each tile's painted map. Depth cannot tell them apart far
@@ -1079,7 +1139,9 @@ export async function buildWorld(
   seaPlane.renderOrder = -3;
   group.add(seaPlane);
 
-  const baseGround = keep(createBaseGround(city, night, atmo));
+  const tileGroundMask = createTileGroundMask(city.index);
+  keep(tileGroundMask.tex);
+  const baseGround = keep(createBaseGround(city, night, atmo, tileGroundMask, tileSize));
   baseGround.group.traverse((o) => {
     o.renderOrder = -2;
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
@@ -1281,12 +1343,14 @@ export async function buildWorld(
     if (data.groundBitmap) {
       const gTex = track(new THREE.CanvasTexture(data.groundBitmap));
       gTex.colorSpace = THREE.SRGBColorSpace;
+      gTex.flipY = false; // ignored for ImageBitmaps anyway; the quad's UVs do it
       gTex.anisotropy = maxAniso;
       gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
       let nTex: THREE.CanvasTexture | null = null;
       if (data.nightBitmap) {
         nTex = track(new THREE.CanvasTexture(data.nightBitmap));
         nTex.colorSpace = THREE.SRGBColorSpace;
+        nTex.flipY = false;
         nTex.wrapS = nTex.wrapT = THREE.ClampToEdgeWrapping;
       }
       groundMat = track(
@@ -1390,6 +1454,7 @@ export async function buildWorld(
   function disposeTile(tile: ActiveTile) {
     tileGroup.remove(tile.group);
     skyline?.setTile(tile.tx, tile.tz, false);
+    tileGroundMask.set(tile.tx, tile.tz, false);
     tile.disposables.forEach((d) => d.dispose());
   }
 
@@ -1429,6 +1494,7 @@ export async function buildWorld(
     activeTiles.set(key, next);
     tileGroup.add(next.group);
     skyline?.setTile(data.tx, data.tz, true);
+    if (next.groundMat) tileGroundMask.set(data.tx, data.tz, true);
   }
 
   let lastStreamX = Infinity;
