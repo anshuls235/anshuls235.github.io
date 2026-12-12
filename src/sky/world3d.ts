@@ -1013,7 +1013,14 @@ export async function buildWorld(
     const scene = new THREE.Scene();
     const sky = isNight ? createNightSky(moonDir) : null;
     const skyMesh = isNight ? null : makeSky(10000);
-    if (sky) scene.add(sky.group);
+    if (sky) {
+      // No stars in the reflection: at this cube size each one fills a texel, and
+      // the sea mirrors them as soft grey squares scattered over the water.
+      sky.group.traverse((o) => {
+        if ((o as THREE.Points).isPoints) o.visible = false;
+      });
+      scene.add(sky.group);
+    }
     if (skyMesh) scene.add(skyMesh);
     ground.setHex(isNight ? 0x1a1410 : look.groundDay).multiplyScalar(isNight ? 1 : 0.55);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(20000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ground }));
