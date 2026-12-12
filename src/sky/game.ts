@@ -115,7 +115,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const software = /swiftshader|llvmpipe|software/i.test(String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : ""));
   // 2: shadows, reflective water and bloom; 1: none of those; 0: low resolution at 30 fps.
-  const quality = software ? 0 : small ? 1 : 2;
+  const forcedRaw = debug ? new URLSearchParams(location.search).get("skyquality") : null;
+  const forced = forcedRaw === null ? NaN : Number(forcedRaw);
+  const quality = forced >= 0 && forced <= 2 ? forced : software ? 0 : small ? 1 : 2;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -156,6 +158,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   if (debug) Object.assign(window, { skyRenderer: renderer, skyScene: scene });
   // A 4 m near plane: four times the depth precision of 1 m, so distant surfaces never fight.
   const camera = new THREE.PerspectiveCamera(62, 1, 4, 26000);
+  // Debug only: a fixed viewpoint for comparing the look (`skyDebug.view`).
+  let pin: { pos: THREE.Vector3; look: THREE.Vector3; fov: number } | null = null;
   const plane = paperPlane();
   printPlane(plane, renderer.capabilities.getMaxAnisotropy());
   scene.add(plane);
@@ -801,9 +805,14 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     camera.up.copy(camUp);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+    if (pin) {
+      camera.up.set(0, 1, 0);
+      camera.position.copy(pin.pos);
+      camera.lookAt(pin.look);
+    }
     // Speed widens the view.
     kick = Math.max(0, kick - dt * 1.8);
-    const fov = clamp(60 + (speed - 20) * 0.6 + (boosting ? 8 : 0), 56, 88) + kick * 7 + (viewWidth < viewHeight ? 12 : 0);
+    const fov = pin ? pin.fov : clamp(60 + (speed - 20) * 0.6 + (boosting ? 8 : 0), 56, 88) + kick * 7 + (viewWidth < viewHeight ? 12 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * ease(5);
       camera.updateProjectionMatrix();
@@ -811,7 +820,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (built) {
       // The shadow map covers the ground ahead of the plane, where the eye is. Its
       // centre moves in whole shadow texels so the edges do not crawl.
-      shadowAt.copy(plane.position).addScaledVector(forward.setY(0).normalize(), 160);
+      if (pin) shadowAt.copy(pin.pos).lerp(pin.look, 0.35);
+      else shadowAt.copy(plane.position).addScaledVector(forward.setY(0).normalize(), 160);
       shadowAt.y = 0;
       // Snap in the light's own frame: whole texels across and up the shadow map.
       const texel = 680 / 2048;
@@ -947,7 +957,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     }
     if (!crashed && countdown <= 0) updateTrails();
     updateCamera(false, Math.min(raw, 0.1));
-    built?.updateStream(glider.body.position.x, glider.body.position.z);
+    if (pin) built?.updateStream(pin.look.x, pin.look.z);
+    else built?.updateStream(glider.body.position.x, glider.body.position.z);
     gates.forEach(({ mesh, gate, orb }, i) => {
       mesh.rotation.z = gate.kind === "climb" ? elapsed * 0.15 : elapsed * 0.4 + i;
       if (orb) {
@@ -1276,6 +1287,16 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         grab: (n: number) => {
           (window as unknown as { skyFrames: string[] }).skyFrames = [];
           grabs = n;
+        },
+        view: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 60) => {
+          pin = { pos: new THREE.Vector3(px, py, pz), look: new THREE.Vector3(tx, ty, tz), fov };
+          plane.visible = false;
+          countdown = 0;
+          glider.launch(px, py + 400, pz, 0, 0);
+        },
+        unpin: () => {
+          pin = null;
+          plane.visible = true;
         },
         place: (x: number, y: number, z: number, heading: number) => {
           countdown = 0;

@@ -22,6 +22,9 @@ import type { City, CityId, CityLandmark } from "./citydata";
 import { decodeTile, TILE_SIZE } from "./tileformat";
 import { buildTileGeometry, type BuiltTileData, type TileLod } from "./tile-geom";
 import { paintFacades, paintRipples } from "./facade-paint";
+import { loadLandmarkModels } from "./landmarks";
+import { loadSkyline } from "./skyline";
+import { buildDubaiCrescent } from "./crescent";
 import type { WorkerMessageIn, WorkerResponse } from "./tile-worker";
 
 // Sun, haze and water per city: a low golden sun so towers throw long shadows
@@ -39,9 +42,12 @@ const LOOK: Record<
     turbidity: number;
     rayleigh: number;
     mie: number;
+    /** Sunlight colour (defaults to a low golden sun). */
+    sunColor?: number;
   }
 > = {
-  dubai: { sun: [14, 250], groundDay: 0xcdb58c, groundNight: 0x1a1d2c, fog: 0.00007, falloff: 0.0009, water: 0x0b5566, waterNight: 0x050c1a, turbidity: 3.2, rayleigh: 1.5, mie: 0.005 },
+  // Dubai: a clear mid-afternoon sun over pale sand, and the Gulf's shallow turquoise.
+  dubai: { sun: [30, 250], groundDay: 0xd9c49c, groundNight: 0x1a1d2c, fog: 0.00006, falloff: 0.0009, water: 0x1a8b94, waterNight: 0x06141f, turbidity: 2.6, rayleigh: 1.4, mie: 0.004, sunColor: 0xffdcb4 },
   bengaluru: { sun: [17, 235], groundDay: 0x8f8a72, groundNight: 0x171c28, fog: 0.00008, falloff: 0.0011, water: 0x2c4f48, waterNight: 0x060d18, turbidity: 2.6, rayleigh: 1.9, mie: 0.004 },
   delhi: { sun: [13, 228], groundDay: 0xb09e7e, groundNight: 0x1c1a28, fog: 0.00011, falloff: 0.0010, water: 0x3a5550, waterNight: 0x07101a, turbidity: 4.5, rayleigh: 1.3, mie: 0.006 },
 };
@@ -150,7 +156,7 @@ function coloredPart(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeomet
  * Builds bespoke, multi-coloured 3D architectural sculptures for all 21 landmarks across
  * Dubai, Bengaluru, and Delhi so each city is unmistakably recognizable on sight!
  */
-function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere) {
+function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled?: Set<string>) {
   const uNight = atmo.uNight;
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
@@ -168,6 +174,14 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere) {
       fog: false,
     }),
   );
+
+  function addBeacon(lm: CityLandmark, h: number) {
+    const sp = new THREE.Sprite(beaconMat);
+    sp.position.set(lm.x, h + 6, lm.z);
+    sp.scale.set(20, 20, 1);
+    group.add(sp);
+    beacons.push(sp);
+  }
 
   for (const lm of landmarks) {
     const parts: THREE.BufferGeometry[] = [];
@@ -407,9 +421,12 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere) {
       add(new THREE.CylinderGeometry(0.6, r * 0.22, h * 0.2, 8).translate(0, h * 0.9, 0), 0xf0f4f8);
     }
 
-    const merged = mergeGeometries(parts, false);
+    const merged = modelled?.has(lm.name) ? null : mergeGeometries(parts, false);
     parts.forEach((g) => g.dispose());
-    if (!merged) continue;
+    if (!merged) {
+      if (modelled?.has(lm.name) && h >= 95) addBeacon(lm, h);
+      continue;
+    }
     keep(merged);
 
     const supertall = lm.kind === "burj" || lm.kind === "sail" || lm.kind === "wheel";
@@ -445,13 +462,7 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere) {
     if (lm.yaw) mesh.rotation.y = lm.yaw;
     group.add(mesh);
 
-    if (h >= 95) {
-      const sp = new THREE.Sprite(beaconMat);
-      sp.position.set(lm.x, h + 6, lm.z);
-      sp.scale.set(20, 20, 1);
-      group.add(sp);
-      beacons.push(sp);
-    }
+    if (h >= 95) addBeacon(lm, h);
   }
 
   return { group, beacons, dispose: () => disposables.forEach((d) => d.dispose()) };
@@ -531,15 +542,32 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere) {
   const quads: number[] = [];
   const quad = (x0: number, z0: number, x1: number, z1: number) =>
     quads.push(x0, 0.15, z0, x1, 0.15, z0, x1, 0.15, z1, x0, 0.15, z0, x1, 0.15, z1, x0, 0.15, z1);
+  // Land carries on past the map only where the edge is solid land for a good
+  // stretch: an island or a palm frond cut by the map's edge would otherwise
+  // run out to the horizon as a long strip of sand across the sea.
+  const solid = (along: number, edge: "n" | "s" | "w" | "e") => {
+    let land = 0;
+    let n = 0;
+    for (let d = -900; d <= 900; d += 100) {
+      for (const inset of [60, 400, 900]) {
+        const a = Math.max(-(edge === "n" || edge === "s" ? hx : hz) + 30, Math.min((edge === "n" || edge === "s" ? hx : hz) - 30, along + d));
+        const p: [number, number] =
+          edge === "n" ? [a, -hz + inset] : edge === "s" ? [a, hz - inset] : edge === "w" ? [-hx + inset, a] : [hx - inset, a];
+        n++;
+        if (!city.isWater(p[0], p[1])) land++;
+      }
+    }
+    return land / n > 0.9;
+  };
   for (let x = -hx; x < hx; x += step) {
     const x1 = Math.min(hx, x + step);
-    if (!city.isWater((x + x1) / 2, -hz + 60)) quad(x, -hz - far, x1, -hz);
-    if (!city.isWater((x + x1) / 2, hz - 60)) quad(x, hz, x1, hz + far);
+    if (solid((x + x1) / 2, "n")) quad(x, -hz - far, x1, -hz);
+    if (solid((x + x1) / 2, "s")) quad(x, hz, x1, hz + far);
   }
   for (let z = -hz; z < hz; z += step) {
     const z1 = Math.min(hz, z + step);
-    if (!city.isWater(-hx + 60, (z + z1) / 2)) quad(-hx - far, z, -hx, z1);
-    if (!city.isWater(hx - 60, (z + z1) / 2)) quad(hx, z, hx + far, z1);
+    if (solid((z + z1) / 2, "w")) quad(-hx - far, z, -hx, z1);
+    if (solid((z + z1) / 2, "e")) quad(hx, z, hx + far, z1);
   }
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     if (!city.isWater(sx * (hx - 60), sz * (hz - 60))) {
@@ -1007,7 +1035,8 @@ export async function buildWorld(
   envFor(night);
 
   // ---------- Lights ----------
-  const sun = new THREE.DirectionalLight(0xffc68a, 6.5);
+  const sunColor = look.sunColor ?? 0xffc68a;
+  const sun = new THREE.DirectionalLight(sunColor, 6.5);
   sun.position.copy(sunDirection).multiplyScalar(900);
   sun.shadow.mapSize.set(2048, 2048);
   const shadowCam = sun.shadow.camera as THREE.OrthographicCamera;
@@ -1025,7 +1054,7 @@ export async function buildWorld(
   const painted = await facadePixels();
   const buildingMat = keep(createBuildingMaterial(atmo, painted.facade));
   const railMat = keep(withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }), atmo, "rails"));
-  const sunHdr = new THREE.Color(0xffc68a).multiplyScalar(6.5);
+  const sunHdr = new THREE.Color(sunColor).multiplyScalar(6.5);
   const waterMat = keep(createWaterMaterial(atmo, new THREE.Color(night ? look.waterNight : look.water), sunHdr, painted.ripples));
 
   const tileSize = city.index.tileSize || TILE_SIZE;
@@ -1055,8 +1084,26 @@ export async function buildWorld(
   group.add(baseGround.group);
   const treeProto = keep(createTreePrototypes(id, atmo));
   treeProto.setNight(night);
-  const landmarks = keep(buildLandmarks(city.landmarks, atmo));
+  // Landmarks modelled in Blender where the city has them; the rest are built here.
+  const models = await loadLandmarkModels(base, id, city.landmarks, atmo);
+  if (models) {
+    keep(models);
+    group.add(models.group);
+  }
+  const landmarks = keep(buildLandmarks(city.landmarks, atmo, models?.names));
   group.add(landmarks.group);
+  // The rest of the city as simple towers out to the horizon, where it has them.
+  const skyline = await loadSkyline(base, id, city.index, atmo);
+  if (skyline) {
+    keep(skyline);
+    group.add(skyline.mesh);
+  }
+  // Palm Jumeirah's crescent runs past the map's edge; carry it on so Atlantis stands on land.
+  const crescent = id === "dubai" ? keep(buildDubaiCrescent(city.data.half, atmo, look.groundDay)) : null;
+  if (crescent) {
+    crescent.setNight(night);
+    group.add(crescent.mesh);
+  }
   landmarks.group.traverse((o) => {
     o.castShadow = true;
     o.receiveShadow = true;
@@ -1124,9 +1171,9 @@ export async function buildWorld(
     atmo.uSunGlow.value.set(isNight ? 0x000000 : 0xffc890);
     atmo.uFogDensity.value = look.fog * (isNight ? 1.4 : 1);
     atmo.uFill.value = isNight ? 0.55 : 0.34;
-    sun.color.setHex(isNight ? 0x8ea4ff : 0xffc68a);
+    sun.color.setHex(isNight ? 0x8ea4ff : sunColor);
     sun.intensity = isNight ? 0.35 : 6.5;
-    sunHdr.setHex(isNight ? 0x8ea4ff : 0xffc68a).multiplyScalar(isNight ? 0.2 : 6.5);
+    sunHdr.setHex(isNight ? 0x8ea4ff : sunColor).multiplyScalar(isNight ? 0.2 : 6.5);
     hemi.color.setHex(isNight ? 0x3a4a80 : 0x9fc0e8);
     hemi.groundColor.setHex(isNight ? 0x3a2414 : 0x6b5a44);
     hemi.intensity = isNight ? 0.35 : 0.35;
@@ -1138,6 +1185,7 @@ export async function buildWorld(
       }
     }
     baseGround.setNight(isNight);
+    crescent?.setNight(isNight);
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
     renderer.toneMappingExposure = isNight ? 0.85 : 0.5;
@@ -1250,6 +1298,13 @@ export async function buildWorld(
             emissive: 0xffffff,
             emissiveMap: nTex,
             emissiveIntensity: night ? 1.8 : 0,
+            // The sea is cut out of the map: blend over the sea and base below,
+            // still in the opaque pass and in order (colour only, see the base).
+            blending: THREE.CustomBlending,
+            blendSrc: THREE.SrcAlphaFactor,
+            blendDst: THREE.OneMinusSrcAlphaFactor,
+            blendSrcAlpha: THREE.ZeroFactor,
+            blendDstAlpha: THREE.OneFactor,
           }),
           atmo,
           groundKey,
@@ -1335,6 +1390,7 @@ export async function buildWorld(
 
   function disposeTile(tile: ActiveTile) {
     tileGroup.remove(tile.group);
+    skyline?.setTile(tile.tx, tile.tz, false);
     tile.disposables.forEach((d) => d.dispose());
   }
 
@@ -1373,6 +1429,7 @@ export async function buildWorld(
     const next = assembleTileGroup(data);
     activeTiles.set(key, next);
     tileGroup.add(next.group);
+    skyline?.setTile(data.tx, data.tz, true);
   }
 
   let lastStreamX = Infinity;
@@ -1380,6 +1437,11 @@ export async function buildWorld(
   const ringRadius = () => (quality === 0 ? 1 : quality === 1 ? 3 : 4);
   // Everything streamed is fully hazed out before the edge of the loaded ring.
   const setEdge = () => {
+    // With the far skyline the city is there all the way out: only the air hazes it.
+    if (skyline) {
+      atmo.uEdge.value.set(1e6, 2e6);
+      return;
+    }
     const end = (ringRadius() - 0.5) * tileSize;
     atmo.uEdge.value.set(end * 0.5, end);
   };

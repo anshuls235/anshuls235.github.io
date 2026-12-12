@@ -89,19 +89,19 @@ const ROOFS: Record<CityId, number[]> = {
   bengaluru: [0xa55a43, 0x9a958c, 0xb86a4c, 0x8b8a86, 0xa89c84, 0x934e3c, 0x9c9a94, 0xb49a7a],
   delhi: [0xa9a194, 0xb08a6c, 0x9a958c, 0xbdae94, 0x8f8b84, 0xa8705a, 0xb4aa98, 0x9e9284],
 };
-const WALL_LIN: Record<CityId, [number, number, number][][]> = {
+export const WALL_LIN: Record<CityId, [number, number, number][][]> = {
   dubai: WALLS.dubai.map((row) => row.map(hex)),
   bengaluru: WALLS.bengaluru.map((row) => row.map(hex)),
   delhi: WALLS.delhi.map((row) => row.map(hex)),
 };
-const ROOF_LIN: Record<CityId, [number, number, number][]> = {
+export const ROOF_LIN: Record<CityId, [number, number, number][]> = {
   dubai: ROOFS.dubai.map(hex),
   bengaluru: ROOFS.bengaluru.map(hex),
   delhi: ROOFS.delhi.map(hex),
 };
 
 /** Shallow-water colour painted into the ground (matches the sea shader's body colour from above). */
-const WATER_PAINT: Record<CityId, string> = { dubai: "#1d5a68", bengaluru: "#355650", delhi: "#3f5a55" };
+const WATER_PAINT: Record<CityId, string> = { dubai: "#2a8a92", bengaluru: "#355650", delhi: "#3f5a55" };
 
 const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLight: string; parkA: string; parkB: string; sand: string }> = {
   dubai: {
@@ -360,7 +360,7 @@ class BuildingSink {
 }
 
 /** The footprint's best-fit rectangle, oriented along its longest edge, as a ring. */
-function orientedBox(ring: Float32Array): Float32Array {
+export function orientedBox(ring: Float32Array): Float32Array {
   const n = ring.length >> 1;
   let best = 0;
   let ux = 1;
@@ -600,6 +600,11 @@ function paintTileGroundBitmaps(
       tg.fillStyle = waterPaint;
       tg.fillRect(0, 0, size, size);
       g.drawImage(tint, 0, 0);
+      // Then cut the sea out, so the live 3D sea shows through and meets the
+      // open sea beyond the tile without a seam; the soft rim stays as shallows.
+      g.globalCompositeOperation = "destination-out";
+      g.drawImage(tint, 0, 0);
+      g.globalCompositeOperation = "source-over";
     }
   }
 
