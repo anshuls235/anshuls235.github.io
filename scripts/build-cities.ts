@@ -285,7 +285,7 @@ function clipPolylineRect(line: number[][], minX: number, minZ: number, maxX: nu
   return out;
 }
 
-function pointInFlatRing(x: number, z: number, ring: number[]): boolean {
+export function pointInFlatRing(x: number, z: number, ring: number[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
     const xi = ring[i], zi = ring[i + 1];
@@ -338,6 +338,153 @@ function floodSeaMask(half: [number, number], coastLines: number[][][], seaSeed:
   }
   for (let i = 0; i < mask.length; i++) if (mask[i] === 2) mask[i] = 1;
   return { cell, cols, rows, mask };
+}
+
+export interface FlightBuilding {
+  h: number;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** Thermal sites and the autopilot's tour between them, from the city's roofs and water. */
+export function planFlight(
+  spec: Spec,
+  half: [number, number],
+  spawnX: number,
+  spawnZ: number,
+  spawnHeading: number,
+  allBuildings: FlightBuilding[],
+  isWater: (x: number, z: number) => boolean,
+  tallest: number,
+) {
+  // Spatial roof grid for thermals + autopilot legs
+  const GRID = 80;
+  const bGrid = new Map<string, number[]>();
+  allBuildings.forEach((b, idx) => {
+    for (let gx = Math.floor(b.x0 / GRID); gx <= Math.floor(b.x1 / GRID); gx++) {
+      for (let gz = Math.floor(b.z0 / GRID); gz <= Math.floor(b.z1 / GRID); gz++) {
+        const k = `${gx},${gz}`;
+        if (!bGrid.has(k)) bGrid.set(k, []);
+        bGrid.get(k)!.push(idx);
+      }
+    }
+  });
+  const roofAt = (x: number, z: number, radius: number) => {
+    let top = 0;
+    const seen = new Set<number>();
+    for (let gx = Math.floor((x - radius) / GRID); gx <= Math.floor((x + radius) / GRID); gx++) {
+      for (let gz = Math.floor((z - radius) / GRID); gz <= Math.floor((z + radius) / GRID); gz++) {
+        for (const i of bGrid.get(`${gx},${gz}`) ?? []) {
+          if (seen.has(i)) continue;
+          seen.add(i);
+          const b = allBuildings[i];
+          const dx = Math.max(b.x0 - x, 0, x - b.x1);
+          const dz = Math.max(b.z0 - z, 0, z - b.z1);
+          if (dx * dx + dz * dz <= radius * radius) top = Math.max(top, b.h);
+        }
+      }
+    }
+    return top;
+  };
+
+
+  // Exact breeze matching src/sky/citydata.ts so thermalCore(t0, launchY) lands right on (spawnX, spawnZ)!
+  const CITY_BREEZE: Record<CityId, [number, number]> = {
+    dubai: [3.2, 3.2],
+    bengaluru: [3, 0.6],
+    delhi: [2.2, 1.6],
+  };
+  const [bx, bz] = CITY_BREEZE[spec.id];
+  const t0Strength = 4.8;
+  // Target scenic launch altitude (~240 m in Dubai Marina, ~175 m in Bengaluru & Delhi)
+  const targetLaunchY = Math.max(spec.id === "dubai" ? 245 : 175, roofAt(spawnX, spawnZ, 75) + 55);
+  const rise0 = targetLaunchY / t0Strength;
+  const t0Base: [number, number] = [spawnX - bx * rise0, spawnZ - bz * rise0];
+
+  // Second thermal: ~850 m ahead along the exact scenic spawnHeading so Frame 1 points dead at the landmarks!
+  const fwdX = Math.sin(spawnHeading);
+  const fwdZ = -Math.cos(spawnHeading);
+  const t1Target: [number, number] = [t0Base[0] + fwdX * 850, t0Base[1] + fwdZ * 850];
+
+  const candidates: [number, number][] = [];
+  const inset = 500;
+  for (let x = -half[0] + inset; x <= half[0] - inset; x += 200) {
+    for (let z = -half[1] + inset; z <= half[1] - inset; z += 200) {
+      if (!isWater(x, z) && roofAt(x, z, 95) < 40) candidates.push([x, z]);
+    }
+  }
+  const sites: [number, number][] = [t0Base, t1Target];
+  if (candidates.length) {
+    // About one thermal per 11 km², so legs stay glideable on bigger maps.
+    const maxSites = Math.max(22, Math.round((half[0] * half[1] * 4) / 10.7e6));
+    while (sites.length < maxSites) {
+      let best: [number, number] | null = null;
+      let bestD = 0;
+      for (const c of candidates) {
+        const d = Math.min(...sites.map((st) => Math.hypot(st[0] - c[0], st[1] - c[1])));
+        if (d > bestD) [best, bestD] = [c, d];
+      }
+      if (!best || bestD < 750) break;
+      sites.push(best);
+    }
+  }
+  const tour = [sites[0], sites[1]];
+  const left = sites.slice(2);
+  while (left.length) {
+    const last = tour.at(-1)!;
+    left.sort((a, b) => Math.hypot(a[0] - last[0], a[1] - last[1]) - Math.hypot(b[0] - last[0], b[1] - last[1]));
+    tour.push(left.shift()!);
+  }
+  const path = tour.length > 2 ? [...tour, ...tour.slice(1, -1).reverse()] : tour;
+  const legs = path.map((from, i) => {
+    const to = path[(i + 1) % path.length];
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    let clear = 0;
+    for (let d = 0; d <= length; d += 25) {
+      const f = length ? d / length : 0;
+      // Check clearance along the downwind-drifted glide line (around ~220 m height)
+      const drift = 220 / t0Strength;
+      clear = Math.max(clear, roofAt(from[0] + bx * drift + (to[0] - from[0]) * f, from[1] + bz * drift + (to[1] - from[1]) * f, 65));
+    }
+    const depart = i === 0 ? Math.max(targetLaunchY - 20, clear + 35 + length / 7) : Math.min(440, clear + 38 + length / 6.2);
+    return {
+      from: [Math.round(from[0]), Math.round(from[1])] as [number, number],
+      to: [Math.round(to[0]), Math.round(to[1])] as [number, number],
+      depart: Math.round(depart),
+    };
+  });
+  const thermalTop = Math.max(Math.min(tallest, 480) + 140, ...legs.map((l) => l.depart + 90));
+  const thermals = sites.map(([x, z], i) => ({
+    x: Math.round(x),
+    z: Math.round(z),
+    radius: 220,
+    strength: +(4.8 + (i % 3) * 0.4).toFixed(1),
+    top: Math.round(thermalTop),
+  }));
+
+  return { thermals, legs };
+}
+
+/** The tallest buildings, flattened for ridge lift. */
+export function planObstacles(allBuildings: FlightBuilding[]): number[] {
+  const topObstacles = allBuildings
+    .filter((b) => b.h > 45)
+    .sort((a, b) => b.h - a.h)
+    .slice(0, 220);
+  const obstacles: number[] = [];
+  for (const b of topObstacles) {
+    obstacles.push(
+      Math.round((b.x0 + b.x1) / 2),
+      Math.round((b.z0 + b.z1) / 2),
+      Math.round(b.x1 - b.x0),
+      Math.round(b.z1 - b.z0),
+      Math.round(b.h),
+    );
+  }
+
+  return obstacles;
 }
 
 function build(spec: Spec, dir: string) {
@@ -594,35 +741,6 @@ function build(spec: Spec, dir: string) {
   const seaSeed: [number, number] | null = spec.id === "dubai" ? [-half[0] + 200, -half[1] + 200] : null;
   const sea = seaSeed && coast.length ? floodSeaMask(half, coast, seaSeed) : null;
 
-  // Spatial roof grid for thermals + autopilot legs
-  const GRID = 80;
-  const bGrid = new Map<string, number[]>();
-  allBuildings.forEach((b, idx) => {
-    for (let gx = Math.floor(b.x0 / GRID); gx <= Math.floor(b.x1 / GRID); gx++) {
-      for (let gz = Math.floor(b.z0 / GRID); gz <= Math.floor(b.z1 / GRID); gz++) {
-        const k = `${gx},${gz}`;
-        if (!bGrid.has(k)) bGrid.set(k, []);
-        bGrid.get(k)!.push(idx);
-      }
-    }
-  });
-  const roofAt = (x: number, z: number, radius: number) => {
-    let top = 0;
-    const seen = new Set<number>();
-    for (let gx = Math.floor((x - radius) / GRID); gx <= Math.floor((x + radius) / GRID); gx++) {
-      for (let gz = Math.floor((z - radius) / GRID); gz <= Math.floor((z + radius) / GRID); gz++) {
-        for (const i of bGrid.get(`${gx},${gz}`) ?? []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
-          const b = allBuildings[i];
-          const dx = Math.max(b.x0 - x, 0, x - b.x1);
-          const dz = Math.max(b.z0 - z, 0, z - b.z1);
-          if (dx * dx + dz * dz <= radius * radius) top = Math.max(top, b.h);
-        }
-      }
-    }
-    return top;
-  };
   const isWater = (x: number, z: number) => {
     if (sea) {
       const c = Math.floor((x + half[0]) / sea.cell);
@@ -631,98 +749,11 @@ function build(spec: Spec, dir: string) {
     }
     return allWater.some((w) => pointInFlatRing(x, z, w)) && !allIslands.some((w) => pointInFlatRing(x, z, w));
   };
-
   // Spawn coordinates
   const [spawnX, spawnZ] = local({ lat: spec.spawnLatLon[0], lon: spec.spawnLatLon[1] });
   const spawnHeading = (spec.spawnLatLon[2] * Math.PI) / 180;
-
-  // Exact breeze matching src/sky/citydata.ts so thermalCore(t0, launchY) lands right on (spawnX, spawnZ)!
-  const CITY_BREEZE: Record<CityId, [number, number]> = {
-    dubai: [3.2, 3.2],
-    bengaluru: [3, 0.6],
-    delhi: [2.2, 1.6],
-  };
-  const [bx, bz] = CITY_BREEZE[spec.id];
-  const t0Strength = 4.8;
-  // Target scenic launch altitude (~240 m in Dubai Marina, ~175 m in Bengaluru & Delhi)
-  const targetLaunchY = Math.max(spec.id === "dubai" ? 245 : 175, roofAt(spawnX, spawnZ, 75) + 55);
-  const rise0 = targetLaunchY / t0Strength;
-  const t0Base: [number, number] = [spawnX - bx * rise0, spawnZ - bz * rise0];
-
-  // Second thermal: ~850 m ahead along the exact scenic spawnHeading so Frame 1 points dead at the landmarks!
-  const fwdX = Math.sin(spawnHeading);
-  const fwdZ = -Math.cos(spawnHeading);
-  const t1Target: [number, number] = [t0Base[0] + fwdX * 850, t0Base[1] + fwdZ * 850];
-
-  const candidates: [number, number][] = [];
-  const inset = 500;
-  for (let x = -half[0] + inset; x <= half[0] - inset; x += 200) {
-    for (let z = -half[1] + inset; z <= half[1] - inset; z += 200) {
-      if (!isWater(x, z) && roofAt(x, z, 95) < 40) candidates.push([x, z]);
-    }
-  }
-  const sites: [number, number][] = [t0Base, t1Target];
-  if (candidates.length) {
-    while (sites.length < 22) {
-      let best: [number, number] | null = null;
-      let bestD = 0;
-      for (const c of candidates) {
-        const d = Math.min(...sites.map((st) => Math.hypot(st[0] - c[0], st[1] - c[1])));
-        if (d > bestD) [best, bestD] = [c, d];
-      }
-      if (!best || bestD < 750) break;
-      sites.push(best);
-    }
-  }
-  const tour = [sites[0], sites[1]];
-  const left = sites.slice(2);
-  while (left.length) {
-    const last = tour.at(-1)!;
-    left.sort((a, b) => Math.hypot(a[0] - last[0], a[1] - last[1]) - Math.hypot(b[0] - last[0], b[1] - last[1]));
-    tour.push(left.shift()!);
-  }
-  const path = tour.length > 2 ? [...tour, ...tour.slice(1, -1).reverse()] : tour;
-  const legs = path.map((from, i) => {
-    const to = path[(i + 1) % path.length];
-    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    let clear = 0;
-    for (let d = 0; d <= length; d += 25) {
-      const f = length ? d / length : 0;
-      // Check clearance along the downwind-drifted glide line (around ~220 m height)
-      const drift = 220 / t0Strength;
-      clear = Math.max(clear, roofAt(from[0] + bx * drift + (to[0] - from[0]) * f, from[1] + bz * drift + (to[1] - from[1]) * f, 65));
-    }
-    const depart = i === 0 ? Math.max(targetLaunchY - 20, clear + 35 + length / 7) : Math.min(440, clear + 38 + length / 6.2);
-    return {
-      from: [Math.round(from[0]), Math.round(from[1])] as [number, number],
-      to: [Math.round(to[0]), Math.round(to[1])] as [number, number],
-      depart: Math.round(depart),
-    };
-  });
-  const thermalTop = Math.max(Math.min(tallest, 480) + 140, ...legs.map((l) => l.depart + 90));
-  const thermals = sites.map(([x, z], i) => ({
-    x: Math.round(x),
-    z: Math.round(z),
-    radius: 220,
-    strength: +(4.8 + (i % 3) * 0.4).toFixed(1),
-    top: Math.round(thermalTop),
-  }));
-
-  // Top 220 tall obstacles (> 45 m) for ridge lift
-  const topObstacles = allBuildings
-    .filter((b) => b.h > 45)
-    .sort((a, b) => b.h - a.h)
-    .slice(0, 220);
-  const obstacles: number[] = [];
-  for (const b of topObstacles) {
-    obstacles.push(
-      Math.round((b.x0 + b.x1) / 2),
-      Math.round((b.z0 + b.z1) / 2),
-      Math.round(b.x1 - b.x0),
-      Math.round(b.z1 - b.z0),
-      Math.round(b.h),
-    );
-  }
+  const { thermals, legs } = planFlight(spec, half, spawnX, spawnZ, spawnHeading, allBuildings, isWater, tallest);
+  const obstacles = planObstacles(allBuildings);
 
   // Write binary tiles
   const outDir = join("public/assets/sky", spec.id);

@@ -1,10 +1,11 @@
-// Re-places the Blender landmarks in an already built city and clears the
-// OpenStreetMap footprints under them, without fetching the map data again.
+// Re-places the Blender landmarks in an already built city, clears the
+// OpenStreetMap footprints under them and re-plans the glider's thermals,
+// without fetching the map data again.
 // Usage: node --import tsx scripts/clear-landmarks.ts dubai
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SPECS } from "./build-cities";
-import { decodeTile, encodeTile } from "../src/sky/tileformat";
+import { SPECS, planFlight, planObstacles, pointInFlatRing, type FlightBuilding } from "./build-cities";
+import { decodeRle, decodeTile, encodeTile } from "../src/sky/tileformat";
 
 const id = process.argv[2] ?? "dubai";
 const spec = SPECS.find((s) => s.id === id);
@@ -26,8 +27,16 @@ for (const lm of spec.landmarks) {
   if (entry) Object.assign(entry, { x, z, radius: lm.radius });
   if (lm.clearFootprint !== false) clear.push({ x, z, r: lm.clearRadius ?? lm.radius * 0.85 });
 }
-writeFileSync(join(dir, "index.json"), JSON.stringify(index));
 
+const allBuildings: FlightBuilding[] = index.landmarks.map((l: { x: number; z: number; radius: number; height: number }) => ({
+  h: l.height,
+  x0: l.x - l.radius,
+  z0: l.z - l.radius,
+  x1: l.x + l.radius,
+  z1: l.z + l.radius,
+}));
+const water: number[][] = [];
+const islands: number[][] = [];
 let removed = 0;
 for (const f of readdirSync(dir)) {
   if (!/^t_-?\d+_-?\d+\.bin$/.test(f)) continue;
@@ -45,6 +54,9 @@ for (const f of readdirSync(dir)) {
     cz /= k;
     return !clear.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r);
   });
+  for (const b of keep) allBuildings.push({ h: b.height, x0: b.bbox[0], z0: b.bbox[1], x1: b.bbox[2], z1: b.bbox[3] });
+  for (const wr of tile.water) water.push(Array.from(wr));
+  for (const ir of tile.islands) islands.push(Array.from(ir));
   if (keep.length === tile.buildings.length) continue;
   removed += tile.buildings.length - keep.length;
   const arr = (a: Float32Array) => Array.from(a);
@@ -62,4 +74,21 @@ for (const f of readdirSync(dir)) {
   });
   writeFileSync(join(dir, f), out);
 }
-console.log(`${id}: landmarks placed, ${removed} footprints cleared under them`);
+
+const half = index.half as [number, number];
+const sea = index.sea ? { ...index.sea, mask: decodeRle(index.sea.rle, index.sea.cols * index.sea.rows) } : null;
+const isWater = (x: number, z: number) => {
+  if (sea) {
+    const c = Math.floor((x + half[0]) / sea.cell);
+    const r = Math.floor((z + half[1]) / sea.cell);
+    if (c >= 0 && r >= 0 && c < sea.cols && r < sea.rows && sea.mask[r * sea.cols + c]) return true;
+  }
+  return water.some((w) => pointInFlatRing(x, z, w)) && !islands.some((w) => pointInFlatRing(x, z, w));
+};
+const [sx, sz, heading] = index.spawn as [number, number, number];
+const { thermals, legs } = planFlight(spec, half, sx, sz, heading, allBuildings, isWater, index.tallest);
+index.thermals = thermals;
+index.legs = legs;
+index.obstacles = planObstacles(allBuildings);
+writeFileSync(join(dir, "index.json"), JSON.stringify(index));
+console.log(`${id}: landmarks placed, ${removed} footprints cleared, ${thermals.length} thermals over ${legs.length} legs`);
