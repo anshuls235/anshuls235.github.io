@@ -2,7 +2,7 @@
 // tiled binary city maps (SKY1) + index.json for the glider game.
 // Run: node --import tsx scripts/build-cities.ts <osm-dir> [dubai|bengaluru|delhi]
 // Data © OpenStreetMap contributors, ODbL. The output keeps that attribution.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
@@ -75,7 +75,7 @@ const SPECS: Spec[] = [
   {
     id: "dubai",
     name: "Dubai",
-    bounds: [25.068, 55.128, 25.204, 55.284],
+    bounds: [25.058, 55.1, 25.204, 55.284],
     spawnLatLon: [25.0755, 55.1315, 44], // Right off JBR/Marina entrance facing NE into Marina supertalls, Palm, Burj Al Arab & Burj Khalifa!
     style: (h, _a, t, r) => (h > 65 ? (r < 0.62 || /office|commercial|hotel/.test(t.building ?? "") ? 0 : 1) : h > 28 ? (r < 0.45 ? 2 : 1) : 1),
     fallback: (area, t, r, lat, lon) => {
@@ -723,8 +723,9 @@ function build(spec: Spec, dir: string) {
 
   // Write binary tiles
   const outDir = join("public/assets/sky", spec.id);
-  rmSync(outDir, { recursive: true, force: true });
+  // Clear old tiles only; landmarks.glb and skyline.bin live here too.
   mkdirSync(outDir, { recursive: true });
+  for (const f of readdirSync(outDir)) if (/^t_-?\d+_-?\d+\.bin$/.test(f)) rmSync(join(outDir, f));
 
   const tileKeys: string[] = [];
   let totalRaw = 0;

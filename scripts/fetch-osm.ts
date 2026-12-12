@@ -11,7 +11,7 @@ interface CityBounds {
 }
 
 const CITIES: CityBounds[] = [
-  { id: "dubai", bounds: [25.068, 55.128, 25.204, 55.284], grid: 4 },
+  { id: "dubai", bounds: [25.058, 55.1, 25.204, 55.284], grid: 5 },
   { id: "bengaluru", bounds: [12.926, 77.566, 13.016, 77.656], grid: 3 },
   { id: "delhi", bounds: [28.574, 77.176, 28.664, 77.274], grid: 3 },
 ];
