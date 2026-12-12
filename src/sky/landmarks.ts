@@ -19,6 +19,7 @@ const YAW: Record<string, number> = {
   "Atlantis The Palm": 0.8, // looking down the Palm's trunk
   "Museum of the Future": 0.8, // the ring stands along Sheikh Zayed Road
   "JW Marriott Marquis": 0.92, // the twin towers as the map data has them
+  "Princess Tower": -0.714, // square to its footprint in the map data
 };
 
 type Kind = "glass" | "metal" | "matte" | "sail" | "led" | "ledCool" | "windows" | "museum";

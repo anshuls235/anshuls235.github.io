@@ -957,7 +957,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     }
     if (!crashed && countdown <= 0) updateTrails();
     updateCamera(false, Math.min(raw, 0.1));
-    if (pin) built?.updateStream(pin.look.x, pin.look.z);
+    // Debug views stream around the near part of the frame, as play does around the plane.
+    if (pin) built?.updateStream(pin.pos.x + (pin.look.x - pin.pos.x) * 0.3, pin.pos.z + (pin.look.z - pin.pos.z) * 0.3);
     else built?.updateStream(glider.body.position.x, glider.body.position.z);
     gates.forEach(({ mesh, gate, orb }, i) => {
       mesh.rotation.z = gate.kind === "climb" ? elapsed * 0.15 : elapsed * 0.4 + i;

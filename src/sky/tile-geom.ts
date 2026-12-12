@@ -414,16 +414,26 @@ function isConvex(ring: Float32Array) {
   return true;
 }
 
+/** The ring's area centroid, so a footprint with many corners on one side is not pulled toward them. */
+export function ringCentroid(ring: Float32Array): [number, number] {
+  const n = ring.length >> 1;
+  let a = 0, cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const x0 = ring[i * 2], z0 = ring[i * 2 + 1], x1 = ring[j * 2], z1 = ring[j * 2 + 1];
+    const c = x0 * z1 - x1 * z0;
+    a += c;
+    cx += (x0 + x1) * c;
+    cz += (z0 + z1) * c;
+  }
+  if (Math.abs(a) < 1e-6) return [ring[0], ring[1]];
+  return [cx / (3 * a), cz / (3 * a)];
+}
+
 /** The ring scaled toward its centre by k (only used on convex rings). */
 export function shrinkRing(ring: Float32Array, k: number) {
   const n = ring.length >> 1;
-  let cx = 0, cz = 0;
-  for (let i = 0; i < n; i++) {
-    cx += ring[i * 2];
-    cz += ring[i * 2 + 1];
-  }
-  cx /= n;
-  cz /= n;
+  const [cx, cz] = ringCentroid(ring);
   const out = new Float32Array(ring.length);
   for (let i = 0; i < n; i++) {
     out[i * 2] = cx + (ring[i * 2] - cx) * k;
@@ -446,7 +456,9 @@ export function towerTiers(ring: Float32Array, h: number, style: number, seed: n
     z0 = Math.min(z0, ring[i + 1]);
     z1 = Math.max(z1, ring[i + 1]);
   }
-  if (Math.min(x1 - x0, z1 - z0) < 18 || !isConvex(ring)) return null;
+  const short = Math.min(x1 - x0, z1 - z0);
+  // Slabs keep their straight walls: a setback on a long thin block reads as a mistake.
+  if (short < 18 || Math.max(x1 - x0, z1 - z0) > short * 2 || !isConvex(ring)) return null;
   if (h >= 150) {
     return seed < 0.5
       ? [[h * 0.6, 1], [h * 0.84, 0.86], [h, 0.68]]
@@ -486,7 +498,7 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
       const [bx0, bz0, bx1, bz1] = b.bbox;
       const bw = bx1 - bx0, bd = bz1 - bz0;
       if (bw > 16 && bd > 16) {
-        const cx = (bx0 + bx1) * 0.5, cz = (bz0 + bz1) * 0.5;
+        const [cx, cz] = ringCentroid(b.ring);
         const pw = Math.min(bw * 0.26, 11), pd = Math.min(bd * 0.26, 11);
         const ph = Math.min(7, h * 0.05);
         const box = new Float32Array([cx - pw, cz - pd, cx + pw, cz - pd, cx + pw, cz + pd, cx - pw, cz + pd]);
