@@ -23,6 +23,7 @@ import {
 type LatLon = { lat: number; lon: number };
 interface Element {
   type: "way" | "relation" | "node";
+  id?: number;
   tags?: Record<string, string>;
   geometry?: LatLon[];
   members?: { role: string; geometry?: LatLon[] }[];
@@ -46,8 +47,10 @@ interface LandmarkSpec {
 interface Spec {
   id: CityId;
   name: string;
-  /** Crop, south-west and north-east corners [s, w, n, e]. */
+  /** Largest area fetched [s, w, n, e]; the map is this, cut to the city's own boundary. */
   bounds: [number, number, number, number];
+  /** Which administrative area is the city: matched by name and size (km²). */
+  boundary: { name: RegExp; minKm2: number; maxKm2: number };
   /** Exact scenic launch point [lat, lon, headingDeg]. */
   spawnLatLon: [number, number, number];
   /** Facade styles: 0 glass tower, 1 residential tower, 2 office glass, 3 Indian mid-rise. */
@@ -65,7 +68,8 @@ export const SPECS: Spec[] = [
   {
     id: "dubai",
     name: "Dubai",
-    bounds: [25.058, 55.1, 25.204, 55.284],
+    bounds: [24.96, 54.98, 25.31, 55.44], // Jebel Ali to Deira and Mirdif, not the inland desert
+    boundary: { name: /^Dubai$|Emirate of Dubai/i, minKm2: 1500, maxKm2: 6000 },
     spawnLatLon: [25.0755, 55.1315, 44], // Right off JBR/Marina entrance facing NE into Marina supertalls, Palm, Burj Al Arab & Burj Khalifa!
     style: (h, _a, t, r) => (h > 65 ? (r < 0.62 || /office|commercial|hotel/.test(t.building ?? "") ? 0 : 1) : h > 28 ? (r < 0.45 ? 2 : 1) : 1),
     fallback: (area, t, r) => {
@@ -86,7 +90,8 @@ export const SPECS: Spec[] = [
   {
     id: "bengaluru",
     name: "Bengaluru",
-    bounds: [12.9, 77.52, 13.05, 77.69],
+    bounds: [12.82, 77.45, 13.15, 77.8],
+    boundary: { name: /Bengaluru|Bangalore/i, minKm2: 400, maxKm2: 1500 },
     spawnLatLon: [12.9742, 77.6055, -72], // MG Road / Chinnaswamy looking straight across Cubbon Park at Red High Court, Vidhana Soudha & UB City!
     style: (h, _a, t, r) => (h > 28 ? (r < 0.65 ? 2 : 0) : /commercial|office|retail/.test(t.building ?? "") && r < 0.5 ? 2 : 3),
     fallback: (area, _t, r) => (area > 2200 ? 18 + r * 22 : area > 550 ? 10 + r * 11 : 6 + r * 6),
@@ -101,7 +106,8 @@ export const SPECS: Spec[] = [
   {
     id: "delhi",
     name: "Delhi",
-    bounds: [28.535, 77.13, 28.685, 77.3],
+    bounds: [28.4, 76.83, 28.89, 77.35],
+    boundary: { name: /Delhi/i, minKm2: 1200, maxKm2: 1800 }, // the NCT only, no NCR towns
     spawnLatLon: [28.6126, 77.2368, -88], // East of India Gate looking straight through the Arch down Kartavya Path to Rashtrapati Bhavan & CP!
     style: (h, _a, t, r) => (h > 30 ? (r < 0.7 ? 2 : 0) : /commercial|office/.test(t.building ?? "") && r < 0.45 ? 2 : r < 0.35 ? 1 : 3),
     fallback: (area, t, r) => (/office|commercial/.test(t.building ?? "") || area > 2800 ? 22 + r * 28 : area > 850 ? 12 + r * 12 : 8 + r * 6),
@@ -526,47 +532,156 @@ export function planObstacles(allBuildings: FlightBuilding[]): number[] {
   return obstacles;
 }
 
+/** Reads a city's extract: the cell list written by fetch-osm.ts, or an older single <id>.json. */
+export function loadElements(dir: string, name: string): Element[] {
+  const manifest = join(dir, `${name}.cells.json`);
+  if (existsSync(manifest)) {
+    const m = JSON.parse(readFileSync(manifest, "utf8")) as { cells: string[] };
+    const byKey = new Map<string, Element>();
+    for (const cell of m.cells) {
+      const data = JSON.parse(readFileSync(join(dir, cell), "utf8")) as { elements: Element[] };
+      for (const el of data.elements) {
+        const key = `${el.type}:${el.id ?? byKey.size}`;
+        if (!byKey.has(key)) byKey.set(key, el);
+      }
+    }
+    return [...byKey.values()];
+  }
+  const single = join(dir, `${name}.json`);
+  return existsSync(single) ? (JSON.parse(readFileSync(single, "utf8")) as { elements: Element[] }).elements : [];
+}
+
+/** Joins way pieces into closed rings. */
+function stitchRings(parts: LatLon[][]): LatLon[][] {
+  const same = (a: LatLon, b: LatLon) => Math.abs(a.lat - b.lat) < 1e-7 && Math.abs(a.lon - b.lon) < 1e-7;
+  const pool = parts.map((p) => [...p]);
+  const out: LatLon[][] = [];
+  while (pool.length) {
+    let ring = pool.shift()!;
+    for (let grew = true; grew && !same(ring[0], ring.at(-1)!); ) {
+      grew = false;
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[i];
+        if (same(ring.at(-1)!, c[0])) ring = [...ring, ...c.slice(1)];
+        else if (same(ring.at(-1)!, c.at(-1)!)) ring = [...ring, ...[...c].reverse().slice(1)];
+        else if (same(ring[0], c.at(-1)!)) ring = [...c, ...ring.slice(1)];
+        else if (same(ring[0], c[0])) ring = [...[...c].reverse(), ...ring.slice(1)];
+        else continue;
+        pool.splice(i, 1);
+        grew = true;
+        break;
+      }
+    }
+    if (same(ring[0], ring.at(-1)!)) out.push(ring);
+  }
+  return out;
+}
+
+const ringKm2 = (ring: LatLon[]) => {
+  const lat0 = ring.reduce((a, p) => a + p.lat, 0) / ring.length;
+  const kx = Math.cos((lat0 * Math.PI) / 180) * 111.32;
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j].lon * kx * ring[i].lat * 110.54 - ring[i].lon * kx * ring[j].lat * 110.54;
+  return Math.abs(a / 2);
+};
+
+/** The city's own administrative outline (outer and inner rings), from <id>-boundary.json. */
+export function pickBoundary(els: Element[], want: Spec["boundary"]) {
+  let best: { name: string; km2: number; outer: LatLon[][]; inner: LatLon[][] } | null = null;
+  for (const el of els) {
+    if (el.type !== "relation") continue;
+    const t = el.tags ?? {};
+    const name = t["name:en"] ?? t.name ?? "";
+    if (!want.name.test(name) && !want.name.test(t.name ?? "") && !want.name.test(t.official_name ?? "")) continue;
+    const outer = stitchRings((el.members ?? []).filter((m) => m.role === "outer" && m.geometry).map((m) => m.geometry!));
+    const inner = stitchRings((el.members ?? []).filter((m) => m.role === "inner" && m.geometry).map((m) => m.geometry!));
+    const km2 = outer.reduce((a, r) => a + ringKm2(r), 0) - inner.reduce((a, r) => a + ringKm2(r), 0);
+    if (km2 < want.minKm2 || km2 > want.maxKm2) continue;
+    if (!best || km2 > best.km2) best = { name, km2, outer, inner };
+  }
+  return best;
+}
+
+/** A 25 m raster of "inside the city", filled row by row, so a million buildings test in no time. */
+export function cityMask(half: [number, number], rings: number[][][], cell = 25) {
+  const cols = Math.ceil((half[0] * 2) / cell);
+  const rows = Math.ceil((half[1] * 2) / cell);
+  const mask = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const z = -half[1] + (r + 0.5) * cell;
+    const xs: number[] = [];
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, zi] = ring[i];
+        const [xj, zj] = ring[j];
+        if (zi > z !== zj > z) xs.push(xi + ((z - zi) * (xj - xi)) / (zj - zi));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const c0 = Math.max(0, Math.ceil((xs[k] + half[0]) / cell - 0.5));
+      const c1 = Math.min(cols - 1, Math.floor((xs[k + 1] + half[0]) / cell - 0.5));
+      for (let c = c0; c <= c1; c++) mask[r * cols + c] = 1;
+    }
+  }
+  return (x: number, z: number) => {
+    const c = Math.floor((x + half[0]) / cell);
+    const r = Math.floor((z + half[1]) / cell);
+    return c >= 0 && r >= 0 && c < cols && r < rows && mask[r * cols + c] === 1;
+  };
+}
+
+/** Splits a line into the runs that lie inside the city. */
+function insideRuns(line: number[][], inCity: (x: number, z: number) => boolean) {
+  const runs: number[][][] = [];
+  let cur: number[][] = [];
+  for (const p of line) {
+    if (inCity(p[0], p[1])) cur.push(p);
+    else {
+      if (cur.length >= 2) runs.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length >= 2) runs.push(cur);
+  return runs;
+}
+
 function build(spec: Spec, dir: string) {
-  const raw = JSON.parse(readFileSync(join(dir, `${spec.id}.json`), "utf8")) as { elements: Element[] };
-  const partsPath = join(dir, `${spec.id}-parts.json`);
-  const partEls = existsSync(partsPath) ? (JSON.parse(readFileSync(partsPath, "utf8")) as { elements: Element[] }).elements : [];
-  if (!partEls.length) console.warn(`${spec.id}: no ${spec.id}-parts.json, so towers mapped as building parts keep their outline height`);
-  const [s, w, n, e] = spec.bounds;
+  const elements = loadElements(dir, spec.id);
+  if (!elements.length) throw new Error(`${spec.id}: no extract in ${dir} (run scripts/fetch-osm.ts first)`);
+  const raw = { elements };
+  const partEls = loadElements(dir, `${spec.id}-parts`);
+  if (!partEls.length) console.warn(`${spec.id}: no building parts extract, so towers mapped as building parts keep their outline height`);
+
+  // The map is the fetched area cut to the city's own boundary (Delhi without the NCR towns).
+  const boundaryPath = join(dir, `${spec.id}-boundary.json`);
+  const city = existsSync(boundaryPath)
+    ? pickBoundary((JSON.parse(readFileSync(boundaryPath, "utf8")) as { elements: Element[] }).elements, spec.boundary)
+    : null;
+  if (!city) console.warn(`${spec.id}: no city boundary found, so the whole fetched area is kept`);
+  else console.log(`${spec.id}: boundary "${city.name}", ${Math.round(city.km2)} km²`);
+  let [s, w, n, e] = spec.bounds;
+  if (city) {
+    const pts = city.outer.flat();
+    const pad = 0.004;
+    s = Math.max(s, Math.min(...pts.map((p) => p.lat)) - pad);
+    n = Math.min(n, Math.max(...pts.map((p) => p.lat)) + pad);
+    w = Math.max(w, Math.min(...pts.map((p) => p.lon)) - pad);
+    e = Math.min(e, Math.max(...pts.map((p) => p.lon)) + pad);
+  }
   const lat0 = (s + n) / 2;
   const lon0 = (w + e) / 2;
   const kx = Math.cos((lat0 * Math.PI) / 180) * 111320;
   const kz = 110540;
   const local = (p: LatLon): [number, number] => [(p.lon - lon0) * kx, -(p.lat - lat0) * kz];
   const half: [number, number] = [Math.round(((e - w) / 2) * kx), Math.round(((n - s) / 2) * kz)];
+  const cityRings = city ? [...city.outer, ...city.inner].map((r) => r.map(local)) : [];
+  const inCity = city ? cityMask(half, cityRings) : () => true;
   const inside = (q: number[]) => Math.abs(q[0]) <= half[0] && Math.abs(q[1]) <= half[1];
   const flat = (ring: number[][]) => ring.flatMap(([x, z]) => [Math.round(x * 4) / 4, Math.round(z * 4) / 4]);
 
-  const stitch = (parts: LatLon[][]) => {
-    const same = (a: LatLon, b: LatLon) => Math.abs(a.lat - b.lat) < 1e-7 && Math.abs(a.lon - b.lon) < 1e-7;
-    const pool = parts.map((p) => [...p]);
-    const out: LatLon[][] = [];
-    while (pool.length) {
-      let ring = pool.shift()!;
-      for (let grew = true; grew && !same(ring[0], ring.at(-1)!); ) {
-        grew = false;
-        for (let i = 0; i < pool.length; i++) {
-          const c = pool[i];
-          if (same(ring.at(-1)!, c[0])) ring = [...ring, ...c.slice(1)];
-          else if (same(ring.at(-1)!, c.at(-1)!)) ring = [...ring, ...[...c].reverse().slice(1)];
-          else if (same(ring[0], c.at(-1)!)) ring = [...c, ...ring.slice(1)];
-          else if (same(ring[0], c[0])) ring = [...[...c].reverse(), ...ring.slice(1)];
-          else continue;
-          pool.splice(i, 1);
-          grew = true;
-          break;
-        }
-      }
-      if (same(ring[0], ring.at(-1)!)) out.push(ring);
-    }
-    return out;
-  };
   const members = (el: Element, role: string) =>
-    stitch((el.members ?? []).filter((m) => m.role === role && m.geometry).map((m) => m.geometry!));
+    stitchRings((el.members ?? []).filter((m) => m.role === role && m.geometry).map((m) => m.geometry!));
   const rings = (el: Element) => (el.type === "way" ? (el.geometry ? [el.geometry] : []) : members(el, "outer"));
   const closedRing = (g: LatLon[]) => {
     const pts = g.map(local);
@@ -672,6 +787,7 @@ function build(spec: Spec, dir: string) {
           if (z < z0) z0 = z; if (z > z1) z1 = z;
         }
         cx /= ring.length; cz /= ring.length;
+        if (!inCity(cx, cz)) continue;
         // Skip generic OSM footprints directly under a procedural hero landmark so they don't z-fight
         if (clearLandmarks.some((lm) => Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
 
@@ -713,7 +829,7 @@ function build(spec: Spec, dir: string) {
     if (t.highway && el.geometry) {
       const roadSpec = ROADS[t.highway];
       if (!roadSpec) continue;
-      const line = simplify(el.geometry.map(local), roadSpec.kind === 0 ? 2.5 : 1.5);
+      for (const line of insideRuns(simplify(el.geometry.map(local), roadSpec.kind === 0 ? 2.5 : 1.5), inCity)) {
       if (line.length < 2 || !line.some(inside)) continue;
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (const [x, z] of line) {
@@ -736,12 +852,13 @@ function build(spec: Spec, dir: string) {
           }
         }
       }
+      }
       continue;
     }
 
     if (t.railway && el.geometry) {
       const elevated = t.railway === "monorail" || t.bridge === "yes" || Number(t.layer) > 0;
-      const line = simplify(el.geometry.map(local), 2);
+      for (const line of insideRuns(simplify(el.geometry.map(local), 2), inCity)) {
       if (line.length < 2 || !line.some(inside)) continue;
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
       for (const [x, z] of line) {
@@ -763,6 +880,7 @@ function build(spec: Spec, dir: string) {
             getTile(tx, tz).rails.push(railIn);
           }
         }
+      }
       }
       continue;
     }
@@ -819,6 +937,7 @@ function build(spec: Spec, dir: string) {
     if (!bucket) continue;
     for (const g of rings(el)) {
       const ring = simplify(closedRing(g), 2);
+      if (bucket !== "water" && ring.length >= 3 && !inCity(centre(ring)[0], centre(ring)[1])) continue;
       if (bucket === "water" && ring.length >= 3 && ring.some(inside)) allWater.push(flat(ring));
       addPolygonToTiles(ring, bucket);
     }
@@ -892,6 +1011,7 @@ function build(spec: Spec, dir: string) {
     obstacles,
     landmarks,
     sea: sea ? { cell: sea.cell, cols: sea.cols, rows: sea.rows, rle: encodeRle(sea.mask) } : null,
+    border: city ? city.outer.map((r) => flat(simplify(r.map(local), 40)).map(Math.round)).filter((r) => r.length >= 6) : undefined,
   };
 
   // Postcards: named places worth a detour — heritage, monuments, places of
@@ -909,7 +1029,7 @@ function build(spec: Spec, dir: string) {
     const zs = loc.map((q) => q[1]);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    if (Math.abs(cx) > half[0] - 300 || Math.abs(cz) > half[1] - 300) continue;
+    if (Math.abs(cx) > half[0] - 300 || Math.abs(cz) > half[1] - 300 || !inCity(cx, cz)) continue;
     const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2;
     const levels = Number(t["building:levels"]) || 0;
     const height = Number.parseFloat(t.height ?? "") || levels * 3.4 || 0;

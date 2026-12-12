@@ -1,4 +1,5 @@
-// Fetches OpenStreetMap extracts from Overpass API into tmp/osm/<city>.json
+// Fetches OpenStreetMap extracts from Overpass API into tmp/osm/cells, listed in
+// tmp/osm/<city>.cells.json, plus the city's boundary in tmp/osm/<city>-boundary.json
 // for scripts/build-cities.ts. Data © OpenStreetMap contributors, ODbL.
 // Usage: node --import tsx scripts/fetch-osm.ts [dubai|bengaluru|delhi]
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -7,14 +8,25 @@ import { join } from "node:path";
 interface CityBounds {
   id: "dubai" | "bengaluru" | "delhi";
   bounds: [number, number, number, number]; // [s, w, n, e]
-  grid: number;
+  /** A point inside the city: the city's own boundary is the admin area holding it. */
+  centre: [number, number];
 }
 
+// The whole city, cut later to the city's own boundary (build-cities.ts).
+// Dubai: the built-up city from Jebel Ali to Deira and Mirdif, not the inland desert.
 const CITIES: CityBounds[] = [
-  { id: "dubai", bounds: [25.058, 55.1, 25.204, 55.284], grid: 5 },
-  { id: "bengaluru", bounds: [12.9, 77.52, 13.05, 77.69], grid: 5 },
-  { id: "delhi", bounds: [28.535, 77.13, 28.685, 77.3], grid: 5 },
+  { id: "dubai", bounds: [24.96, 54.98, 25.31, 55.44], centre: [25.2048, 55.2708] },
+  { id: "bengaluru", bounds: [12.82, 77.45, 13.15, 77.8], centre: [12.9716, 77.5946] },
+  { id: "delhi", bounds: [28.4, 76.83, 28.89, 77.35], centre: [28.6139, 77.209] },
 ];
+
+/** About 3.3 km cells, so a dense cell still answers inside Overpass's time limit. */
+function gridFor(b: CityBounds["bounds"]) {
+  const lat = (b[0] + b[2]) / 2;
+  const w = (b[3] - b[1]) * Math.cos((lat * Math.PI) / 180) * 111.32;
+  const h = (b[2] - b[0]) * 110.54;
+  return Math.max(5, Math.ceil(Math.max(w, h) / 3.3));
+}
 
 const ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
@@ -87,17 +99,35 @@ function partsQuery(s: number, w: number, n: number, e: number): string {
 out tags geom;`;
 }
 
+/** Every administrative area (state, emirate, city) holding the city centre, with its outline. */
+async function fetchBoundary(spec: CityBounds, outDir: string) {
+  const outPath = join(outDir, `${spec.id}-boundary.json`);
+  if (existsSync(outPath) && !process.argv.includes("--force")) return;
+  const [lat, lon] = spec.centre;
+  const ql = `[out:json][timeout:90];
+is_in(${lat},${lon})->.a;
+rel(pivot.a)["boundary"="administrative"]["admin_level"~"^[4-9]$"];
+out tags geom;`;
+  const data = await queryOverpass(ql, `${spec.id} boundary`);
+  writeFileSync(outPath, JSON.stringify(data));
+  console.log(`${spec.id}: ${data.elements.length} boundaries around the centre`);
+}
+
 async function fetchCity(spec: CityBounds, outDir: string, parts = false) {
-  const outPath = join(outDir, `${spec.id}${parts ? "-parts" : ""}.json`);
+  // The cells are the extract: one combined file of a whole city is too big for one string.
+  const outPath = join(outDir, `${spec.id}${parts ? "-parts" : ""}.cells.json`);
+  const g = gridFor(spec.bounds);
   if (existsSync(outPath) && !process.argv.includes("--force")) {
-    console.log(`${spec.id}: already exists at ${outPath}`);
-    return;
+    const m = JSON.parse(readFileSync(outPath, "utf8")) as { bounds: number[] };
+    if (m.bounds.join() === spec.bounds.join()) {
+      console.log(`${spec.id}: already fetched (${outPath})`);
+      return;
+    }
   }
   const cellDir = join(outDir, "cells");
   mkdirSync(cellDir, { recursive: true });
 
   const [s, w, n, e] = spec.bounds;
-  const g = spec.grid;
   const dLat = (n - s) / g;
   const dLon = (e - w) / g;
 
@@ -116,45 +146,42 @@ async function fetchCity(spec: CityBounds, outDir: string, parts = false) {
   }
 
   console.log(`Fetching ${spec.id}${parts ? " building parts" : ""} (${g}×${g} = ${jobs.length} cells)…`);
-  const byKey = new Map<string, Record<string, unknown>>();
+  const cells: string[] = [];
+  let total = 0;
 
-  // Process 2 cells at a time
+  // Two cells at a time, kept on disk: a whole city is too big to hold as one JSON string.
   for (let i = 0; i < jobs.length; i += 2) {
     const batch = jobs.slice(i, i + 2);
-    const results = await Promise.all(
+    await Promise.all(
       batch.map(async (j) => {
         // The bounds are in the name, so cells from an older map area are never reused.
-        const cellPath = join(cellDir, `${spec.id}${parts ? "-parts" : ""}_${spec.bounds.join("_")}_${g}_${j.r}_${j.c}.json`);
+        const name = `${spec.id}${parts ? "-parts" : ""}_${spec.bounds.join("_")}_${g}_${j.r}_${j.c}.json`;
+        const cellPath = join(cellDir, name);
         const label = `${spec.id} [${j.r + 1}/${g},${j.c + 1}/${g}]`;
+        cells[j.r * g + j.c] = join("cells", name);
         if (existsSync(cellPath)) {
-          const cached = JSON.parse(readFileSync(cellPath, "utf8")) as { elements: Record<string, unknown>[] };
-          console.log(`  [${label}] cached (${cached.elements.length})`);
-          return cached;
+          console.log(`  [${label}] cached`);
+          return;
         }
         const data = await queryOverpass((parts ? partsQuery : tileQuery)(j.cs, j.cw, j.cn, j.ce), label);
         writeFileSync(cellPath, JSON.stringify(data));
+        total += data.elements.length;
         console.log(`  [${label}] fetched +${data.elements.length}`);
-        return data;
       }),
     );
-    for (const data of results) {
-      for (const el of data.elements) {
-        const key = `${el.type}:${el.id}`;
-        if (!byKey.has(key)) byKey.set(key, el);
-      }
-    }
     await sleep(600);
   }
 
-  const payload = JSON.stringify({ elements: [...byKey.values()] });
-  writeFileSync(outPath, payload);
-  console.log(`${spec.id}: saved ${byKey.size} unique elements (${(payload.length / 1048576).toFixed(1)} MB)`);
+  writeFileSync(outPath, JSON.stringify({ bounds: spec.bounds, grid: g, cells }));
+  console.log(`${spec.id}: ${cells.length} cells listed in ${outPath} (${total} elements fetched this run)`);
 }
 
 const outDir = "tmp/osm";
+mkdirSync(outDir, { recursive: true });
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const list = wanted.length ? CITIES.filter((c) => wanted.includes(c.id)) : CITIES;
 for (const spec of list) {
+  await fetchBoundary(spec, outDir);
   await fetchCity(spec, outDir);
   await fetchCity(spec, outDir, true);
 }

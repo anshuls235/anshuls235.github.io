@@ -66,6 +66,8 @@ export interface CityIndex {
     /** Run-length encoded alternating 0 (land) and 1 (sea) runs, starting with 0 */
     rle: number[];
   } | null;
+  /** The city's own boundary, flat [x, z, ...] rings in metres (the map is cut to it). */
+  border?: number[][];
 }
 
 export interface TileBuildingInput {
