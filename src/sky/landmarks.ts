@@ -10,7 +10,7 @@ import { withAtmosphere, type Atmosphere } from "./look";
 import type { CityId, CityLandmark } from "./citydata";
 
 /** Cities that have Blender models, and the file that holds them. */
-const MODELS: Partial<Record<CityId, string>> = { dubai: "landmarks.glb" };
+const MODELS: Partial<Record<CityId, string>> = { dubai: "landmarks.glb", delhi: "landmarks.glb", bengaluru: "landmarks.glb" };
 
 /** Facing of each model (radians about the vertical), from the real buildings. */
 const YAW: Record<string, number> = {
@@ -41,6 +41,11 @@ const KIND: Record<string, Kind> = {
   helipad: "matte",
   sail: "sail",
   coral: "windows",
+  // Delhi and Bengaluru (scripts/blender/india_landmarks.py): stone walls are matte
+  // with floodlights; the government buildings' windowed ranges light up at night
+  rb_windows: "windows",
+  vs_windows: "windows",
+  hc_windows: "windows",
   led: "led",
 };
 
@@ -253,7 +258,7 @@ export async function loadLandmarkModels(base: string, id: CityId, landmarks: Ci
       else if (kind === "sail") m = sailMaterial(atmo);
       else if (kind === "windows") m = windowsMaterial(atmo);
       else if (kind === "led") m = ledMaterial(atmo, cool);
-      else m = matteMaterial(atmo, `matte-${name}`, name === "white" ? 0.5 : name === "teal" ? 0.45 : 0.75);
+      else m = matteMaterial(atmo, `matte-${name}`, name === "white" || name === "marble" ? 0.5 : name === "teal" ? 0.45 : 0.75);
       mats.set(key, m);
     }
     return m;

@@ -44,6 +44,8 @@ export interface CityIndex {
   name: string;
   attribution: string;
   half: [number, number];
+  /** Latitude and longitude of the map's centre (x = 0, z = 0). */
+  origin?: [number, number];
   tileSize: number;
   minTx: number;
   maxTx: number;
