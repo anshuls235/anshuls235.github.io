@@ -150,9 +150,17 @@
 .credits .sky-clock strong {font: 400 48px/0.9 var(--k-serif); font-variant-numeric: tabular-nums;}
 .credits .sky.is-hurry .sky-clock {border-color: #7fdfd4;}
 .credits .sky.is-hurry .sky-clock strong {color: #7fdfd4; animation: sky-hurry 0.5s steps(2) infinite;}
-.credits .sky[data-sky-mode="play"] .sky-meter {--charge: 0.5; position: relative; display: block; width: 120px; height: 4px; margin-top: 8px; border-radius: 4px; background: rgb(255 255 255 / 14%); overflow: hidden;}
-.credits .sky-meter i {position: absolute; inset: 0; background: linear-gradient(90deg, #7fdfd4, #ffb02e); transform-origin: left; transform: scaleX(var(--k-charge)); transition: transform 0.15s linear;}
-.credits .sky[data-sky-mode="play"] .sky-meter-label {display: block; margin-top: 4px; font-size: 10px;}
+.credits .sky[data-sky-mode="play"] .sky-meter {--charge: 1; position: relative; display: block; width: 150px; height: 8px; margin-top: 10px; border-radius: 8px; background: rgb(255 255 255 / 14%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%); overflow: hidden;}
+.credits .sky-meter i {position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #7fdfd4, #ffb02e); transform-origin: left; transform: scaleX(var(--charge)); transition: transform 0.12s linear;}
+.credits .sky[data-sky-mode="play"] .sky-meter-label {display: block; margin-top: 5px; font-size: 10px;}
+.credits .sky-meter-empty {display: none;}
+.credits .sky.is-boost-low .sky-meter i {background: #ffb02e; animation: sky-hurry 0.6s steps(2) infinite;}
+.credits .sky.is-boost-empty .sky-meter {box-shadow: inset 0 0 0 1px #ff6a30;}
+.credits .sky.is-boost-empty .sky-meter-full {display: none;}
+.credits .sky.is-boost-empty .sky-meter-empty {display: inline; color: #ff8a5a;}
+.credits .sky-coach {display: none;}
+.credits .sky[data-sky-mode="play"] .sky-coach {position: absolute; z-index: 5; left: 50%; bottom: 128px; display: block; max-width: min(520px, calc(100% - 40px)); margin: 0; padding: 10px 18px; border: 1px solid rgb(127 223 212 / 45%); border-radius: 16px; background: rgb(9 14 18 / 78%); color: #f2f3ed; font: 500 15px/1.4 var(--k-sans); text-align: center; pointer-events: none; opacity: 0; transform: translate(-50%, 8px); transition: opacity 0.3s ease, transform 0.3s ease;}
+.credits .sky[data-sky-mode="play"] .sky-coach.is-shown {opacity: 1; transform: translate(-50%, 0);}
 .credits .sky.is-boosting .sky-meter i {background: linear-gradient(90deg, #ffb02e, #f2f3ed); box-shadow: 0 0 12px #ffb02e;}
 .credits .sky-bonus {position: absolute; top: calc(100% + 8px); left: 50%; padding: 5px 12px; border-radius: 999px; background: #7cf0b8; color: #06120c; font-size: 12px; font-weight: 700; white-space: nowrap; transform: translateX(-50%); opacity: 0;}
 .credits .sky-bonus[data-kind="bad"] {background: #7fdfd4;}
@@ -205,11 +213,33 @@
   .credits .sky-time {top: 66px; left: auto;}
   .credits .sky-cities button {flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px;}
   .credits .sky[data-sky-mode="play"] .sky-cities {display: none;}
-  .credits .sky[data-sky-mode="play"] .sky-hud {top: auto; bottom: 150px; left: 8px; right: 8px; grid-template-columns: repeat(6, 1fr);}
-  .credits .sky-hud > div {min-width: 0; padding: 6px;}
-  .credits .sky-hud strong {font-size: 19px;}
-  .credits .sky[data-sky-mode="play"] .sky-clock {top: 8px;}
   .credits .sky-help {display: none;}
+}
+/* Phones and small tablets: keep the screen for the city. Readouts sit small in
+   the top corners, and boost is one big thumb button with its charge round it. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .credits .sky[data-sky-mode="play"] .sky-hud {top: 8px; bottom: auto; left: 8px; right: auto; grid-template-columns: 1fr; border-radius: 14px;}
+  .credits .sky-hud > div {display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 5px 10px; border-left: 0; border-top: 1px solid rgb(221 238 233 / 10%);}
+  .credits .sky-hud > div:first-child {border-top: 0;}
+  .credits .sky-hud > div:has([data-hud="combo"]), .credits .sky-hud > div:has([data-hud="alt"]), .credits .sky-hud > div:has([data-hud="vario"]) {display: none;}
+  .credits .sky-hud strong {font-size: 18px;}
+  .credits .sky-hud .mono {font-size: 9px;}
+  .credits .sky-hud [data-hud="rings"] + .mono {display: none;}
+  .credits .sky-chip {top: calc(100% + 6px); font-size: 9px;}
+  .credits .sky-stall {left: 0; right: auto;}
+  .credits .sky[data-sky-mode="play"] .sky-clock {top: 8px; padding: 5px 14px 7px; border-radius: 14px;}
+  .credits .sky-clock strong {font-size: 30px;}
+  .credits .sky[data-sky-mode="play"] .sky-meter {width: 96px; height: 6px; margin-top: 6px;}
+  .credits .sky[data-sky-mode="play"] .sky-meter-label {font-size: 9px; margin-top: 3px;}
+  .credits .sky[data-sky-mode="play"] .sky-controls {top: 8px; right: 8px; bottom: auto; left: auto; flex-direction: column; align-items: stretch; gap: 6px; width: auto; padding: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transform: none;}
+  .credits .sky-controls .button, .credits .sky-cities button, .credits .sky-controls button {min-height: 32px; padding: 0 10px; font-size: 11.5px; background: rgb(9 14 18 / 70%);}
+  .credits .sky-controls .button-primary {background: #7fdfd4;}
+  .credits .sky[data-sky-mode="play"] .sky-controls .sky-boost-button {position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; place-items: center; width: 84px; height: 84px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: conic-gradient(#ffb02e calc(var(--charge, 1) * 360deg), rgb(255 255 255 / 16%) 0); color: #091310; font: 700 13px/1 var(--k-sans); letter-spacing: 0.04em; text-transform: uppercase; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 10px 30px rgb(0 0 0 / 45%);}
+  .credits .sky-boost-button span {display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: #f2f3ed;}
+  .credits .sky.is-boosting .sky-boost-button span {background: #ffb02e; transform: scale(0.94);}
+  .credits .sky.is-boost-empty .sky-boost-button span {background: rgb(242 243 237 / 55%); color: rgb(9 19 16 / 60%);}
+  .credits .sky[data-sky-mode="play"] .sky-coach {bottom: 124px; font-size: 13.5px; padding: 8px 14px;}
+  .credits .sky-credit {right: auto; left: 10px; font-size: 8.5px;}
 }
 @media print {
   .credits .sky {display: none !important;}

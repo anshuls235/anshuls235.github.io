@@ -2,7 +2,7 @@
 // tiled binary city maps (SKY1) + index.json for the glider game.
 // Run: node --import tsx scripts/build-cities.ts <osm-dir> [dubai|bengaluru|delhi]
 // Data © OpenStreetMap contributors, ODbL. The output keeps that attribution.
-import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -52,26 +52,13 @@ interface Spec {
   spawnLatLon: [number, number, number];
   /** Facade styles: 0 glass tower, 1 residential tower, 2 office glass, 3 Indian mid-rise. */
   style: (h: number, area: number, tags: Record<string, string>, r: number) => number;
-  /** Height when OpenStreetMap has none. */
-  fallback: (area: number, tags: Record<string, string>, r: number, lat: number, lon: number) => number;
+  /**
+   * Height for a building that OpenStreetMap gives no height, no floor count, no
+   * tagged building parts and too few tagged neighbours to learn from. Kept low
+   * on purpose: towers come from the data, never from a guess about a place.
+   */
+  fallback: (area: number, tags: Record<string, string>, r: number) => number;
   landmarks: LandmarkSpec[];
-}
-
-/** True when (lat, lon) lies inside one of Dubai's high-rise skyscraper corridors. */
-function inDubaiSkyscraperZone(lat: number, lon: number): number {
-  // Dubai Marina & JBR (supertall cluster)
-  if (lat >= 25.069 && lat <= 25.093 && lon >= 55.128 && lon <= 55.153) return 1.0;
-  // JLT (Jumeirah Lakes Towers)
-  if (lat >= 25.068 && lat <= 25.083 && lon >= 55.138 && lon <= 55.160) return 0.85;
-  // Downtown Dubai & Business Bay
-  if (lat >= 25.180 && lat <= 25.204 && lon >= 55.252 && lon <= 55.284) return 1.0;
-  // Sheikh Zayed Road / DIFC corridor (diagonal spine from Media City to Trade Centre)
-  const t = (lat - 25.09) / (25.204 - 25.09);
-  if (t >= 0 && t <= 1) {
-    const spineLon = 55.155 + t * (55.278 - 55.155);
-    if (Math.abs(lon - spineLon) < 0.008) return 0.8;
-  }
-  return 0;
 }
 
 export const SPECS: Spec[] = [
@@ -81,12 +68,8 @@ export const SPECS: Spec[] = [
     bounds: [25.058, 55.1, 25.204, 55.284],
     spawnLatLon: [25.0755, 55.1315, 44], // Right off JBR/Marina entrance facing NE into Marina supertalls, Palm, Burj Al Arab & Burj Khalifa!
     style: (h, _a, t, r) => (h > 65 ? (r < 0.62 || /office|commercial|hotel/.test(t.building ?? "") ? 0 : 1) : h > 28 ? (r < 0.45 ? 2 : 1) : 1),
-    fallback: (area, t, r, lat, lon) => {
+    fallback: (area, t, r) => {
       if (/house|villa|garage|roof|shed/.test(t.building ?? "")) return 8 + r * 4;
-      const zone = inDubaiSkyscraperZone(lat, lon);
-      if (zone > 0 && area >= 220 && area <= 6500) {
-        return Math.round((85 + r * r * 165) * zone);
-      }
       return area > 2000 ? 22 + r * 35 : area > 800 ? 12 + r * 14 : 8 + r * 6;
     },
     landmarks: [
@@ -106,11 +89,7 @@ export const SPECS: Spec[] = [
     bounds: [12.9, 77.52, 13.05, 77.69],
     spawnLatLon: [12.9742, 77.6055, -72], // MG Road / Chinnaswamy looking straight across Cubbon Park at Red High Court, Vidhana Soudha & UB City!
     style: (h, _a, t, r) => (h > 28 ? (r < 0.65 ? 2 : 0) : /commercial|office|retail/.test(t.building ?? "") && r < 0.5 ? 2 : 3),
-    fallback: (area, t, r, lat, lon) => {
-      const cbd = lat >= 12.966 && lat <= 12.984 && lon >= 77.592 && lon <= 77.620;
-      if (cbd && (/office|commercial|hotel/.test(t.building ?? "") || area > 1400)) return 32 + r * 48;
-      return area > 2200 ? 18 + r * 22 : area > 550 ? 10 + r * 11 : 6 + r * 6;
-    },
+    fallback: (area, _t, r) => (area > 2200 ? 18 + r * 22 : area > 550 ? 10 + r * 11 : 6 + r * 6),
     landmarks: [
       { name: "Vidhana Soudha", lat: 12.9796, lon: 77.5907, height: 52, radius: 75, kind: "vidhana", color: 0xf0eadc, yaw: 0.35 },
       { name: "Karnataka High Court", lat: 12.9776, lon: 77.5928, height: 24, radius: 58, kind: "highcourt", color: 0xb83b2b, yaw: 0.35 },
@@ -125,11 +104,7 @@ export const SPECS: Spec[] = [
     bounds: [28.535, 77.13, 28.685, 77.3],
     spawnLatLon: [28.6126, 77.2368, -88], // East of India Gate looking straight through the Arch down Kartavya Path to Rashtrapati Bhavan & CP!
     style: (h, _a, t, r) => (h > 30 ? (r < 0.7 ? 2 : 0) : /commercial|office/.test(t.building ?? "") && r < 0.45 ? 2 : r < 0.35 ? 1 : 3),
-    fallback: (area, t, r, lat, lon) => {
-      const cp = Math.hypot(lat - 28.6315, lon - 77.2197) < 0.012;
-      if (cp && area > 900) return 22 + r * 38;
-      return /office|commercial/.test(t.building ?? "") || area > 2800 ? 22 + r * 28 : area > 850 ? 12 + r * 12 : 8 + r * 6;
-    },
+    fallback: (area, t, r) => (/office|commercial/.test(t.building ?? "") || area > 2800 ? 22 + r * 28 : area > 850 ? 12 + r * 12 : 8 + r * 6),
     landmarks: [
       { name: "India Gate", lat: 28.6129, lon: 77.2295, height: 44, radius: 28, kind: "indiagate", color: 0xd99b66 },
       { name: "Rashtrapati Bhavan", lat: 28.6143, lon: 77.1994, height: 58, radius: 95, kind: "rashtrapati", color: 0xc97b53 },
@@ -176,6 +151,70 @@ function area(ring: number[][]) {
     a += x1 * z2 - x2 * z1;
   }
   return a / 2;
+}
+
+/** Height that OpenStreetMap states for a building or part, from its height or floor count. */
+export function taggedHeight(t: Record<string, string>) {
+  const h = metres(t.height);
+  if (Number.isFinite(h) && h > 2) return h;
+  const levels = Number(t["building:levels"]);
+  if (levels > 0) return levels * 3.4 + 3 + (Number(t["roof:levels"]) > 0 ? Number(t["roof:levels"]) * 2.5 : 0);
+  return NaN;
+}
+
+function insideRing(x: number, z: number, ring: number[][]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Building types that stay low whatever stands around them. */
+const LOW_TYPES = /^(house|detached|semidetached_house|terrace|villa|bungalow|garage|garages|shed|hut|cabin|warehouse|industrial|retail|supermarket|school|kindergarten|mosque|church|temple|service|kiosk|carport|farm_auxiliary|static_caravan)$/;
+
+/**
+ * Learns heights from the map data itself. Tagged building parts give an outline
+ * its real height, and an untagged building takes the median height of tagged
+ * buildings of a similar footprint within 180 m.
+ */
+export class HeightModel {
+  private cell = 180;
+  private known = new Map<string, { x: number; z: number; h: number; a: number }[]>();
+  private parts = new Map<string, { x: number; z: number; h: number }[]>();
+  private key(x: number, z: number) {
+    return `${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`;
+  }
+  addKnown(x: number, z: number, h: number, a: number) {
+    const k = this.key(x, z);
+    (this.known.get(k) ?? this.known.set(k, []).get(k)!).push({ x, z, h, a });
+  }
+  addPart(x: number, z: number, h: number) {
+    const k = this.key(x, z);
+    (this.parts.get(k) ?? this.parts.set(k, []).get(k)!).push({ x, z, h });
+  }
+  private near<T extends { x: number; z: number }>(grid: Map<string, T[]>, x0: number, z0: number, x1: number, z1: number) {
+    const out: T[] = [];
+    for (let i = Math.floor(x0 / this.cell); i <= Math.floor(x1 / this.cell); i++)
+      for (let j = Math.floor(z0 / this.cell); j <= Math.floor(z1 / this.cell); j++) out.push(...(grid.get(`${i},${j}`) ?? []));
+    return out;
+  }
+  /** Tallest tagged part standing inside the outline, or NaN. */
+  partsHeight(ring: number[][], x0: number, z0: number, x1: number, z1: number) {
+    let best = NaN;
+    for (const p of this.near(this.parts, x0, z0, x1, z1)) if (insideRing(p.x, p.z, ring) && !(p.h <= best)) best = p.h;
+    return best;
+  }
+  /** Median height of tagged neighbours with a similar footprint, or NaN when fewer than three. */
+  neighbourHeight(x: number, z: number, a: number) {
+    const r = this.cell;
+    const hs = this.near(this.known, x - r, z - r, x + r, z + r)
+      .filter((b) => Math.hypot(b.x - x, b.z - z) <= r && b.a >= a / 3 && b.a <= a * 3)
+      .map((b) => b.h)
+      .sort((p, q) => p - q);
+    return hs.length >= 3 ? hs[hs.length >> 1] : NaN;
+  }
 }
 
 /** Ramer–Douglas–Peucker in metres. */
@@ -489,6 +528,9 @@ export function planObstacles(allBuildings: FlightBuilding[]): number[] {
 
 function build(spec: Spec, dir: string) {
   const raw = JSON.parse(readFileSync(join(dir, `${spec.id}.json`), "utf8")) as { elements: Element[] };
+  const partsPath = join(dir, `${spec.id}-parts.json`);
+  const partEls = existsSync(partsPath) ? (JSON.parse(readFileSync(partsPath, "utf8")) as { elements: Element[] }).elements : [];
+  if (!partEls.length) console.warn(`${spec.id}: no ${spec.id}-parts.json, so towers mapped as building parts keep their outline height`);
   const [s, w, n, e] = spec.bounds;
   const lat0 = (s + n) / 2;
   const lon0 = (w + e) / 2;
@@ -585,6 +627,33 @@ function build(spec: Spec, dir: string) {
     });
   }
 
+  // First pass: what the data says about heights.
+  const heights = new HeightModel();
+  const centre = (ring: number[][]) => ring.reduce((c, [x, z]) => [c[0] + x / ring.length, c[1] + z / ring.length], [0, 0]);
+  for (const el of partEls) {
+    const h = taggedHeight(el.tags ?? {});
+    if (!(h > 2)) continue;
+    for (const g of rings(el)) {
+      const ring = closedRing(g);
+      if (ring.length < 3) continue;
+      const [x, z] = centre(ring);
+      heights.addPart(x, z, h);
+      heights.addKnown(x, z, h, Math.abs(area(ring)));
+    }
+  }
+  for (const el of raw.elements) {
+    const t = el.tags ?? {};
+    const h = t.building ? taggedHeight(t) : NaN;
+    if (!(h > 2)) continue;
+    for (const g of rings(el)) {
+      const ring = closedRing(g);
+      if (ring.length < 3) continue;
+      const [x, z] = centre(ring);
+      heights.addKnown(x, z, h, Math.abs(area(ring)));
+    }
+  }
+  const counts = { tagged: 0, parts: 0, neighbours: 0, fallback: 0 };
+
   for (const el of raw.elements) {
     const t = el.tags ?? {};
     if (t.building) {
@@ -607,8 +676,26 @@ function build(spec: Spec, dir: string) {
         if (clearLandmarks.some((lm) => Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
 
         const r = hash(String(g[0].lat) + String(g[0].lon));
-        const tagged = metres(t.height) || (Number(t["building:levels"]) ? Number(t["building:levels"]) * 3.4 + 3 : NaN);
-        const h = Math.round(Math.min(500, Number.isFinite(tagged) && tagged > 2 ? tagged : spec.fallback(a, t, r, g[0].lat, g[0].lon)));
+        const tagged = taggedHeight(t);
+        const fromParts = heights.partsHeight(ring, x0, z0, x1, z1);
+        let raw: number;
+        if (fromParts > 2 && !(tagged >= fromParts)) {
+          raw = fromParts;
+          counts.parts++;
+        } else if (tagged > 2) {
+          raw = tagged;
+          counts.tagged++;
+        } else {
+          const nb = LOW_TYPES.test(t.building) ? NaN : heights.neighbourHeight(cx, cz, a);
+          if (nb > 2) {
+            raw = nb * (0.85 + r * 0.3);
+            counts.neighbours++;
+          } else {
+            raw = spec.fallback(a, t, r);
+            counts.fallback++;
+          }
+        }
+        const h = Math.round(Math.min(500, raw));
         tallest = Math.max(tallest, h);
         const style = spec.style(h, a, t, r);
         const roofType = h > 55 ? 1 : 0; // parapet/stepped roof on towers
@@ -858,6 +945,7 @@ function build(spec: Spec, dir: string) {
   }
   index.postcards = postcards.map((p) => ({ name: p.name, x: p.x, z: p.z, radius: p.radius, height: p.height, kind: p.kind }));
 
+  console.log(`${spec.id} heights: ${counts.tagged} tagged, ${counts.parts} from building parts, ${counts.neighbours} from tagged neighbours, ${counts.fallback} low default`);
   const indexJson = JSON.stringify(index);
   writeFileSync(join(outDir, "index.json"), indexJson);
   const indexGz = gzipSync(indexJson, { level: 9 }).length;

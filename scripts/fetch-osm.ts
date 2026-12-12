@@ -76,8 +76,19 @@ function tileQuery(s: number, w: number, n: number, e: number): string {
 out tags geom;`;
 }
 
-async function fetchCity(spec: CityBounds, outDir: string) {
-  const outPath = join(outDir, `${spec.id}.json`);
+/** Building parts carry the real heights of many towers whose outline has none. */
+function partsQuery(s: number, w: number, n: number, e: number): string {
+  const b = `${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}`;
+  return `[out:json][timeout:35];
+(
+  way["building:part"](${b});
+  relation["building:part"](${b});
+);
+out tags geom;`;
+}
+
+async function fetchCity(spec: CityBounds, outDir: string, parts = false) {
+  const outPath = join(outDir, `${spec.id}${parts ? "-parts" : ""}.json`);
   if (existsSync(outPath) && !process.argv.includes("--force")) {
     console.log(`${spec.id}: already exists at ${outPath}`);
     return;
@@ -104,7 +115,7 @@ async function fetchCity(spec: CityBounds, outDir: string) {
     }
   }
 
-  console.log(`Fetching ${spec.id} (${g}×${g} = ${jobs.length} cells)…`);
+  console.log(`Fetching ${spec.id}${parts ? " building parts" : ""} (${g}×${g} = ${jobs.length} cells)…`);
   const byKey = new Map<string, Record<string, unknown>>();
 
   // Process 2 cells at a time
@@ -113,14 +124,14 @@ async function fetchCity(spec: CityBounds, outDir: string) {
     const results = await Promise.all(
       batch.map(async (j) => {
         // The bounds are in the name, so cells from an older map area are never reused.
-        const cellPath = join(cellDir, `${spec.id}_${spec.bounds.join("_")}_${g}_${j.r}_${j.c}.json`);
+        const cellPath = join(cellDir, `${spec.id}${parts ? "-parts" : ""}_${spec.bounds.join("_")}_${g}_${j.r}_${j.c}.json`);
         const label = `${spec.id} [${j.r + 1}/${g},${j.c + 1}/${g}]`;
         if (existsSync(cellPath)) {
           const cached = JSON.parse(readFileSync(cellPath, "utf8")) as { elements: Record<string, unknown>[] };
           console.log(`  [${label}] cached (${cached.elements.length})`);
           return cached;
         }
-        const data = await queryOverpass(tileQuery(j.cs, j.cw, j.cn, j.ce), label);
+        const data = await queryOverpass((parts ? partsQuery : tileQuery)(j.cs, j.cw, j.cn, j.ce), label);
         writeFileSync(cellPath, JSON.stringify(data));
         console.log(`  [${label}] fetched +${data.elements.length}`);
         return data;
@@ -145,4 +156,5 @@ const wanted = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const list = wanted.length ? CITIES.filter((c) => wanted.includes(c.id)) : CITIES;
 for (const spec of list) {
   await fetchCity(spec, outDir);
+  await fetchCity(spec, outDir, true);
 }

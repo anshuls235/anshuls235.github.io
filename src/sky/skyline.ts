@@ -8,7 +8,7 @@ import { withAtmosphere, type Atmosphere } from "./look";
 import { ROOF_LIN, WALL_LIN } from "./tile-geom";
 import type { CityId, CityIndex } from "./citydata";
 
-const FILES: Partial<Record<CityId, string>> = { dubai: "skyline.bin" };
+const FILES: Partial<Record<CityId, string>> = { dubai: "skyline.bin", delhi: "skyline.bin", bengaluru: "skyline.bin" };
 const STRIDE = 24;
 
 export interface Skyline {

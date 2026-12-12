@@ -47,8 +47,8 @@ const LOOK: Record<
 > = {
   // Dubai: a clear mid-afternoon sun over pale sand, and the Gulf's shallow turquoise.
   dubai: { sun: [30, 250], groundDay: 0xd9c49c, groundNight: 0x1a1d2c, fog: 0.00006, falloff: 0.0009, water: 0x1a8b94, waterNight: 0x06141f, turbidity: 2.6, rayleigh: 1.4, mie: 0.004, sunColor: 0xffdcb4 },
-  bengaluru: { sun: [17, 235], groundDay: 0x8f8a72, groundNight: 0x171c28, fog: 0.00008, falloff: 0.0011, water: 0x2c4f48, waterNight: 0x060d18, turbidity: 2.6, rayleigh: 1.9, mie: 0.004 },
-  delhi: { sun: [13, 228], groundDay: 0xb09e7e, groundNight: 0x1c1a28, fog: 0.00011, falloff: 0.0010, water: 0x3a5550, waterNight: 0x07101a, turbidity: 4.5, rayleigh: 1.3, mie: 0.006 },
+  bengaluru: { sun: [17, 235], groundDay: 0x9e947c, groundNight: 0x171c28, fog: 0.000052, falloff: 0.0011, water: 0x2c4f48, waterNight: 0x060d18, turbidity: 2.6, rayleigh: 1.9, mie: 0.004 },
+  delhi: { sun: [13, 228], groundDay: 0xb8a585, groundNight: 0x1c1a28, fog: 0.00007, falloff: 0.0010, water: 0x3a5550, waterNight: 0x07101a, turbidity: 4.5, rayleigh: 1.3, mie: 0.006 },
 };
 
 function seeded(seed: number) {
@@ -496,7 +496,7 @@ function createTileGroundMask(index: City["index"]): TileGroundMask {
   };
 }
 
-function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask: TileGroundMask | null, tileSize: number) {
+function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask: TileGroundMask | null, tileSize: number, overviewUrl?: string) {
   const look = LOOK[city.data.id];
   const [hx, hz] = city.data.half;
   const disposables: { dispose(): void }[] = [];
@@ -554,7 +554,7 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
         // so at a low angle narrow water (a frond gap, a marina) blurs into sand
         // bars across the sea. There it is sampled by the short axis instead, which
         // keeps the coast where the tile has it.
-        if (!tileMask) return;
+        if (!tileMask || !alphaMap) return;
         const u = tileMask.tex.userData as { minTx: number; minTz: number; cols: number; rows: number };
         shader.uniforms.uTileMask = { value: tileMask.tex };
         shader.uniforms.uTileInfo = { value: new THREE.Vector4(u.minTx, u.minTz, u.cols, u.rows) };
@@ -641,13 +641,45 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
     group.add(new THREE.Mesh(geo, surroundMat));
   }
 
+  // Inland cities lay a picture of the whole map under the streamed tiles,
+  // painted from those tiles, so past the loaded area the city still reads as
+  // streets, parks and rooftops rather than bare earth.
+  let nightNow = night;
+  let hasOverview = false;
+  const baseColour = () => (hasOverview ? (nightNow ? 0x22252f : 0xffffff) : nightNow ? look.groundNight : look.groundDay);
+  if (overviewUrl && !city.sea) {
+    new THREE.TextureLoader().load(overviewUrl, (tex) => {
+      if (disposed) return tex.dispose();
+      keep(tex);
+      const idx = city.index;
+      const ts = idx.tileSize;
+      const minX = idx.minTx * ts;
+      const maxZ = (idx.maxTz + 1) * ts;
+      const w = (idx.maxTx - idx.minTx + 1) * ts;
+      const h = (idx.maxTz - idx.minTz + 1) * ts;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.repeat.set((2 * hx) / w, (2 * hz) / h);
+      tex.offset.set((-hx - minX) / w, (maxZ - hz) / h);
+      baseMat.map = tex;
+      baseMat.needsUpdate = true;
+      hasOverview = true;
+      baseMat.color.setHex(baseColour());
+    });
+  }
+  let disposed = false;
+
   return {
     group,
     setNight(isNight: boolean) {
-      baseMat.color.setHex(isNight ? look.groundNight : look.groundDay);
+      nightNow = isNight;
+      baseMat.color.setHex(baseColour());
       surroundMat.color.setHex(isNight ? look.groundNight : look.groundDay);
     },
-    dispose: () => disposables.forEach((d) => d.dispose()),
+    dispose: () => {
+      disposed = true;
+      disposables.forEach((d) => d.dispose());
+    },
   };
 }
 
@@ -686,7 +718,7 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
   const palette = palm
     ? [0x587a36, 0x65883e, 0x4e6e2e, 0x60823a, 0x537331, 0x6a8d42, 0x587a36, 0x62853c]
     : cityId === "bengaluru"
-      ? [0x2d6928, 0x3b7a31, 0x488435, 0x265c23, 0x558d3c, 0x34722c, 0xd94826, 0x8856e6]
+      ? [0x2d6928, 0x3b7a31, 0x488435, 0x265c23, 0x558d3c, 0x34722c, 0xc4562f, 0x9a7cc9]
       : [0x356b2a, 0x447a32, 0x518236, 0x2d5c24, 0x5e8a3b, 0x3d722e, 0x4b7d34, 0xd49b28];
 
   return {
@@ -1141,7 +1173,7 @@ export async function buildWorld(
 
   const tileGroundMask = createTileGroundMask(city.index);
   keep(tileGroundMask.tex);
-  const baseGround = keep(createBaseGround(city, night, atmo, tileGroundMask, tileSize));
+  const baseGround = keep(createBaseGround(city, night, atmo, tileGroundMask, tileSize, id === "dubai" ? undefined : `${base}assets/sky/${id}/overview.jpg`));
   baseGround.group.traverse((o) => {
     o.renderOrder = -2;
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;

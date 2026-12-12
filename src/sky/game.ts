@@ -175,6 +175,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const pointerDistance = q("[data-sky-pointer-distance]");
   const soundButton = q<HTMLButtonElement>("[data-sky-sound]");
   const meter = q("[data-sky-meter]");
+  const coach = q("[data-sky-coach]");
+  const boostRing = q("[data-sky-boost]");
   const streakUnit = hud.get("rings")?.nextElementSibling;
   let streak = 0;
   let flightStreak = 0;
@@ -222,7 +224,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let muted = stored("sky-muted") === 1;
 
   // Boost, combos, near-miss skims and updrafts
-  let boost = 0.7; // 0…1 of the booster's charge (a full tank lasts ~6 s)
+  let boost = 1; // 0…1 of the booster's charge (a full tank lasts ~7 s)
   let boosting = false;
   let lowTime = 0;
   let gust = 0; // seconds of updraft left
@@ -231,7 +233,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let ringPoints = 0;
   let skimCooldown = 0;
   let skimTick = 0;
-  const BOOST_THRUST = 300; // newtons at low speed, tapering to nothing near 200 km/h
+  const BOOST_THRUST = 430; // newtons at low speed, tapering to nothing near 240 km/h
+  const BOOST_KICK = 6; // m/s added along the nose the moment the booster lights
+  let emptyNagAt = -10;
   const multiplier = () => Math.min(5, 1 + Math.floor(combo / 3));
 
   // The course
@@ -251,6 +255,30 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     bonus.classList.remove("is-shown");
     void bonus.offsetWidth;
     bonus.classList.add("is-shown");
+  };
+
+  // A few one-time hints, each shown once in this browser, at the moment it helps.
+  const coached = new Set<string>(((): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem("sky-coach") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  })());
+  let coachUntil = 0;
+  const touchFirst = matchMedia("(pointer: coarse)").matches;
+  const hint = (key: string, text: string, seconds = 4.5, again = false) => {
+    if (!coach || (!again && coached.has(key)) || elapsed < coachUntil - 1) return;
+    coached.add(key);
+    try {
+      localStorage.setItem("sky-coach", JSON.stringify([...coached]));
+    } catch {
+      /* private mode: hints simply show again next time */
+    }
+    coach.textContent = text;
+    coach.classList.add("is-shown");
+    coachUntil = elapsed + seconds;
+    say(text);
   };
 
   const cityData = (id: CityId) => loadCity(options.base, id);
@@ -467,7 +495,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     flightTime = 0;
     contrails.reset();
     clock = START_TIME;
-    boost = 0.7;
+    boost = 1;
     boosting = false;
     lowTime = 0;
     gust = 0;
@@ -581,8 +609,24 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     }
     // A booster's push fades as airspeed builds (like a propeller's), so the dash
     // tops out around 200 km/h instead of running away.
-    glider.controls.thrust = firing ? BOOST_THRUST * Math.max(0, 1 - glider.telemetry.airspeed / 58) : 0;
-    if (firing && !boosting) sound?.boost(true);
+    glider.controls.thrust = firing ? BOOST_THRUST * Math.max(0, 1 - glider.telemetry.airspeed / 66) : 0;
+    if (firing && !boosting) {
+      sound?.boost(true);
+      // A shove the moment it lights, so a tap is felt at once, not seconds later.
+      const bq = glider.body.quaternion;
+      tmp.set(0, 0, -1).applyQuaternion(new THREE.Quaternion(bq.x, bq.y, bq.z, bq.w));
+      const kickNow = BOOST_KICK * Math.min(1, boost / 0.15);
+      glider.body.velocity.x += tmp.x * kickNow;
+      glider.body.velocity.y += tmp.y * kickNow;
+      glider.body.velocity.z += tmp.z * kickNow;
+      kick = Math.max(kick, 0.7);
+    }
+    const wantsBoost = keys.has(" ") || keys.has("Shift") || boostHeld;
+    if (wantsBoost && boost <= 0 && mode === "play" && elapsed - emptyNagAt > 3) {
+      emptyNagAt = elapsed;
+      flash("Boost empty: grab amber orbs", "bad");
+      hint("empty", "Out of boost. Amber orbs, rings and close shaves refill it.");
+    }
     if (!firing && boosting) sound?.boost(false);
     boosting = firing;
   }
@@ -634,7 +678,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (p.y < 0.8) return crash(city.isWater(p.x, p.z) ? "Splashed down" : "Touched down");
     if (Math.abs(p.x) > city.data.half[0] + 1500 || Math.abs(p.z) > city.data.half[1] + 1500) return crash("Flew off the map");
     if (mode !== "play") return;
-    if (boosting) boost = Math.max(0, boost - dt * 0.16);
+    if (boosting) boost = Math.max(0, boost - dt * 0.14);
     gust = Math.max(0, gust - dt);
     if (combo > 0) {
       comboTimer -= dt;
@@ -782,7 +826,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     camWantPos.y += attract ? 4 : 3;
     // Subtle camera shake when firing the booster
     if (boosting && !crashed && !attract) {
-      const amp = 0.14;
+      const amp = 0.22;
       camWantPos.x += Math.sin(elapsed * 53) * amp;
       camWantPos.y += Math.cos(elapsed * 67) * amp;
     }
@@ -812,7 +856,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     }
     // Speed widens the view.
     kick = Math.max(0, kick - dt * 1.8);
-    const fov = pin ? pin.fov : clamp(60 + (speed - 20) * 0.6 + (boosting ? 8 : 0), 56, 88) + kick * 7 + (viewWidth < viewHeight ? 12 : 0);
+    const fov = pin ? pin.fov : clamp(60 + (speed - 20) * 0.6 + (boosting ? 14 : 0), 56, 94) + kick * 7 + (viewWidth < viewHeight ? 12 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * ease(5);
       camera.updateProjectionMatrix();
@@ -892,7 +936,20 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     root.classList.toggle("is-hurry", mode === "play" && clock < 10 && !crashed);
     root.classList.toggle("is-boosting", boosting && !crashed);
     root.classList.toggle("is-gusting", gust > 0 && !crashed);
-    if (meter) meter.style.setProperty("--charge", boost.toFixed(3));
+    const charge = boost.toFixed(3);
+    if (meter) meter.style.setProperty("--charge", charge);
+    if (boostRing) boostRing.style.setProperty("--charge", charge);
+    root.classList.toggle("is-boost-empty", mode === "play" && boost <= 0.02);
+    root.classList.toggle("is-boost-low", mode === "play" && boost > 0.02 && boost < 0.25);
+    if (coach && coach.classList.contains("is-shown") && elapsed > coachUntil) coach.classList.remove("is-shown");
+    // Hints for a first flight.
+    if (mode === "play" && countdown <= 0 && !crashed) {
+      if (flightTime > 0.3 && flightTime < 6) hint("steer", touchFirst ? "Drag anywhere to steer. Follow the arrow to the next ring." : "Steer with the arrow keys or the mouse. Follow the arrow to the next ring.");
+      else if (flightTime > 7 && ringsPassed >= 1) hint("boost", touchFirst ? "Hold the Boost button for a burst of speed." : "Hold Space for a burst of speed. The bar under the clock shows what is left.");
+      if (flightTime > 6 && gates[0]?.gate.kind === "speed") hint("speed", "Gold ring: cross it above 110 km/h. Boost into it!");
+      if (t.stalled) hint("stall", "Too slow. Push the nose down a little to pick up speed.");
+      if (flightTime > 6 && gates[0]?.gate.kind === "climb") hint("climb", "Mint ring: circle inside the rising air to climb, then fly through.");
+    }
     set("combo", `×${multiplier()}`);
     if (count) {
       const n = Math.ceil(countdown);

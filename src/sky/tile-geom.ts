@@ -133,6 +133,27 @@ const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLi
   },
 };
 
+/** Tree canopy painted into the ground of the green cities (none for Dubai's desert). */
+const CANOPY: Record<CityId, { leaf: string[]; light: string; shadow: string; parkSpacing: number; streetSpacing: number; streetFill: number } | null> = {
+  dubai: null,
+  bengaluru: {
+    leaf: ["#2c5a26", "#335f2a", "#3a6a2e", "#28532a", "#406f33", "#2f6230"],
+    light: "rgba(150, 190, 110, 0.35)",
+    shadow: "rgba(18, 26, 14, 0.45)",
+    parkSpacing: 6.5,
+    streetSpacing: 10,
+    streetFill: 0.8,
+  },
+  delhi: {
+    leaf: ["#3a5f2c", "#43682f", "#4b7034", "#365a2a", "#516f37", "#3f6430"],
+    light: "rgba(170, 190, 120, 0.3)",
+    shadow: "rgba(30, 30, 18, 0.42)",
+    parkSpacing: 7.5,
+    streetSpacing: 13,
+    streetFill: 0.6,
+  },
+};
+
 function seeded(seed: number) {
   let s = (Math.abs(seed) % 2147483646) || 1;
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -521,7 +542,7 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
  * Gives smooth intersections, kerbs, green parks, beaches, railway sleepers, baked building
  * drop-shadows (replacing expensive PCFSoftShadowMap!), and razor-sharp water/canal cutouts.
  */
-function paintTileGroundBitmaps(
+export function paintTileGroundBitmaps(
   tile: DecodedTile,
   cityId: CityId,
   tileSize: number,
@@ -567,6 +588,76 @@ function paintTileGroundBitmaps(
 
   for (const ring of tile.sand) fillRing(ring, palette.sand);
   tile.green.forEach((ring, i) => fillRing(ring, i & 1 ? palette.parkA : palette.parkB));
+
+  // Tree canopy seen from above. Bengaluru and Delhi are green cities from the
+  // air: parks read as woods and side streets sit under trees, not as flat
+  // paint on bare earth. Each crown is a small disc with its shadow cast away
+  // from the low sun, so the woods keep some depth from height.
+  const canopy = CANOPY[cityId];
+  if (canopy) {
+    const crownScale = lod === 0 ? 1 : lod === 1 ? 1.6 : 2.4;
+    let budget = lod === 0 ? 14000 : lod === 1 ? 4000 : 1200;
+    const crown = (x: number, z: number, r: number) => {
+      g.fillStyle = canopy.shadow;
+      g.beginPath();
+      g.ellipse(x + r * 0.45, z - r * 0.3, r * 1.05, r * 0.9, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = canopy.leaf[(rand() * canopy.leaf.length) | 0];
+      g.beginPath();
+      g.arc(x, z, r, 0, Math.PI * 2);
+      g.fill();
+      if (lod === 0) {
+        g.fillStyle = canopy.light;
+        g.beginPath();
+        g.arc(x - r * 0.3, z + r * 0.25, r * 0.45, 0, Math.PI * 2);
+        g.fill();
+      }
+      budget--;
+    };
+    for (const ring of tile.green) {
+      if (budget <= 0 || ring.length < 6) break;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < ring.length; i += 2) {
+        if (ring[i] < x0) x0 = ring[i]; if (ring[i] > x1) x1 = ring[i];
+        if (ring[i + 1] < z0) z0 = ring[i + 1]; if (ring[i + 1] > z1) z1 = ring[i + 1];
+      }
+      const area = (x1 - x0) * (z1 - z0);
+      if (area < 150) continue;
+      g.save();
+      g.beginPath();
+      g.moveTo(ring[0], ring[1]);
+      for (let i = 2; i < ring.length; i += 2) g.lineTo(ring[i], ring[i + 1]);
+      g.closePath();
+      g.clip();
+      const step = canopy.parkSpacing * crownScale;
+      const n = Math.min(budget, Math.floor(area / (step * step)));
+      for (let k = 0; k < n; k++) {
+        crown(x0 + rand() * (x1 - x0), z0 + rand() * (z1 - z0), (2.6 + rand() * 2.6) * crownScale);
+      }
+      g.restore();
+    }
+    // Street trees along the smaller roads, just beyond the kerb.
+    if (lod < 2) {
+      for (const r of tile.roads) {
+        if (budget <= 0) break;
+        if (r.kind === 2) continue;
+        const pts = r.points;
+        const spacing = canopy.streetSpacing * crownScale;
+        for (let i = 0; i + 3 < pts.length && budget > 0; i += 2) {
+          const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1];
+          const len = Math.hypot(dx, dz);
+          if (len < 1) continue;
+          const nx = -dz / len, nz = dx / len;
+          for (let s = rand() * spacing; s < len && budget > 0; s += spacing) {
+            if (rand() > canopy.streetFill) continue;
+            const side = rand() < 0.5 ? -1 : 1;
+            const off = r.width * 0.5 + 2.5 + rand() * 2;
+            crown(pts[i] + (dx * s) / len + nx * off * side, pts[i + 1] + (dz * s) / len + nz * off * side, (2.4 + rand() * 2.2) * crownScale);
+          }
+        }
+      }
+    }
+  }
 
   // Roads: smooth kerb shoulder -> dark asphalt -> median / dashed white lane lines
   g.lineCap = "round";
@@ -835,7 +926,7 @@ export function buildTileGeometry(
 
   // ---------- Trees (lush Garden City canopy in Bengaluru, Lutyens avenues in Delhi, palms in Dubai) ----------
   const rand = seeded(tile.tx * 73856093 ^ tile.tz * 19349663 ^ cityId.length * 83492791);
-  const maxTrees = cityId === "bengaluru" ? 360 : cityId === "delhi" ? 260 : 140;
+  const maxTrees = cityId === "bengaluru" ? 560 : cityId === "delhi" ? 400 : 140;
   const treeSpots: number[] = [];
 
   const clearOfBuildings = (x: number, z: number) => {
@@ -853,7 +944,7 @@ export function buildTileGeometry(
       if (ring[i] < x0) x0 = ring[i]; if (ring[i] > x1) x1 = ring[i];
       if (ring[i + 1] < z0) z0 = ring[i + 1]; if (ring[i + 1] > z1) z1 = ring[i + 1];
     }
-    const count = Math.min(95, Math.floor(((x1 - x0) * (z1 - z0)) / (cityId === "dubai" ? 1400 : 420)));
+    const count = Math.min(cityId === "dubai" ? 95 : 200, Math.floor(((x1 - x0) * (z1 - z0)) / (cityId === "dubai" ? 1400 : 300)));
     for (let k = 0; k < count && treeSpots.length / 5 < maxTrees * 0.68; k++) {
       const x = x0 + rand() * (x1 - x0);
       const z = z0 + rand() * (z1 - z0);
