@@ -44,10 +44,13 @@ const KIND: Record<string, Kind> = {
   led: "led",
 };
 
+/** Glass whose frame is light stone rather than metal (linear colour). */
+const STONE_FRAME: Record<string, string> = { glass_blue: "vec3(0.74, 0.64, 0.5)" };
+
 /** Fin width, fin spacing, floor height (m) per glass. */
 const FACADE: Record<string, [number, number, number]> = {
   bk_glass: [0.35, 1.6, 3.9],
-  glass_blue: [0.3, 1.5, 3.6],
+  glass_blue: [0.95, 3.0, 3.6], // Princess Tower: a deep stone grid round each window
   glass_bronze: [0.35, 1.5, 3.7],
   cayan: [0.5, 3.0, 3.6],
 };
@@ -92,6 +95,7 @@ function patch(material: THREE.MeshStandardMaterial, atmo: Atmosphere, key: stri
 
 function glassMaterial(atmo: Atmosphere, name: string) {
   const [finW, finGap, floorH] = FACADE[name];
+  const stone = STONE_FRAME[name];
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.82 });
   const f = (v: number) => v.toFixed(3);
   return patch(m, atmo, `glass-${name}`, (shader) => {
@@ -100,13 +104,14 @@ function glassMaterial(atmo: Atmosphere, name: string) {
         "#include <color_fragment>",
         `#include <color_fragment>
         float fins = bars(vMetre.x, ${f(finGap)}, ${f(finW)});
-        float floors = bars(vMetre.y, ${f(floorH)}, 0.5);
+        float floors = bars(vMetre.y, ${f(floorH)}, ${stone ? "1.0" : "0.5"});
         float frame = max(fins, floors);
         vec3 glassCol = diffuseColor.rgb;
-        diffuseColor.rgb = mix(glassCol * 0.78, glassCol * 1.3 + 0.04, frame);`,
+        // At night the glass mirrors only a dark sky: no brighter than the towers round it.
+        diffuseColor.rgb = mix(glassCol * 0.78 * (1.0 - uNight * 0.6), ${stone ? `${stone} * clamp(glassCol.b / 0.42, 0.4, 1.1) * (1.0 - uNight * 0.7)` : "glassCol * 1.3 + 0.04"}, frame);`,
       )
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.42, frame);")
-      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.55, frame);")
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${stone ? "0.8" : "0.42"}, frame);`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, ${stone ? "0.0" : "0.55"}, frame);`)
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>

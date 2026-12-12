@@ -202,8 +202,11 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
             vec2 f = fract(m / cell);
             float pane = step(0.18, f.x) * step(f.x, 0.86) * step(0.22, f.y) * step(f.y, 0.8);
             float lit = step(1.0 - share, sHash(id + vSSeed * 91.0)) * pane;
-            float far = smoothstep(0.2, 0.8, max(fwidth(m.x) / cell.x, fwidth(m.y) / cell.y));
-            lit = mix(lit, share * 0.4, far);
+            float far = smoothstep(0.25, 0.75, max(fwidth(m.x) / cell.x, fwidth(m.y) / cell.y));
+            // Far off, a tower is a dark mass with a faint warm glow, some busier
+            // than others: spread evenly at full strength, the glow made every
+            // stand-in read as a pale grey box against the darker detailed city.
+            lit = mix(lit, share * 0.1 * mix(0.3, 1.0, fract(vSSeed * 29.0)), far);
             float tint = sHash(id + 5.0);
             vec3 warm = mix(vec3(1.0, 0.64, 0.32), vec3(0.95, 0.85, 0.7), tint);
             totalEmissiveRadiance += (warm * lit * 0.55 + vec3(0.012, 0.018, 0.03) * (1.0 - vSRoof)) * uNight;

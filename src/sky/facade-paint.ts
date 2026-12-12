@@ -81,11 +81,21 @@ export function paintFacades(): Uint8Array<ArrayBuffer> {
     });
     const lit = (busy: boolean) =>
       paint(() => {
+        let run: [number, number] | null = null;
         for (let cy = 0; cy < CELLS; cy++) {
           if (layer === 0 || layer === 2) {
-            // Offices: a floor is lit or not, with the odd dark bay.
-            if (rand() > (busy ? 0.5 : 0.28)) continue;
-            for (let cx = 0; cx < CELLS; cx++) if (rand() > 0.34) g.fillRect(...rectOf(cx, cy));
+            // Offices: one tenant's run of rooms lit here, another there, and the odd
+            // run carried up to the next floor, never a whole floor at once (that
+            // reads as a stripe right round the tower).
+            if (rand() > (busy ? 0.62 : 0.42)) {
+              run = null;
+              continue;
+            }
+            const runs = rand() < (busy ? 0.5 : 0.25) ? 2 : 1;
+            for (let r = 0; r < runs; r++) {
+              if (!(r === 0 && run && rand() < 0.4)) run = [Math.floor(rand() * CELLS), 2 + Math.floor(rand() * (busy ? 4 : 3))];
+              for (let k = 0; k < run[1]; k++) if (rand() > 0.15) g.fillRect(...rectOf((run[0] + k) % CELLS, cy));
+            }
           } else {
             // Homes: a window here, a pair there.
             for (let cx = 0; cx < CELLS; cx++) {

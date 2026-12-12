@@ -125,7 +125,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const facades = facadeTextures(facadeData);
   const win = (i: number) => `vec4(${WINDOWS[i].map((v) => v.toFixed(3)).join(", ")})`;
-  return withAtmosphere(material, atmo, "buildings-v3", (shader) => {
+  return withAtmosphere(material, atmo, "buildings-v4", (shader) => {
     shader.uniforms.uNight = atmo.uNight;
     shader.uniforms.uFacade = { value: facades };
     shader.vertexShader = shader.vertexShader
@@ -237,16 +237,22 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             // Lit windows are the brightest detail on screen, so far away they settle
             // into their average glow sooner (a blurrier texture level) than the walls do.
             vec4 tn = texture(uFacade, vec3(uvT, layer), 2.0);
+            bool office = style < 0.5 || (style > 1.5 && style < 2.5);
             float near = 1.0 - smoothstep(0.08, 0.3, length(fwidth(uvT * ${TEX.toFixed(1)})) / 8.0);
             vec2 litPair = mix(tn.ba, t.ba, near);
-            float lit = mix(litPair.x, litPair.y, step(0.55, seed)) * (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
+            // Each stretch of facade the pattern covers (8 bays by 8 floors) takes its
+            // own night: the busier or quieter pattern, and some stretches mostly dark,
+            // so the repeat never lines up into one long lit band across a tower.
+            vec2 zone = floor((fc + floor(seed * vec2(37.0, 53.0))) / ${CELLS.toFixed(1)});
+            float zh = bHash(zone + seed * 17.0);
+            float zoneOn = office ? mix(0.18, 1.0, smoothstep(0.2, 0.55, fract(zh * 13.7))) : 1.0;
+            float lit = mix(litPair.x, litPair.y, step(0.5, office ? zh : seed)) * zoneOn * (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
             // Every lit window has its own lamp: some bright, some behind blinds, a few
             // off, so a floor reads as rooms rather than a stripe. Far away it settles
             // to the average so nothing sparkles.
             float wh = bHash(wid + seed * 61.0);
             float own = mix(0.3 + 0.7 * wh, 0.65, 1.0 - nearD) * mix(step(0.12, wh), 1.0, 1.0 - nearD);
             lit *= own;
-            bool office = style < 0.5 || (style > 1.5 && style < 2.5);
             vec3 warm = office ? vec3(1.0, 0.8, 0.52) : mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.72, 0.42), fract(seed * 7.0));
             // Shops glow along the street.
             float shops = plinth * (office ? 0.9 : 0.5) * step(0.3, fract(seed * 3.0));
