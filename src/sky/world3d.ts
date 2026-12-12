@@ -1046,7 +1046,7 @@ export async function buildWorld(
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.9;
   group.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0x9fc0e8, 0x6b5a44, 0.35);
+  const hemi = new THREE.HemisphereLight(0x9fc0e8, 0x6b5a44, 0.28);
   group.add(hemi);
 
   // ---------- Shared materials ----------
@@ -1163,7 +1163,7 @@ export async function buildWorld(
     environment.current = set.env;
     atmo.uSunGlow.value.set(isNight ? 0x000000 : 0xffc890);
     atmo.uFogDensity.value = look.fog * (isNight ? 1.4 : 1);
-    atmo.uFill.value = isNight ? 0.55 : 0.34;
+    atmo.uFill.value = isNight ? 0.55 : 0.26;
     sun.color.setHex(isNight ? 0x8ea4ff : sunColor);
     sun.intensity = isNight ? 0.35 : 6.5;
     sunHdr.setHex(isNight ? 0x8ea4ff : sunColor).multiplyScalar(isNight ? 0.2 : 6.5);

@@ -8,6 +8,13 @@ export const BAYS: [number, number][] = [
   [2.6, 3.8], // office ribbon windows
   [3.0, 3.3], // mid-rise
 ];
+/** Window rectangle within a bay per style: x0, x1, y0, y1 (fractions; y from the floor up). */
+export const WINDOWS: [number, number, number, number][] = [
+  [0.05, 0.95, 0.16, 0.98],
+  [0.17, 0.83, 0.3, 0.86],
+  [0.02, 0.98, 0.36, 0.94],
+  [0.27, 0.73, 0.3, 0.8],
+];
 export const CELLS = 8; // each texture layer holds 8 bays × 8 floors
 export const TEX = 512;
 
@@ -36,12 +43,7 @@ export function paintFacades(): Uint8Array<ArrayBuffer> {
       return g.getImageData(0, 0, TEX, TEX).data;
     };
     // Window rectangle within a cell: x0, x1, y0, y1 (fractions; y from the floor up).
-    const win = [
-      [0.05, 0.95, 0.16, 0.98],
-      [0.17, 0.83, 0.3, 0.86],
-      [0.02, 0.98, 0.36, 0.94],
-      [0.27, 0.73, 0.3, 0.8],
-    ][layer];
+    const win = WINDOWS[layer];
     // Canvas rows become texture rows bottom-up (no flip), so y here runs up a floor.
     const rectOf = (cx: number, cy: number): [number, number, number, number] => [
       cx * cell + win[0] * cell,
@@ -83,7 +85,7 @@ export function paintFacades(): Uint8Array<ArrayBuffer> {
           if (layer === 0 || layer === 2) {
             // Offices: a floor is lit or not, with the odd dark bay.
             if (rand() > (busy ? 0.5 : 0.28)) continue;
-            for (let cx = 0; cx < CELLS; cx++) if (rand() > 0.08) g.fillRect(...rectOf(cx, cy));
+            for (let cx = 0; cx < CELLS; cx++) if (rand() > 0.34) g.fillRect(...rectOf(cx, cy));
           } else {
             // Homes: a window here, a pair there.
             for (let cx = 0; cx < CELLS; cx++) {

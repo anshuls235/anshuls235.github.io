@@ -4,7 +4,7 @@
 // that reflects the sky with a sun glitter. All of it is shader work on a few
 // materials, so the city stays a handful of draw calls per tile.
 import * as THREE from "three";
-import { BAYS, CELLS, RIPPLE, TEX } from "./facade-paint";
+import { BAYS, CELLS, RIPPLE, TEX, WINDOWS } from "./facade-paint";
 
 export interface Atmosphere {
   uSkyCube: { value: THREE.Texture | null };
@@ -124,7 +124,8 @@ export function facadeTextures(data: Uint8Array<ArrayBuffer>) {
 export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<ArrayBuffer>) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const facades = facadeTextures(facadeData);
-  return withAtmosphere(material, atmo, "buildings-v2", (shader) => {
+  const win = (i: number) => `vec4(${WINDOWS[i].map((v) => v.toFixed(3)).join(", ")})`;
+  return withAtmosphere(material, atmo, "buildings-v3", (shader) => {
     shader.uniforms.uNight = atmo.uNight;
     shader.uniforms.uFacade = { value: facades };
     shader.vertexShader = shader.vertexShader
@@ -198,6 +199,39 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float inner = max(vEdge.z * (1.0 - smoothstep(0.0, 3.0, s0)), vEdge.w * (1.0 - smoothstep(0.0, 3.0, s1)));
             float outer = max((1.0 - vEdge.z) * (1.0 - smoothstep(0.0, 0.35, s0)), (1.0 - vEdge.w) * (1.0 - smoothstep(0.0, 0.35, s1)));
             diffuseColor.rgb *= (1.0 - inner * 0.35) * (1.0 + outer * 0.25);
+            // Depth in the wall: windows sit back from the frame, so the sun casts a
+            // shadow along the top and one side of each pane, a lit sill catches it
+            // underneath, and balconies throw a band of shade over the floor below.
+            // All of it from the sun's real angle, faded out before it gets finer
+            // than a few pixels so nothing crawls.
+            vec2 fc = vec2(vFacade.x, y) / bay;
+            vec2 wid = floor(fc);
+            vec2 fw = fract(fc);
+            float nearD = 1.0 - smoothstep(0.06, 0.2, max(fwidth(fc.x), fwidth(fc.y)));
+            vec4 W = style < 0.5 ? ${win(0)} : style < 1.5 ? ${win(1)} : style < 2.5 ? ${win(2)} : ${win(3)};
+            float wall3d = (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
+            float inWin = step(W.x, fw.x) * step(fw.x, W.y) * step(W.z, fw.y) * step(fw.y, W.w) * wall3d;
+            vec3 sd = normalize(uSunDir);
+            float ndl = dot(vWN, sd);
+            float sunlit = smoothstep(0.0, 0.08, ndl) * (1.0 - uNight);
+            vec3 tg = vec3(-vWN.z, 0.0, vWN.x);
+            float setBack = style < 0.5 ? 0.14 : style < 1.5 ? 0.4 : style < 2.5 ? 0.22 : 0.32;
+            float throwK = setBack / max(ndl, 0.18);
+            float topSh = min(sd.y * throwK / bay.y, 0.5);
+            float sideSh = clamp(dot(sd, tg) * throwK / bay.x, -0.4, 0.4);
+            float shTop = step(W.w - topSh, fw.y);
+            float shSide = sideSh > 0.0 ? step(fw.x, W.x + sideSh) : step(W.y + sideSh, fw.x);
+            float reveal = inWin * mix(step(W.w - 0.06, fw.y) * 0.5, max(shTop, shSide), sunlit);
+            float sill = step(W.z - 0.04, fw.y) * step(fw.y, W.z) * step(W.x, fw.x) * step(fw.x, W.y) * wall3d;
+            diffuseColor.rgb *= 1.0 - reveal * 0.5 * nearD;
+            diffuseColor.rgb *= 1.0 + sill * (0.12 + 0.3 * sunlit) * nearD;
+            if (style > 0.5 && style < 1.5 || style > 2.5) {
+              float jut = style < 1.5 ? 1.3 : 0.6;
+              float bal = min(sd.y * jut / max(ndl, 0.18) / bay.y, 0.7);
+              float under = step(1.0 - bal, fw.y) * sunlit + step(0.94, fw.y) * 0.4 * (1.0 - sunlit);
+              float slabTop = step(fw.y, 0.05) * sunlit;
+              diffuseColor.rgb *= (1.0 - under * 0.42 * wall3d * nearD) * (1.0 + slabTop * 0.3 * wall3d * nearD);
+            }
             // Night: dark walls, and one of the two baked lighting patterns.
             diffuseColor.rgb *= 1.0 - uNight * 0.72;
             // Lit windows are the brightest detail on screen, so far away they settle
@@ -206,11 +240,18 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float near = 1.0 - smoothstep(0.08, 0.3, length(fwidth(uvT * ${TEX.toFixed(1)})) / 8.0);
             vec2 litPair = mix(tn.ba, t.ba, near);
             float lit = mix(litPair.x, litPair.y, step(0.55, seed)) * (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
+            // Every lit window has its own lamp: some bright, some behind blinds, a few
+            // off, so a floor reads as rooms rather than a stripe. Far away it settles
+            // to the average so nothing sparkles.
+            float wh = bHash(wid + seed * 61.0);
+            float own = mix(0.3 + 0.7 * wh, 0.65, 1.0 - nearD) * mix(step(0.12, wh), 1.0, 1.0 - nearD);
+            lit *= own;
             bool office = style < 0.5 || (style > 1.5 && style < 2.5);
             vec3 warm = office ? vec3(1.0, 0.8, 0.52) : mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.72, 0.42), fract(seed * 7.0));
             // Shops glow along the street.
             float shops = plinth * (office ? 0.9 : 0.5) * step(0.3, fract(seed * 3.0));
-            gGlow = warm * (lit * (office ? 0.6 : 1.5) + shops * 1.1);
+            warm = mix(warm, vec3(0.92, 0.9, 0.85), step(0.82, bHash(wid + 3.0)) * nearD);
+            gGlow = warm * (lit * (office ? 0.5 : 1.05) + shops * 1.1);
           } else {
             vec2 r = vFacade * 0.35;
             float n = bHash(floor(r)) * 0.6 + bHash(floor(r * 3.1)) * 0.4;

@@ -68,7 +68,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
     const style = view.getUint8(o + 18) & 3;
     const tint = view.getUint8(o + 19) & 7;
     const w = walls[style][tint];
-    const r = style === 0 || style === 2 ? walls[2][(tint + 3) & 7] : roofs[tint];
+    const r = roofs[tint];
     wall.set(w, i * 3);
     roof.set(r, i * 3);
     look[i * 2] = style;
@@ -170,6 +170,21 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
           vec3 glassTone = mix(vec3(0.10, 0.15, 0.19), vSCol * 0.4, 0.35);
           vec3 wallCol = mix(vSCol, glassTone, vSGlass) * 0.82 * (0.88 + vSSeed * 0.24);
           wallCol *= mix(0.5, 1.0, smoothstep(0.0, 18.0, vSY));
+          // Up close (a tile still on its way in), the same window grid as the
+          // detailed buildings, so a stand-in never reads as a blank block.
+          {
+            vec2 m = vec2(vSU + vSSeed * 37.0, vSY);
+            vec2 cell = vSGlass > 0.5 ? vec2(1.6, 3.9) : vec2(3.2, 3.2);
+            vec2 f = fract(m / cell);
+            float pane = vSGlass > 0.5
+              ? step(0.05, f.x) * step(f.x, 0.95) * step(0.16, f.y) * step(f.y, 0.98)
+              : step(0.2, f.x) * step(f.x, 0.8) * step(0.3, f.y) * step(f.y, 0.84);
+            float nearW = 1.0 - smoothstep(0.08, 0.25, max(fwidth(m.x) / cell.x, fwidth(m.y) / cell.y));
+            vec3 paneCol = mix(vec3(0.10, 0.15, 0.19), vSCol * 0.4, 0.35);
+            vec3 frameCol = vSCol * (0.88 + vSSeed * 0.24);
+            vec3 nearCol = mix(frameCol, paneCol, pane) * mix(0.5, 1.0, smoothstep(0.0, 18.0, vSY));
+            wallCol = mix(wallCol, nearCol, nearW * (1.0 - vSRoof));
+          }
           diffuseColor.rgb = mix(wallCol, vSCol * 0.92, vSRoof) * (1.0 - uNight * 0.93);`,
         )
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.85, 0.3, vSGlass * (1.0 - vSRoof));")
@@ -191,7 +206,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
             lit = mix(lit, share * 0.4, far);
             float tint = sHash(id + 5.0);
             vec3 warm = mix(vec3(1.0, 0.64, 0.32), vec3(0.95, 0.85, 0.7), tint);
-            totalEmissiveRadiance += (warm * lit * 0.85 + vec3(0.012, 0.018, 0.03) * (1.0 - vSRoof)) * uNight;
+            totalEmissiveRadiance += (warm * lit * 0.55 + vec3(0.012, 0.018, 0.03) * (1.0 - vSRoof)) * uNight;
           }`,
         );
     },

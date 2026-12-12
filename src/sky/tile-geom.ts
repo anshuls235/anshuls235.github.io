@@ -399,6 +399,63 @@ export function orientedBox(ring: Float32Array): Float32Array {
   return new Float32Array(pts.flat());
 }
 
+/** True when every corner of the ring turns the same way. */
+function isConvex(ring: Float32Array) {
+  const n = ring.length >> 1;
+  let sign = 0;
+  for (let i = 0; i < n; i++) {
+    const a = i, b = (i + 1) % n, c = (i + 2) % n;
+    const cross = (ring[b * 2] - ring[a * 2]) * (ring[c * 2 + 1] - ring[b * 2 + 1]) - (ring[b * 2 + 1] - ring[a * 2 + 1]) * (ring[c * 2] - ring[b * 2]);
+    if (Math.abs(cross) < 1e-6) continue;
+    const s = Math.sign(cross);
+    if (sign && s !== sign) return false;
+    sign = s;
+  }
+  return true;
+}
+
+/** The ring scaled toward its centre by k (only used on convex rings). */
+export function shrinkRing(ring: Float32Array, k: number) {
+  const n = ring.length >> 1;
+  let cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) {
+    cx += ring[i * 2];
+    cz += ring[i * 2 + 1];
+  }
+  cx /= n;
+  cz /= n;
+  const out = new Float32Array(ring.length);
+  for (let i = 0; i < n; i++) {
+    out[i * 2] = cx + (ring[i * 2] - cx) * k;
+    out[i * 2 + 1] = cz + (ring[i * 2 + 1] - cz) * k;
+  }
+  return out;
+}
+
+/**
+ * How a tower steps in as it rises: [top height, footprint scale] per tier, or
+ * null for a plain prism. Only convex, broad towers step, so a tier never
+ * spills outside the one below.
+ */
+export function towerTiers(ring: Float32Array, h: number, style: number, seed: number): [number, number][] | null {
+  if (h < 70 || style > 2) return null;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    x0 = Math.min(x0, ring[i]);
+    x1 = Math.max(x1, ring[i]);
+    z0 = Math.min(z0, ring[i + 1]);
+    z1 = Math.max(z1, ring[i + 1]);
+  }
+  if (Math.min(x1 - x0, z1 - z0) < 18 || !isConvex(ring)) return null;
+  if (h >= 150) {
+    return seed < 0.5
+      ? [[h * 0.6, 1], [h * 0.84, 0.86], [h, 0.68]]
+      : [[h * 0.72, 1], [h * 0.92, 0.8], [h, 0.6]];
+  }
+  if (seed < 0.6) return seed < 0.3 ? [[h * 0.78, 1], [h, 0.8]] : [[h * 0.86, 1], [h, 0.72]];
+  return null;
+}
+
 function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): BuildingBuffers | undefined {
   const sink = new BuildingSink();
   // Far tiles keep the skyline: only towers, as oriented boxes.
@@ -411,9 +468,19 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
     const tint = b.tint & 7;
     const seed = ((b.bbox[0] * 12.9898 + b.bbox[1] * 78.233) % 1 + 1) % 1;
     const wall = WALL_LIN[cityId][style][tint];
-    const roof = style === 0 || style === 2 ? WALL_LIN[cityId][2][(tint + 3) & 7] : ROOF_LIN[cityId][tint];
+    // Flat concrete roofs, light as they are from the air (glass stops at the parapet).
+    const roof = ROOF_LIN[cityId][tint];
     const ring = lod === 2 ? orientedBox(b.ring) : b.ring;
-    sink.prism(ring, 0, h, wall, roof, style, h, seed);
+    const tiers = lod < 2 ? towerTiers(ring, h, style, seed) : null;
+    if (tiers) {
+      // Setbacks: each tier stands on the one below, leaving a lit ledge and a
+      // shadowed step, so a tower reads as a shape rather than a box.
+      let y0 = 0;
+      for (const [top, k] of tiers) {
+        sink.prism(k === 1 ? ring : shrinkRing(ring, k), y0, top, wall, roof, style, top, seed);
+        y0 = top;
+      }
+    } else sink.prism(ring, 0, h, wall, roof, style, h, seed);
     // Towers get a plant room on the roof.
     if (lod < 2 && b.roofType === 1 && h > 55) {
       const [bx0, bz0, bx1, bz1] = b.bbox;
