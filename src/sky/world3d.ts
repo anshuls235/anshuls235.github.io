@@ -503,31 +503,56 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
   const disposables: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
 
-  let alphaMap: THREE.CanvasTexture | null = null;
+  let alphaMap: THREE.DataTexture | null = null;
   if (city.sea) {
     const { cols, rows, mask } = city.sea;
-    const c = document.createElement("canvas");
-    c.width = cols;
-    c.height = rows;
-    const g = c.getContext("2d")!;
-    const img = g.createImageData(cols, rows);
-    // One 32-bit write per cell: opaque white for land, opaque black for sea.
-    const px = new Uint32Array(img.data.buffer);
-    for (let i = 0; i < mask.length; i++) px[i] = mask[i] ? 0xff000000 : 0xffffffff;
-    g.putImageData(img, 0, 0);
-    // Upscaled and blurred: the coast becomes a soft gradient the land fades along,
-    // instead of a hard 10 m staircase that sparkles in the distance.
-    const soft = document.createElement("canvas");
-    soft.width = cols * 2;
-    soft.height = rows * 2;
-    const sg = soft.getContext("2d")!;
-    sg.filter = "blur(1.5px)";
-    sg.imageSmoothingEnabled = true;
-    sg.drawImage(c, 0, 0, soft.width, soft.height);
-    alphaMap = keep(new THREE.CanvasTexture(soft));
+    // The land/sea picture is kept small: the full 10 m mask of a whole city is
+    // larger than a phone will hold (Safari drops a canvas past 16.7 million
+    // pixels, leaving every bit of land past the streamed tiles as sea). Every
+    // 2 x 2 (or more) cells become one, land only if all of them are land, so
+    // the base never pokes out past a tile's own coastline.
+    const step = Math.max(2, Math.ceil(Math.max(cols, rows) / 4096));
+    const w = Math.ceil(cols / step);
+    const h = Math.ceil(rows / step);
+    const land = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let all = 1;
+        for (let dy = 0; dy < step && all; dy++) {
+          const r = Math.min(rows - 1, y * step + dy);
+          for (let dx = 0; dx < step; dx++) {
+            if (mask[r * cols + Math.min(cols - 1, x * step + dx)]) {
+              all = 0;
+              break;
+            }
+          }
+        }
+        land[y * w + x] = all;
+      }
+    }
+    // A light 3 x 3 blur: the coast is a soft gradient the land fades along,
+    // not a staircase that sparkles in the distance.
+    const px = new Uint8Array(w * h * 2);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = Math.max(0, Math.min(h - 1, y + dy)) * w;
+          for (let dx = -1; dx <= 1; dx++) sum += land[yy + Math.max(0, Math.min(w - 1, x + dx))];
+        }
+        const v = Math.round((sum * 255) / 9);
+        // The canvas this replaces was drawn top row first and flipped on upload.
+        const o = ((h - 1 - y) * w + x) * 2;
+        px[o] = v;
+        px[o + 1] = v;
+      }
+    }
+    alphaMap = keep(new THREE.DataTexture(px, w, h, THREE.RGFormat, THREE.UnsignedByteType));
     alphaMap.generateMipmaps = true;
     alphaMap.minFilter = THREE.LinearMipmapLinearFilter;
     alphaMap.magFilter = THREE.LinearFilter;
+    alphaMap.anisotropy = 16; // three.js caps it at what the device offers
+    alphaMap.needsUpdate = true;
   }
 
   const baseMat = keep(
@@ -555,7 +580,24 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
         // so at a low angle narrow water (a frond gap, a marina) blurs into sand
         // bars across the sea. There it is sampled by the short axis instead, which
         // keeps the coast where the tile has it.
-        if (!tileMask || !alphaMap) return;
+        if (!alphaMap) return;
+        // Past the streamed tiles, far land is seen at a low angle. A plain lookup
+        // blurs the coast by the long axis of each pixel's footprint, so a thin
+        // strip of land (a palm frond, a creek bank) turns to sea and its houses
+        // stand in the water. The hardware's anisotropic filter keeps it, as long
+        // as the footprint is no more stretched than it can take (16 to 1).
+        const farCoast = `
+            vec2 gX = dFdx(vAlphaMapUv), gY = dFdy(vAlphaMapUv);
+            float lX = length(gX), lY = length(gY);
+            if (lX > lY * 16.0) gX *= lY * 16.0 / lX;
+            else if (lY > lX * 16.0) gY *= lX * 16.0 / lY;
+            diffuseColor.a = opacity * textureGrad(alphaMap, vAlphaMapUv, gX, gY).g;`;
+        // Debug: \`?skycoast=0\` keeps the old plain lookup, to compare.
+        const oldCoast = typeof location !== "undefined" && new URLSearchParams(location.search).get("skycoast") === "0";
+        if (!tileMask) {
+          if (!oldCoast) shader.fragmentShader = shader.fragmentShader.replace("#include <alphamap_fragment>", farCoast);
+          return;
+        }
         const u = tileMask.tex.userData as { minTx: number; minTz: number; cols: number; rows: number };
         shader.uniforms.uTileMask = { value: tileMask.tex };
         shader.uniforms.uTileInfo = { value: new THREE.Vector4(u.minTx, u.minTz, u.cols, u.rows) };
@@ -564,7 +606,7 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
           .replace("#include <common>", "#include <common>\nuniform sampler2D uTileMask;\nuniform vec4 uTileInfo;\nuniform float uTileSize;")
           .replace(
             "#include <alphamap_fragment>",
-            `#include <alphamap_fragment>
+            `${oldCoast ? "#include <alphamap_fragment>" : farCoast}
             vec2 aSize = vec2(textureSize(alphaMap, 0));
             vec2 aDx = dFdx(vAlphaMapUv) * aSize;
             vec2 aDy = dFdy(vAlphaMapUv) * aSize;

@@ -101,18 +101,31 @@
 .credits .sky-lede {max-width: 520px; color: #d9d1c3; font-size: 17px;}
 .credits .sky-invite-actions[hidden] {display: none;}
 .credits .sky[data-sky-mode="play"] .sky-invite, .credits .sky[data-sky-mode="play"] .sky-shade {display: none;}
-.credits .sky-cities {position: absolute; z-index: 4; top: 22px; right: 22px; display: flex; gap: 4px; padding: 4px; border: 1px solid rgb(221 238 233 / 22%); border-radius: 999px; background: rgb(9 14 18 / 55%); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);}
-.credits .sky-cities[hidden] {display: none;}
-.credits .sky-time {top: 82px;}
-.credits .sky-time button {min-width: 78px;}
-.credits .sky-time .sky-time-live {min-width: 96px;}
-.credits .sky-time button .mono {white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.credits .sky-bar {position: absolute; z-index: 4; top: 22px; right: 22px; display: flex; align-items: flex-start; gap: 8px;}
+.credits .sky-bar[hidden] {display: none;}
+.credits .sky-cities, .credits .sky-when-toggle, .credits .sky-when-menu {border: 1px solid rgb(221 238 233 / 22%); background: rgb(9 14 18 / 55%); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);}
+.credits .sky-cities {display: flex; gap: 4px; padding: 4px; border-radius: 999px;}
+/* The sky: one small chip that opens a short list, so the city stays in view. */
+.credits .sky-when {position: relative;}
+.credits .sky-when-toggle {display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 18px 4px 12px; border-radius: 999px; color: #f2f3ed; font: 500 14px/1.2 var(--k-sans); text-align: left; cursor: pointer; transition: background 0.3s;}
+.credits .sky-when-toggle:hover, .credits .sky-when-toggle[aria-expanded="true"] {background: #1a2a31;}
+.credits .sky-when-icon {display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(127 223 212 / 16%); color: #7fdfd4;}
+.credits .sky-when-icon svg {width: 18px; height: 18px;}
+.credits .sky-when-text {display: grid;}
+.credits .sky-when-text .mono {font-size: 10.5px; opacity: 0.6; white-space: nowrap;}
+.credits .sky-when-menu {position: absolute; z-index: 6; top: calc(100% + 8px); right: 0; display: grid; gap: 2px; width: 220px; padding: 6px; border-radius: 20px; box-shadow: 0 18px 40px rgb(0 0 0 / 35%);}
+.credits .sky-when-menu[hidden] {display: none;}
+.credits .sky-when-menu button {display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 14px; border: 0; border-radius: 14px; background: none; color: #f2f3ed; font: 500 14px/1.2 var(--k-sans); text-align: left; cursor: pointer;}
+.credits .sky-when-menu button .mono {font-size: 10.5px; opacity: 0.6; white-space: nowrap;}
+.credits .sky-when-menu button:hover:not([aria-pressed="true"]) {background: rgb(255 255 255 / 10%);}
+.credits .sky-when-menu button[aria-pressed="true"] {background: #7fdfd4; color: #091310;}
+.credits .sky-when-menu button[aria-pressed="true"] .mono {opacity: 1;}
 .credits .sky-cities button {display: grid; gap: 0; min-width: 96px; padding: 8px 16px; border: 0; border-radius: 999px; background: none; color: #f2f3ed; font: 500 14px/1.2 var(--k-sans); text-align: left; cursor: pointer; transition: background 0.3s, color 0.3s;}
 .credits .sky-cities button .mono {font-size: 10.5px; opacity: 0.6;}
 .credits .sky-cities button[aria-pressed="true"] {background: #7fdfd4; color: #091310;}
 .credits .sky-cities button[aria-pressed="true"] .mono {opacity: 1;}
 .credits .sky-cities button:hover:not([aria-pressed="true"]) {background: rgb(255 255 255 / 10%);}
-.credits .sky.is-unsupported canvas, .credits .sky.is-unsupported .sky-invite-actions, .credits .sky.is-unsupported .sky-cities {display: none;}
+.credits .sky.is-unsupported canvas, .credits .sky.is-unsupported .sky-invite-actions, .credits .sky.is-unsupported .sky-bar {display: none;}
 .credits .sky .button-ghost {border-color: rgb(242 243 237 / 30%); color: #f2f3ed;}
 .credits .sky .button-ghost:hover {border-color: #7fdfd4; color: #7fdfd4;}
 .credits .sky .button-primary {background: #7fdfd4; color: #091310;}
@@ -168,8 +181,7 @@
 @media (pointer: coarse) {
   .credits .sky[data-sky-mode="play"] .sky-controls .sky-boost-button {display: inline-flex; touch-action: none; user-select: none;}
 }
-.credits .sky[data-sky-mode="play"] .sky-cities {top: 14px; right: 14px;}
-.credits .sky[data-sky-mode="play"] .sky-time {top: 74px;}
+.credits .sky[data-sky-mode="play"] .sky-bar {top: 14px; right: 14px;}
 .credits .sky[data-sky-mode="play"] .sky-clock {position: absolute; z-index: 5; top: 14px; left: 50%; display: grid; justify-items: center; padding: 8px 22px 10px; border-radius: 18px; color: #f2f3ed; transform: translateX(-50%);}
 .credits .sky-clock .mono {font-size: 10px; color: #a9a196;}
 .credits .sky-clock strong {font: 400 48px/0.9 var(--k-serif); font-variant-numeric: tabular-nums;}
@@ -234,14 +246,17 @@
 @media (max-width: 760px) {
   .credits .hero-actions .button {min-height: 46px; padding: 0 15px; font-size: 14px; gap: 8px;}
   .credits .sky {min-height: 92svh; margin-inline: 0; border-radius: 0;}
-  .credits .sky-cities {left: 12px; right: 12px; top: 12px;}
-  .credits .sky-time {top: 66px; left: 12px;}
-  .credits .sky-cities button {flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px;}
-  .credits .sky-time button, .credits .sky-time .sky-time-live {min-width: 0; padding: 7px 6px; font-size: 12px; text-align: center;}
-  .credits .sky-time .sky-time-live {flex: 1.5;}
-  .credits .sky-time button .mono {font-size: 9.5px;}
-  .credits .sky-time .sky-temp {display: none;}
-  .credits .sky[data-sky-mode="play"] .sky-cities {display: none;}
+  .credits .sky-bar {left: 12px; right: 12px; top: 12px; gap: 6px;}
+  .credits .sky-cities {flex: 1; min-width: 0;}
+  .credits .sky-cities button {flex: 1; min-width: 0; padding: 6px 4px; font-size: 13px; text-align: center;}
+  .credits .sky-when-toggle {gap: 6px; min-height: 0; height: 100%; padding: 4px 10px 4px 5px;}
+  .credits .sky-when-toggle, .credits .sky-cities {align-self: stretch;}
+  .credits .sky-when-icon {width: 26px; height: 26px;}
+  .credits .sky-when-text {font-size: 13px;}
+  .credits .sky-when-text .mono {font-size: 9.5px;}
+  .credits .sky-when .sky-temp {display: none;}
+  .credits .sky-when-menu {right: auto; left: 0; width: 210px;}
+  .credits .sky[data-sky-mode="play"] .sky-bar {display: none;}
   .credits .sky-help {display: none;}
 }
 /* Phones and small tablets: keep the screen for the city. Readouts sit small in
@@ -261,7 +276,7 @@
   .credits .sky[data-sky-mode="play"] .sky-meter {width: 96px; height: 6px; margin-top: 6px;}
   .credits .sky[data-sky-mode="play"] .sky-meter-label {font-size: 9px; margin-top: 3px;}
   .credits .sky[data-sky-mode="play"] .sky-controls {top: 8px; right: 8px; bottom: auto; left: auto; flex-direction: column; align-items: stretch; gap: 6px; width: auto; padding: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transform: none;}
-  .credits .sky-controls .button, .credits .sky-cities button, .credits .sky-controls button {min-height: 32px; padding: 0 10px; font-size: 11.5px; background: rgb(9 14 18 / 70%);}
+  .credits .sky-controls .button, .credits .sky-cities button, .credits .sky-when-toggle, .credits .sky-controls button {min-height: 32px; padding: 0 10px; font-size: 11.5px; background: rgb(9 14 18 / 70%);}
   .credits .sky-controls .button-primary {background: #7fdfd4;}
   .credits .sky[data-sky-mode="play"] .sky-controls .sky-boost-button {position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; place-items: center; width: 84px; height: 84px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: conic-gradient(#ffb02e calc(var(--charge, 1) * 360deg), rgb(255 255 255 / 16%) 0); color: #091310; font: 700 13px/1 var(--k-sans); letter-spacing: 0.04em; text-transform: uppercase; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 10px 30px rgb(0 0 0 / 45%);}
   .credits .sky-boost-button span {display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: #f2f3ed;}
@@ -295,11 +310,11 @@
 .credits .sky-title em {color: var(--k-gold);}
 .credits .sky-poster {background: radial-gradient(ellipse at 65% 45%, #294247, var(--k-bg) 67%);}
 .credits .sky[data-sky-theme="light"] .sky-poster {background: linear-gradient(180deg, #a4bcc8, #dbe5de 63%, #7f9991 64%, #36514e);}
-.credits .sky-cities {-webkit-backdrop-filter: none; backdrop-filter: none; background: #101b21;}
-.credits .sky-cities button, .credits .sky-controls button {min-height: 44px;}
+.credits .sky-cities, .credits .sky-when-toggle, .credits .sky-when-menu {-webkit-backdrop-filter: none; backdrop-filter: none; background: #101b21;}
+.credits .sky-when-toggle:hover, .credits .sky-when-toggle[aria-expanded="true"] {background: #1a2a31;}
+.credits .sky-cities button, .credits .sky-when-toggle, .credits .sky-controls button {min-height: 44px;}
 @media (max-width: 760px) {
-  .credits .sky[data-sky-mode="attract"] .sky-cities {top: calc(var(--k-header) + 10px);}
-  .credits .sky[data-sky-mode="attract"] .sky-time {top: calc(var(--k-header) + 68px);}
+  .credits .sky[data-sky-mode="attract"] .sky-bar {top: calc(var(--k-header) + 10px);}
 }
 .credits .nav.glass {background: #17282e;}
 .credits .glass {background: linear-gradient(145deg, var(--k-glass-2), var(--k-glass) 76%);}

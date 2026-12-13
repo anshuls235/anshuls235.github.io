@@ -1346,7 +1346,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
     if (!target || !root.contains(target)) return;
     if (target.dataset.city) void setCity(target.dataset.city as CityId);
+    if (target.hasAttribute("data-sky-when-toggle")) skyMenu(skyMenuEl?.hidden ?? false);
     if (target.dataset.skyTime) {
+      skyMenu(false);
       const next = target.dataset.skyTime as SkyPick;
       if (SKY_PICKS.includes(next) && next !== pick) {
         pick = next;
@@ -1381,8 +1383,47 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     pick === "live"
       ? `Live sky over ${city?.data.name ?? "the city"}: ${liveLabel()}${weather ? `, ${weather.label.toLowerCase()}` : ""}.`
       : `${pick[0].toUpperCase()}${pick.slice(1)} sky.`;
+  const skyMenuEl = root.querySelector<HTMLElement>(".sky-when-menu");
+  const skyToggle = root.querySelector<HTMLButtonElement>("[data-sky-when-toggle]");
+  /** Opens or closes the short list of skies under the sky chip. */
+  function skyMenu(open: boolean) {
+    if (!skyMenuEl || !skyToggle || skyMenuEl.hidden === !open) return;
+    skyMenuEl.hidden = !open;
+    skyToggle.setAttribute("aria-expanded", String(open));
+  }
+  const skyMenuAway = (event: Event) => {
+    if (skyMenuEl && !skyMenuEl.hidden && !(event.target instanceof Node && event.target.parentElement?.closest("[data-sky-when]"))) skyMenu(false);
+  };
+  const skyMenuKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && skyMenuEl && !skyMenuEl.hidden) {
+      skyMenu(false);
+      skyToggle?.focus();
+    }
+  };
+  const SKY_ICONS: Record<"sun" | "low" | "moon", string> = {
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
+    low: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 16a5.5 5.5 0 0 1 11 0M3 16h18M7 20h10M12 5v3M5.2 8.7l1.8 1.8M18.8 8.7 17 10.5"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1Z"/></svg>',
+  };
+  const SKY_NAMES: Record<SkyPick, [string, string]> = { live: ["Live sky", ""], morning: ["Morning", "Sunrise"], afternoon: ["Afternoon", "High sun"], evening: ["Evening", "Golden"], night: ["Night", "Lights"] };
   const syncTimeButtons = () => {
     root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.skyTime === pick)));
+    const [name, sub] = SKY_NAMES[pick];
+    const label = root.querySelector<HTMLElement>("[data-sky-when-label]");
+    if (label) label.textContent = name;
+    const icon = root.querySelector<HTMLElement>("[data-sky-when-icon]");
+    if (icon) icon.innerHTML = SKY_ICONS[sky.night ? "moon" : sky.elev < 14 ? "low" : "sun"];
+    const whenSub = root.querySelector<HTMLElement>("[data-sky-when-sub]");
+    if (whenSub) {
+      whenSub.textContent = pick === "live" ? cityClock(city?.data.id ?? current) : sub;
+      if (pick === "live" && weather && Number.isFinite(weather.tempC)) {
+        const temp = document.createElement("span");
+        temp.className = "sky-temp";
+        temp.textContent = ` · ${Math.round(weather.tempC)}°`;
+        whenSub.append(temp);
+      }
+    }
+    skyToggle?.setAttribute("aria-label", `Sky: ${pick === "live" ? `live, ${liveLabel()}` : name}. Change the sky`);
     const live = root.querySelector<HTMLElement>("[data-sky-live]");
     if (live) {
       const id = city?.data.id ?? current;
@@ -1442,6 +1483,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("webglcontextlost", contextLost);
   root.addEventListener("click", click);
+  document.addEventListener("pointerdown", skyMenuAway);
+  document.addEventListener("keydown", skyMenuKey);
   window.addEventListener("portfolio-theme-change", theme);
   syncTimeButtons();
   root.dataset.skyTheme = night ? "dark" : "light";
@@ -1497,6 +1540,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     setCity: (id) => void setCity(id),
     destroy() {
       clearInterval(skyTimer);
+      document.removeEventListener("pointerdown", skyMenuAway);
+      document.removeEventListener("keydown", skyMenuKey);
       skyTicket++;
       minimap.dispose();
       cancelAnimationFrame(frame);
