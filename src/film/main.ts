@@ -306,6 +306,14 @@ function bindSky() {
   skyObserver.observe(el);
 }
 addEventListener("sky-play", (event) => root.classList.toggle("is-flying", (event as CustomEvent<boolean>).detail));
+// The header button and the line under the hero both lead to the game. Once the
+// page has arrived there, the game's own start button takes the focus, so a
+// keyboard visitor can press Enter and fly.
+document.addEventListener("click", (event) => {
+  const a = event.target instanceof Element ? event.target.closest('a[href="#credits"]') : null;
+  if (!a) return;
+  setTimeout(() => document.querySelector<HTMLButtonElement>("[data-sky-play]:not([hidden])")?.focus({ preventScroll: true }), still() ? 50 : 1500);
+});
 
 bindLight();
 bindSky();
