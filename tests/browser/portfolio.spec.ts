@@ -159,7 +159,9 @@ test("all local assets load and no third-party resources are requested", async (
   page.on("response", (res) => { if (res.status() >= 400) failed.push(res.url()); });
   page.on("request", (req) => {
     const url = req.url();
-    if (!url.startsWith(previewOrigin + "/") && !url.startsWith(SUPABASE + "/") && !url.startsWith("data:") && !url.startsWith("blob:")) remote.push(url);
+    // The game's live sky asks Open-Meteo for the city's weather (named in the privacy page).
+    const weather = url.startsWith("https://api.open-meteo.com/v1/forecast?");
+    if (!url.startsWith(previewOrigin + "/") && !url.startsWith(SUPABASE + "/") && !weather && !url.startsWith("data:") && !url.startsWith("blob:")) remote.push(url);
   });
   await page.goto("./");
   await wake(page);
