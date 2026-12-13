@@ -58,7 +58,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .av.is-down { transform: translateY(1px) rotate(-2deg); }
 .still .av, .still .av * { transition: none !important; animation: none !important; }
 .main-nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 26px); font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.main-nav a { text-decoration: none; color: var(--bone-2); padding: 12px 0; }
+.main-nav a { text-decoration: none; color: var(--bone-2); padding: 12px 0; white-space: nowrap; }
 .main-nav a:hover { color: var(--teal); }
 .main-nav .nav-contact { color: var(--teal); border: 1px solid var(--teal-line); border-radius: 99px; padding: 10px 14px; }
 .main-nav .nav-contact:hover { border-color: var(--teal); }
@@ -84,7 +84,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
   html:not(.js) .main-nav { overflow-x: auto; max-width: 60vw; scrollbar-width: none; }
 }
 @media (max-width: 900px) { .nav-fly { margin-left: auto; } }
-@media (max-width: 560px) { .nav-fly-long { display: none; } .nav-fly-short { display: inline; } .nav-fly { padding: 0 13px 0 11px; } }
+@media (max-width: 560px), (min-width: 901px) and (max-width: 1180px) { .nav-fly-long { display: none; } .nav-fly-short { display: inline; } .nav-fly { padding: 0 13px 0 11px; } }
 @media (max-width: 420px) { #nav-name { font-size: 19px; } .nav { gap: 10px; } }
 
 /* —— 01 Departures: the film */
