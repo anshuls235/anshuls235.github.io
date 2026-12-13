@@ -69,7 +69,7 @@ export const SPECS: Spec[] = [
     id: "dubai",
     name: "Dubai",
     bounds: [24.96, 54.98, 25.31, 55.44], // Jebel Ali to Deira and Mirdif, not the inland desert
-    boundary: { name: /^Dubai$|Emirate of Dubai/i, minKm2: 1500, maxKm2: 6000 },
+    boundary: { name: /^Dubai( Emirate)?$|Emirate of Dubai/i, minKm2: 1500, maxKm2: 8000 }, // the OSM outline takes in sea, about 7,200 km2
     spawnLatLon: [25.0755, 55.1315, 44], // Right off JBR/Marina entrance facing NE into Marina supertalls, Palm, Burj Al Arab & Burj Khalifa!
     style: (h, _a, t, r) => (h > 65 ? (r < 0.62 || /office|commercial|hotel/.test(t.building ?? "") ? 0 : 1) : h > 28 ? (r < 0.45 ? 2 : 1) : 1),
     fallback: (area, t, r) => {
