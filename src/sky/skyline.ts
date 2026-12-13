@@ -22,7 +22,13 @@ export function hasSkyline(id: CityId) {
   return id in FILES;
 }
 
-export async function loadSkyline(base: string, id: CityId, index: CityIndex, atmo: Atmosphere): Promise<Skyline | null> {
+export async function loadSkyline(
+  base: string,
+  id: CityId,
+  index: CityIndex,
+  atmo: Atmosphere,
+  groundAt: (x: number, z: number) => number = () => 0,
+): Promise<Skyline | null> {
   const file = FILES[id];
   if (!file) return null;
   let buf: ArrayBuffer;
@@ -50,6 +56,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
   const wall = new Float32Array(count * 3);
   const roof = new Float32Array(count * 3);
   const look = new Float32Array(count * 2); // style, seed
+  const lift = new Float32Array(count); // the land it stands on
   const walls = WALL_LIN[id];
   const roofs = ROOF_LIN[id];
   for (let i = 0; i < count; i++) {
@@ -58,6 +65,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
     const cz = view.getFloat32(o + 4, true);
     place[i * 4] = cx;
     place[i * 4 + 1] = cz;
+    lift[i] = groundAt(cx, cz);
     place[i * 4 + 2] = view.getFloat32(o + 8, true);
     const tx = view.getInt16(o + 20, true) - index.minTx;
     const tz = view.getInt16(o + 22, true) - index.minTz;
@@ -94,10 +102,11 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
   geo.setAttribute("sWall", new THREE.InstancedBufferAttribute(wall, 3));
   geo.setAttribute("sRoof", new THREE.InstancedBufferAttribute(roof, 3));
   geo.setAttribute("sLook", new THREE.InstancedBufferAttribute(look, 2));
+  geo.setAttribute("sBase", new THREE.InstancedBufferAttribute(lift, 1));
   // Bounds cover the whole city so the mesh is never culled.
   const [hx, hz] = index.half;
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), Math.hypot(hx, hz) + 1000);
-  geo.boundingBox = new THREE.Box3(new THREE.Vector3(-hx - 500, 0, -hz - 500), new THREE.Vector3(hx + 500, 900, hz + 500));
+  geo.boundingBox = new THREE.Box3(new THREE.Vector3(-hx - 500, 0, -hz - 500), new THREE.Vector3(hx + 500, 1200, hz + 500));
   box.dispose();
 
   const material = withAtmosphere(
@@ -117,6 +126,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
           attribute vec3 sWall;
           attribute vec3 sRoof;
           attribute vec2 sLook;
+          attribute float sBase;
           uniform sampler2D uMask;
           uniform float uCols;
           varying vec3 vSCol;
@@ -136,7 +146,7 @@ export async function loadSkyline(base: string, id: CityId, index: CityIndex, at
           "#include <begin_vertex>",
           `#include <begin_vertex>
           vec3 sp = vec3(position.x * sSize.x, position.y * sSize.z, position.z * sSize.y);
-          transformed = vec3(sp.x * sc - sp.z * ss + sPlace.x, sp.y, sp.x * ss + sp.z * sc + sPlace.y);
+          transformed = vec3(sp.x * sc - sp.z * ss + sPlace.x, sp.y + sBase, sp.x * ss + sp.z * sc + sPlace.y);
           vSY = sp.y;
           // Metres along the face, for the night window grid.
           vSU = abs(normal.x) > 0.5 ? sp.z : sp.x;

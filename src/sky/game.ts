@@ -5,10 +5,12 @@
 import * as THREE from "three";
 import { createWorld, createGlider, cityWind, type Glider } from "./glider";
 import { prepareCity, type City, type CityId, type CityIndex } from "./citydata";
+import { loadGround } from "./ground";
 import { buildWorld, createBursts, createContrails, paperPlane, printPlane, type BuiltWorld } from "./world3d";
 import { autopilot, assist, launchPoint, launchSpots, type LaunchSpot, type PilotState } from "./pilot";
 import { crossing, exitOf, nextGate, reachable, seeded, START_TIME, type Gate, type PickupKind } from "./course";
 import { createSound, type Sound } from "./sound";
+import { createMinimap, type MapState } from "./minimap";
 
 export interface SkyOptions {
   base: string;
@@ -85,9 +87,9 @@ function loadCity(base: string, id: CityId) {
   if (!cities.has(id))
     cities.set(
       id,
-      fetch(`${base}assets/sky/${id}/index.json`).then(async (response) => {
+      Promise.all([fetch(`${base}assets/sky/${id}/index.json`), loadGround(base, id)]).then(async ([response, ground]) => {
         if (!response.ok) throw new Error(`City ${id} unavailable`);
-        return prepareCity((await response.json()) as CityIndex);
+        return prepareCity((await response.json()) as CityIndex, ground);
       }),
     );
   const pending = cities.get(id)!;
@@ -243,6 +245,33 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let tail = { x: 0, y: 0, z: 0, heading: 0 };
   let tailFrom = { x: 0, z: 0 };
   let rand = seeded(1);
+  // A start the reader picked on the city map: kept for "Fly again" until the city changes.
+  let chosenStart: { x: number; z: number; name: string } | null = null;
+  const minimap = createMinimap(root, options.base, (spot) => {
+    chosenStart = Number.isFinite(spot.x) ? spot : null;
+    relaunch();
+    start();
+  });
+  root.addEventListener("sky-map-closed", () => start());
+  root.addEventListener("sky-map-opened", () => {
+    keys.clear();
+    boostHeld = false;
+    stick.active = false;
+  });
+  const mapState = (): MapState => {
+    const p = glider.body.position;
+    const v = glider.body.velocity;
+    const next = gates[0]?.gate;
+    return {
+      x: p.x,
+      z: p.z,
+      heading: Math.atan2(v.x, -v.z),
+      next: next ? { x: next.x, z: next.z, climb: next.kind === "climb" } : null,
+      landmarks: city?.landmarks ?? [],
+      postcards: city?.index.postcards ?? [],
+      stamped,
+    };
+  };
 
   const say = (text: string) => {
     if (status) status.textContent = text;
@@ -370,6 +399,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     world = createWorld();
     glider = createGlider(world);
     const air = cityWind(city.breeze, city.thermals, city.obstacles);
+    glider.setGround(city.groundAt);
     // An updraft orb is a burst of rising air around the plane, nothing more.
     glider.setWind((p, out) => {
       air(p, out);
@@ -378,8 +408,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         // Turbulence: smooth, layered gusts, stronger near the ground and among
         // towers (where the air is churned), gentle up high.
         const t = elapsed;
-        const low = 1 - Math.min(1, p.y / 220);
-        const roofs = city ? Math.min(1, city.roofAt(p.x, p.z, 40) / Math.max(20, p.y)) : 0;
+        const land = city ? city.groundAt(p.x, p.z) : 0;
+        const low = 1 - Math.min(1, (p.y - land) / 220);
+        const roofs = city ? Math.min(1, (city.roofAt(p.x, p.z, 40) - land) / Math.max(20, p.y - land)) : 0;
         const amp = 0.35 + 1.1 * low + 1.2 * roofs;
         out.x += amp * (Math.sin(p.x * 0.021 + t * 0.9) + 0.5 * Math.sin(p.z * 0.047 - t * 1.7));
         out.z += amp * (Math.sin(p.z * 0.019 + t * 1.1) + 0.5 * Math.sin(p.x * 0.043 + t * 1.9));
@@ -571,6 +602,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       if (current !== id) return;
       city = next;
       flightStart = null;
+      chosenStart = null;
+      minimap.load(id);
       buildPhysics();
       await buildScene();
       if (current !== id) return;
@@ -675,7 +708,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       probe.set(x, y, z).applyQuaternion(plane.quaternion).add(plane.position);
       if (city.hits(probe.x, probe.y, probe.z)) return crash("Hit a building");
     }
-    if (p.y < 0.8) return crash(city.isWater(p.x, p.z) ? "Splashed down" : "Touched down");
+    if (p.y < city.groundAt(p.x, p.z) + 0.8) return crash(city.isWater(p.x, p.z) ? "Splashed down" : "Touched down");
     if (Math.abs(p.x) > city.data.half[0] + 1500 || Math.abs(p.z) > city.data.half[1] + 1500) return crash("Flew off the map");
     if (mode !== "play") return;
     if (boosting) boost = Math.max(0, boost - dt * 0.14);
@@ -693,7 +726,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       skimTick = 0;
       for (const lm of spots) {
         if (stamped.has(lm.name)) continue;
-        if (Math.hypot(p.x - lm.x, p.z - lm.z) < lm.radius + 70 && p.y < lm.height + 130) {
+        if (Math.hypot(p.x - lm.x, p.z - lm.z) < lm.radius + 70 && p.y < city.groundAt(lm.x, lm.z) + lm.height + 130) {
           stamped.add(lm.name);
           labelsDirty = true;
           addToPassport(city.data.id, lm.name);
@@ -708,7 +741,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
           say(`Postcard stamped: ${lm.name}.`);
         }
       }
-      if (skimCooldown <= 0 && p.y > 12 && city.roofAt(p.x, p.z, 14) > p.y + 4) {
+      if (skimCooldown <= 0 && p.y > city.groundAt(p.x, p.z) + 12 && city.roofAt(p.x, p.z, 14) > p.y + 4) {
         skimCooldown = 2.5;
         const pts = 75 * multiplier();
         ringPoints += pts;
@@ -847,6 +880,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     camTargetUp.copy(worldUp).lerp(planeUp, attract ? 0.15 : 0.45);
     camUp.lerp(camTargetUp, ease(5)).normalize();
     camera.up.copy(camUp);
+    // Never let the camera dip into a rise behind the plane.
+    if (city) camPos.y = Math.max(camPos.y, city.groundAt(camPos.x, camPos.z) + 1.5);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     if (pin) {
@@ -866,7 +901,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       // centre moves in whole shadow texels so the edges do not crawl.
       if (pin) shadowAt.copy(pin.pos).lerp(pin.look, 0.35);
       else shadowAt.copy(plane.position).addScaledVector(forward.setY(0).normalize(), 160);
-      shadowAt.y = 0;
+      shadowAt.y = city ? city.groundAt(shadowAt.x, shadowAt.z) : 0;
       // Snap in the light's own frame: whole texels across and up the shadow map.
       const texel = 680 / 2048;
       lightZ.copy(built.sunDirection).normalize();
@@ -929,7 +964,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (streakUnit && streakUnit.textContent !== clean) streakUnit.textContent = clean;
     const holding = countdown > 0;
     set("speed", `${holding ? 72 : Math.round(t.airspeed * 3.6)}`);
-    set("alt", `${Math.max(0, Math.round(holding ? glider.body.position.y : t.altitude))}`);
+    // Height above the land under the plane, which is what a pilot feels.
+    const land = city ? city.groundAt(glider.body.position.x, glider.body.position.z) : 0;
+    set("alt", `${Math.max(0, Math.round((holding ? glider.body.position.y : t.altitude) - land))}`);
     set("vario", `${t.vario >= 0 ? "+" : "−"}${Math.abs(t.vario).toFixed(1)}`);
     root.classList.toggle("is-rising", t.vario - t.airVy > 1 && !crashed && countdown <= 0);
     root.classList.toggle("is-stalling", t.stalled && !crashed);
@@ -985,7 +1022,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       frame = requestAnimationFrame(loop);
       return;
     }
-    if (!visible || document.hidden || mode !== "play" || !city) {
+    if (!visible || document.hidden || mode !== "play" || !city || minimap.isOpen) {
       last = 0;
       return;
     }
@@ -1039,12 +1076,16 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         for (const l of near) {
           const spot = spots.find((p) => p.name === l.name);
           if (!spot) continue;
-          const top = Math.max(spot.height, 20, city.roofAt(spot.x, spot.z, spot.radius + 60));
-          l.sprite.position.y = Math.min(top, 600) + 30;
+          const land = city.groundAt(spot.x, spot.z);
+          const top = Math.max(spot.height + land, 20 + land, city.roofAt(spot.x, spot.z, spot.radius + 60));
+          l.sprite.position.y = Math.min(top, 600 + land) + 30;
         }
       }
     }
-    if (mode === "play") updateHud();
+    if (mode === "play") {
+      updateHud();
+      minimap.update(mapState());
+    }
     updatePointer();
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled;
     if (built) built.render(scene, camera);
@@ -1110,8 +1151,16 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const last = stored(lastKey) - 1;
     let pick = Math.floor(Math.random() * starts.length);
     if (pick === last && starts.length > 1) pick = (pick + 1 + Math.floor(Math.random() * (starts.length - 1))) % starts.length;
-    stored(lastKey, pick + 1);
+    if (!chosenStart) stored(lastKey, pick + 1);
     const start = { ...starts[pick] };
+    if (chosenStart) {
+      // The reader's own spot: face the nearest landmark or postcard worth flying to.
+      const { x, z, name } = chosenStart;
+      const targets = [...city.landmarks, ...(city.index.postcards ?? [])].filter((p) => Math.hypot(p.x - x, p.z - z) > 700);
+      const aimAt = targets.reduce<{ x: number; z: number } | null>((a, b) => (!a || Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a), null);
+      const above = start.y - city.groundAt(start.x, start.z);
+      Object.assign(start, { x, z, y: above + city.groundAt(x, z), heading: aimAt ? Math.atan2(aimAt.x - x, -(aimAt.z - z)) : start.heading, name: name.replace(/^near /, "") });
+    }
     if (progressLabel && start.name) progressLabel.textContent = `Preparing ${city.data.name}: ${start.name}…`;
     await world.prepare(start.x, start.z, show);
     if (ticket !== preparing || world !== built) return;
@@ -1176,6 +1225,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       root.classList.remove("is-preparing");
     }
     root.dataset.skyMode = next;
+    minimap.setVisible(next === "play");
     window.dispatchEvent(new CustomEvent("sky-play", { detail: next === "play" }));
     keys.clear();
     stick.active = false;
@@ -1202,6 +1252,10 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const onKey = (event: KeyboardEvent) => {
     if (mode !== "play") return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (minimap.isOpen) {
+      if (event.type === "keydown" && (key === "Escape" || key === "m")) minimap.closeFull();
+      return;
+    }
     if (event.type === "keydown") {
       if (key === "Escape") return setMode("attract");
       if (key === "r" || (key === " " && crashed)) {
@@ -1209,7 +1263,12 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         relaunch();
         return;
       }
-      if (key === "m") return toggleSound();
+      if (key === "m" && !preparingFlight && minimap.openFull(mapState())) {
+        keys.clear();
+        boostHeld = false;
+        return;
+      }
+      if (key === "n") return toggleSound();
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) event.preventDefault();
       keys.add(key);
     } else keys.delete(key);
@@ -1338,6 +1397,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     Object.assign(window, {
       skyDebug: {
         landmarks: () => city?.landmarks ?? [],
+        mapPoint: (x: number, z: number) => minimap.clientPoint(x, z),
         cpu: () => {
           const sorted = [...cpu].sort((a, b) => a - b);
           return { p50: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.floor(sorted.length * 0.95)], max: sorted.at(-1) };
@@ -1377,6 +1437,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     },
     setCity: (id) => void setCity(id),
     destroy() {
+      minimap.dispose();
       cancelAnimationFrame(frame);
       sizes.disconnect();
       seen.disconnect();

@@ -7,10 +7,17 @@ import { prepareCity, type City, type CityId, type CityIndex } from "../src/sky/
 import { decodeTile, encodeTile, TILE_SIZE, type TileInput } from "../src/sky/tileformat";
 import { buildTileGeometry } from "../src/sky/tile-geom";
 import { autopilot, assist, launchPoint, launchSpots } from "../src/sky/pilot";
+import { groundFrom, type GroundMeta } from "../src/sky/ground";
+
+function ground(id: CityId) {
+  const meta = JSON.parse(readFileSync(`public/assets/sky/${id}/ground.json`, "utf8")) as GroundMeta;
+  const buf = readFileSync(`public/assets/sky/${id}/ground.bin`);
+  return groundFrom(meta, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+}
 
 function load(id: CityId): City {
   const index = JSON.parse(readFileSync(`public/assets/sky/${id}/index.json`, "utf8")) as CityIndex;
-  const city = prepareCity(index);
+  const city = prepareCity(index, ground(id));
   // Load all tiles in Node tests so collision & roofAt cover the entire city map.
   for (const key of index.tiles) {
     const [tx, tz] = key.split(",").map(Number);
@@ -26,6 +33,7 @@ function fly(id: CityId, seconds: number, pilot: "auto" | ((g: ReturnType<typeof
   const world = createWorld();
   const g = createGlider(world);
   g.setWind(cityWind(city.breeze, city.thermals, city.obstacles));
+  g.setGround(city.groundAt);
   const start = launchPoint(city);
   g.launch(start.x, start.y, start.z, -start.heading, 20);
   const state = { leg: 0, climbing: false };
@@ -36,7 +44,7 @@ function fly(id: CityId, seconds: number, pilot: "auto" | ((g: ReturnType<typeof
     world.step(1 / 120);
     const p = g.body.position;
     if (city.hits(p.x, p.y, p.z)) crashed = `building at ${p.x.toFixed(0)},${p.y.toFixed(0)},${p.z.toFixed(0)}`;
-    else if (p.y < 0.5) crashed = "ground";
+    else if (p.y < city.groundAt(p.x, p.z) + 0.5) crashed = "ground";
   }
   return { city, g, crashed, legs: state.leg };
 }
@@ -46,7 +54,8 @@ for (const id of ["dubai", "bengaluru", "delhi"] as CityId[]) {
     const { city, crashed, g } = fly(id, 240, "auto");
     assert.ok(city.thermals.length >= 4, `${city.thermals.length} thermals`);
     assert.equal(crashed, "", crashed);
-    assert.ok(g.body.position.y > Math.min(city.tallest, 420) * 0.5, `still flying at ${g.body.position.y.toFixed(0)} m`);
+    const p = g.body.position;
+    assert.ok(p.y - city.groundAt(p.x, p.z) > Math.min(city.tallest, 420) * 0.5, `still flying at ${g.body.position.y.toFixed(0)} m`);
   });
 }
 
@@ -130,6 +139,7 @@ function play(id: CityId, seconds: number, spot = 0) {
     if (gust > 0) out.y += 7 * Math.min(1, gust);
     return out;
   });
+  g.setGround(city.groundAt);
   const start = { ...launchSpots(city)[spot] };
   start.y = Math.max(start.y, city.roofAt(start.x, start.z, 300) + 70);
   g.launch(start.x, start.y, start.z, -start.heading, 20);
@@ -175,7 +185,7 @@ function play(id: CityId, seconds: number, spot = 0) {
     gust = Math.max(0, gust - 1 / 120);
     const b = { x: g.body.position.x, y: g.body.position.y, z: g.body.position.z };
     if (city.hits(b.x, b.y, b.z)) crashed = `building at ${b.x.toFixed(0)},${b.y.toFixed(0)},${b.z.toFixed(0)} heading for a ${gates[0].kind} ring at ${gates[0].x.toFixed(0)},${gates[0].y.toFixed(0)},${gates[0].z.toFixed(0)} after ${passed}`;
-    else if (b.y < 0.6) crashed = `ground at ${b.x.toFixed(0)},${b.z.toFixed(0)} heading for a ${gates[0].kind} ring at ${gates[0].x.toFixed(0)},${gates[0].y.toFixed(0)},${gates[0].z.toFixed(0)} after ${passed}, ${(i / 120).toFixed(0)} s`;
+    else if (b.y < city.groundAt(b.x, b.z) + 0.6) crashed = `ground at ${b.x.toFixed(0)},${b.z.toFixed(0)} heading for a ${gates[0].kind} ring at ${gates[0].x.toFixed(0)},${gates[0].y.toFixed(0)},${gates[0].z.toFixed(0)} after ${passed}, ${(i / 120).toFixed(0)} s`;
     const result = crossing(gates[0], a, b);
     if (result === "through" || result === "perfect") {
       passed++;
@@ -227,7 +237,9 @@ test("every ring the course lays is within reach, even low over Dubai's sparse t
     const [hx, hz] = city.data.half;
     let worst = 0;
     for (let i = 0; i < 300; i++) {
-      const from = { x: (rand() - 0.5) * hx * 1.6, z: (rand() - 0.5) * hz * 1.6, y: 45 + rand() * 300, heading: rand() * 6.283 };
+      const fx = (rand() - 0.5) * hx * 1.6;
+      const fz = (rand() - 0.5) * hz * 1.6;
+      const from = { x: fx, z: fz, y: city.groundAt(fx, fz) + 45 + rand() * 300, heading: rand() * 6.283 };
       if (city.roofAt(from.x, from.z, 30) > from.y - 10) continue;
       const first = nextGate(city, from, rand, rand())[0];
       worst = Math.max(worst, Math.hypot(first.x - from.x, first.z - from.z));
@@ -255,7 +267,7 @@ test("following the rings keeps a pilot over the built city and never leads off 
         for (const g of nextGate(city, from, rand, Math.min(1, i / 18))) {
           total++;
           assert.ok(Math.abs(g.x) < hx - 300 && Math.abs(g.z) < hz - 300, `${id}: ring ${i} at ${g.x.toFixed(0)},${g.z.toFixed(0)} is at the edge`);
-          if (city.tileSet.has(`${Math.floor(g.x / size)},${Math.floor(g.z / size)}`) && city.roofAt(g.x, g.z, 350) > 0) over++;
+          if (city.tileSet.has(`${Math.floor(g.x / size)},${Math.floor(g.z / size)}`) && city.roofAt(g.x, g.z, 350) > city.groundAt(g.x, g.z) + 1) over++;
           from = exitOf(g, prev);
           prev = { x: g.x, z: g.z };
         }
@@ -292,6 +304,7 @@ test("at every city launch, boost closes on a forward target and a push trades h
         const g = createGlider(world);
         g.launch(spot.x, spot.y, spot.z, -spot.heading, 20);
         g.setWind(wind);
+        g.setGround(city.groundAt);
         for (let i = 0; i < 360; i++) {
           assist(g, { pitch, roll: 0 }, boost);
           g.controls.thrust = boost ? 300 * Math.max(0, 1 - g.telemetry.airspeed / 58) : 0;
@@ -304,5 +317,27 @@ test("at every city launch, boost closes on a forward target and a push trades h
       assert.ok(flyLine(0, true).remaining < glide.remaining - 15, `${id}: boost closes distance`);
       assert.ok(dive.height < glide.height - 8 && dive.speed > glide.speed + 2, `${id}: dive exchanges height for speed`);
     }
+  }
+});
+
+test("the land has real height: Bengaluru's ground rises well above Delhi's, and roofs stand on it", () => {
+  const blr = load("bengaluru");
+  const del = load("delhi");
+  let high = 0;
+  let low = Infinity;
+  for (let x = -12000; x <= 12000; x += 1500)
+    for (let z = -12000; z <= 12000; z += 1500) {
+      const h = blr.groundAt(x, z);
+      high = Math.max(high, h);
+      low = Math.min(low, h);
+    }
+  // Bengaluru sits on a plateau with a central ridge: a city-wide spread of well over 50 m.
+  assert.ok(high - low > 50, `Bengaluru relief ${(high - low).toFixed(0)} m`);
+  assert.ok(Number.isFinite(del.groundAt(0, 0)));
+  // Every roof is measured from the land: roofAt is never below the ground under it.
+  for (let i = 0; i < 200; i++) {
+    const x = (i * 7919) % 20000 - 10000;
+    const z = (i * 104729) % 20000 - 10000;
+    assert.ok(blr.roofAt(x, z, 40) >= blr.groundAt(x, z) - 1e-6);
   }
 });

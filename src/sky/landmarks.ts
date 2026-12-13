@@ -235,7 +235,13 @@ export interface LandmarkModels {
  * spot in the city index. Resolves to null if the city has none or the file
  * cannot be loaded, so the procedural landmarks stand in.
  */
-export async function loadLandmarkModels(base: string, id: CityId, landmarks: CityLandmark[], atmo: Atmosphere): Promise<LandmarkModels | null> {
+export async function loadLandmarkModels(
+  base: string,
+  id: CityId,
+  landmarks: CityLandmark[],
+  atmo: Atmosphere,
+  groundAt: (x: number, z: number) => number = () => 0,
+): Promise<LandmarkModels | null> {
   const file = MODELS[id];
   if (!file) return null;
   let gltf: Awaited<ReturnType<GLTFLoader["loadAsync"]>>;
@@ -276,7 +282,7 @@ export async function loadLandmarkModels(base: string, id: CityId, landmarks: Ci
     names.add(lm.name);
     const holder = new THREE.Group();
     holder.name = lm.name;
-    holder.position.set(lm.x, 0, lm.z);
+    holder.position.set(lm.x, groundAt(lm.x, lm.z), lm.z);
     holder.rotation.y = YAW[lm.name] ?? lm.yaw ?? 0;
     const cool = lm.name === "Ain Dubai";
     node.traverse((o) => {

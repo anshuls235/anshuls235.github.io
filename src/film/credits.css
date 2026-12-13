@@ -132,6 +132,29 @@
 .credits .sky.is-rising .sky-lift, .credits .sky.is-stalling .sky-stall {display: block;}
 .credits .sky[data-sky-mode="play"] .sky-controls {position: absolute; z-index: 4; left: 50%; bottom: 18px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 12px; width: max-content; max-width: calc(100% - 32px); padding: 10px 12px; border-radius: 28px; transform: translateX(-50%);}
 .credits .sky-controls[hidden] {display: none !important;}
+/* The corner map (bottom left, like a satnav) and the full city map. The controls
+   bar centres itself in the room the corner map leaves. */
+.credits .sky-minimap, .credits .sky-mapfull {display: none;}
+.credits .sky[data-sky-mode="play"] .sky-controls {left: 212px; right: 16px; width: fit-content; margin-inline: auto; transform: none;}
+.credits .sky[data-sky-mode="play"] .sky-minimap:not([hidden]) {position: absolute; z-index: 4; left: 16px; bottom: 16px; display: block; width: 180px; height: 180px; padding: 0; border: 2px solid rgb(221 238 233 / 30%); border-radius: 50%; background: #0b1216; box-shadow: 0 18px 44px -16px rgb(0 0 0 / 80%); cursor: pointer; overflow: hidden; touch-action: manipulation;}
+.credits .sky-minimap:hover, .credits .sky-minimap:focus-visible {border-color: #7fdfd4; outline: none;}
+.credits .sky-minimap canvas {display: block; width: 100%; height: 100%;}
+.credits .sky-minimap-key {position: absolute; left: 50%; bottom: 7px; padding: 2px 9px; border-radius: 999px; background: rgb(9 14 18 / 82%); color: #f2f3ed; font-size: 9.5px; letter-spacing: 0.08em; transform: translateX(-50%); pointer-events: none;}
+.credits .sky[data-sky-mode="play"] .sky-mapfull:not([hidden]) {position: absolute; inset: 0; z-index: 9; display: block; background: #070c0f; color: #f2f3ed;}
+.credits .sky-mapfull canvas {position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair;}
+.credits .sky-mapfull-head {position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: center; gap: 14px; pointer-events: none;}
+.credits .sky-mapfull-head > * {pointer-events: auto;}
+.credits .sky-mapfull-head .mono {margin: 0; padding: 8px 14px; border-radius: 999px; background: #7fdfd4; color: #091310; font-size: 11px; font-weight: 600;}
+.credits .sky-mapfull-hint {margin: 0; padding: 8px 14px; border-radius: 999px; background: rgb(9 14 18 / 80%); font: 500 13px/1.3 var(--k-sans); color: #d9d1c3;}
+.credits .sky-mapfull-close {width: 44px; height: 44px; margin-left: auto; border: 1px solid rgb(221 238 233 / 30%); border-radius: 50%; background: rgb(9 14 18 / 85%); color: #f2f3ed; font-size: 16px; cursor: pointer;}
+.credits .sky-mapfull-zoom {position: absolute; right: 16px; top: 50%; display: grid; gap: 6px; transform: translateY(-50%);}
+.credits .sky-mapfull-zoom button {width: 44px; height: 44px; border: 1px solid rgb(221 238 233 / 30%); border-radius: 12px; background: rgb(9 14 18 / 85%); color: #f2f3ed; font: 500 22px/1 var(--k-sans); cursor: pointer;}
+.credits .sky-mapfull-close:hover, .credits .sky-mapfull-zoom button:hover {border-color: #7fdfd4; color: #7fdfd4;}
+.credits .sky-mapfull-foot {position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; width: max-content; max-width: calc(100% - 24px); padding: 10px 12px 10px 18px; border: 1px solid rgb(221 238 233 / 22%); border-radius: 24px; background: rgb(9 14 18 / 88%); box-shadow: 0 20px 50px -20px rgb(0 0 0 / 80%); transform: translateX(-50%);}
+.credits .sky-mapfull-foot p {margin: 0; font: 500 14px/1.3 var(--k-sans);}
+.credits .sky-mapfull-foot div {display: flex; gap: 8px;}
+.credits .sky-mapfull-foot .button {min-height: 42px; padding: 0 16px; font-size: 13px;}
+.credits .sky-mapfull-foot .button[disabled] {opacity: 0.45; cursor: default;}
 .credits .sky-controls .button {min-height: 40px; padding: 0 16px; font-size: 13px;}
 .credits .sky-help {margin: 0 6px; color: #d9d1c3; font-size: 10.5px; max-width: 620px; line-height: 1.8;}
 .credits .sky-help b {padding: 1px 5px; border-radius: 4px; color: #0d0f1a; font-weight: 600;}
@@ -240,6 +263,22 @@
   .credits .sky.is-boost-empty .sky-boost-button span {background: rgb(242 243 237 / 55%); color: rgb(9 19 16 / 60%);}
   .credits .sky[data-sky-mode="play"] .sky-coach {bottom: 124px; font-size: 13.5px; padding: 8px 14px;}
   .credits .sky-credit {right: auto; left: 10px; font-size: 8.5px;}
+  .credits .sky[data-sky-mode="play"] .sky-credit {bottom: 3px;}
+  .credits .sky[data-sky-mode="play"] .sky-minimap:not([hidden]) {left: max(10px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: 116px; height: 116px; border-width: 1.5px;}
+  .credits .sky-minimap-key {bottom: 4px; padding: 1px 7px; font-size: 8.5px;}
+  .credits .sky-mapfull-hint {display: none;}
+  .credits .sky-mapfull-head {top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px;}
+  .credits .sky-mapfull-zoom {top: auto; right: 10px; bottom: 170px; grid-auto-flow: column; transform: none;}
+  .credits .sky-mapfull-foot {width: calc(100% - 20px); padding: 10px 12px; border-radius: 18px; justify-content: space-between;}
+  .credits .sky-mapfull-foot p {flex: 1 1 100%; font-size: 13px; text-align: center;}
+  .credits .sky-mapfull-foot div {flex: 1 1 100%;}
+  .credits .sky-mapfull-foot .button {flex: 1; justify-content: center;}
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .credits .sky[data-sky-mode="play"] .sky-minimap:not([hidden]) {width: 96px; height: 96px; bottom: max(12px, env(safe-area-inset-bottom));}
+  .credits .sky-mapfull-foot p {flex: 0 1 auto;}
+  .credits .sky-mapfull-foot div {flex: 0 1 auto;}
+  .credits .sky-mapfull-foot {width: max-content;}
 }
 @media print {
   .credits .sky {display: none !important;}

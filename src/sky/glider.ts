@@ -102,6 +102,7 @@ export function createGlider(world: CANNON.World) {
   const controls: Controls = { pitch: 0, roll: 0, thrust: 0, brake: 0 };
   const telemetry: Telemetry = { airspeed: 0, groundSpeed: 0, altitude: 0, vario: 0, alpha: 0, bank: 0, stalled: false, lift: 0, airVy: 0 };
   let wind: WindField = (_p, out) => out.set(0, 0, 0);
+  let groundAt: (x: number, z: number) => number = () => 0;
 
   const f = new CANNON.Vec3();
   const u = new CANNON.Vec3();
@@ -142,7 +143,7 @@ export function createGlider(world: CANNON.World) {
     const cl = liftCoefficient(alpha);
     // Ground effect: within about a span of the ground the wingtip vortices are
     // squashed, cutting induced drag (Wieselsberger) — a cushion when skimming low.
-    const hb = Math.max(0.05, body.position.y / b);
+    const hb = Math.max(0.05, (body.position.y - groundAt(body.position.x, body.position.z)) / b);
     const ground = hb < 1.5 ? ((16 * hb) ** 2) / (1 + (16 * hb) ** 2) : 1;
     const cd = GLIDER.cd0 + 0.09 * controls.brake + (ground * cl * cl) / (Math.PI * GLIDER.oswald * aspect) + 1.1 * Math.sin(alpha) ** 2;
     const cy = GLIDER.cyBeta * beta;
@@ -210,6 +211,10 @@ export function createGlider(world: CANNON.World) {
     setWind(field: WindField) {
       wind = field;
     },
+    /** The land under the plane, for the cushion of air when skimming low. */
+    setGround(fn: (x: number, z: number) => number) {
+      groundAt = fn;
+    },
     destroy() {
       world.removeEventListener("preStep", applyAerodynamics);
       world.removeBody(body);
@@ -232,6 +237,8 @@ export interface Thermal {
   radius: number;
   strength: number;
   top: number;
+  /** The land under the column; heights above are measured from it. */
+  base?: number;
 }
 /** A building that deflects the breeze upward along its windward face. */
 export interface Obstacle {
@@ -240,6 +247,8 @@ export interface Obstacle {
   w: number;
   d: number;
   h: number;
+  /** The land the building stands on; h is its height above that. */
+  base?: number;
 }
 
 /**
@@ -248,7 +257,7 @@ export interface Obstacle {
  * further downwind the core.
  */
 export function thermalCore(t: Thermal, y: number, breeze: { x: number; z: number }) {
-  const rise = Math.max(0, y) / Math.max(0.5, t.strength);
+  const rise = Math.max(0, y - (t.base ?? 0)) / Math.max(0.5, t.strength);
   return { x: t.x + breeze.x * rise, z: t.z + breeze.z * rise };
 }
 
@@ -270,16 +279,18 @@ export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], 
   return (p, out) => {
     let lift = 0;
     for (const t of thermals) {
+      const y = p.y - (t.base ?? 0);
       const core = thermalCore(t, p.y, breeze);
       const dx = p.x - core.x;
       const dz = p.z - core.z;
       const profile = Math.exp(-(dx * dx + dz * dz) / (t.radius * t.radius));
-      const fade = p.y > t.top ? Math.exp(-(p.y - t.top) / 25) : 1;
+      const fade = y > t.top ? Math.exp(-(y - t.top) / 25) : 1;
       lift += t.strength * profile * fade;
     }
     // Ridge lift: upwind of a tower, within ~1.5 widths, below its roof.
     for (const o of faces) {
-      if (p.y > o.h + 20) continue;
+      const py = p.y - (o.base ?? 0);
+      if (py > o.h + 20) continue;
       const dx = p.x - o.x;
       const dz = p.z - o.z;
       const along = dx * bx + dz * bz; // negative = upwind
@@ -291,12 +302,12 @@ export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], 
         // both ends, across the face and above the roof so entry stays gentle.
         const alongWeight = Math.sin(Math.PI * lee / 80);
         const acrossWeight = 1 - (across / halfFace) ** 2;
-        const roofWeight = Math.max(0, 1 - Math.abs(p.y - o.h) / Math.max(1, Math.min(20, o.h)));
+        const roofWeight = Math.max(0, 1 - Math.abs(py - o.h) / Math.max(1, Math.min(20, o.h)));
         lift -= speed * 0.30 * alongWeight * acrossWeight * roofWeight;
       }
       if (along > -halfDepth || along < -halfDepth - 40 || across > halfFace) continue;
       const gap = -halfDepth - along; // metres in front of the face
-      const height = p.y < o.h ? 1 : Math.exp(-(p.y - o.h) / 8);
+      const height = py < o.h ? 1 : Math.exp(-(py - o.h) / 8);
       lift += speed * 0.7 * Math.exp(-gap / 14) * height;
     }
     return out.set(breeze.x, Math.max(-1.5, Math.min(lift, 4.5)), breeze.z);

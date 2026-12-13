@@ -155,7 +155,7 @@ function coloredPart(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeomet
  * Builds bespoke, multi-coloured 3D architectural sculptures for all 21 landmarks across
  * Dubai, Bengaluru, and Delhi so each city is unmistakably recognizable on sight!
  */
-function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled?: Set<string>) {
+function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled: Set<string> | undefined, groundAt: (x: number, z: number) => number) {
   const uNight = atmo.uNight;
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
@@ -176,7 +176,7 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled?: 
 
   function addBeacon(lm: CityLandmark, h: number) {
     const sp = new THREE.Sprite(beaconMat);
-    sp.position.set(lm.x, h + 6, lm.z);
+    sp.position.set(lm.x, groundAt(lm.x, lm.z) + h + 6, lm.z);
     sp.scale.set(20, 20, 1);
     group.add(sp);
     beacons.push(sp);
@@ -457,7 +457,7 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled?: 
     );
 
     const mesh = new THREE.Mesh(merged, mat);
-    mesh.position.set(lm.x, 0, lm.z);
+    mesh.position.set(lm.x, groundAt(lm.x, lm.z), lm.z);
     if (lm.yaw) mesh.rotation.y = lm.yaw;
     group.add(mesh);
 
@@ -576,8 +576,14 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
       },
     ),
   );
-  const basePlane = new THREE.Mesh(keep(new THREE.PlaneGeometry(hx * 2, hz * 2)), baseMat);
-  basePlane.rotation.x = -Math.PI / 2;
+  // The whole map's ground, following the land (a 250 m mesh is plenty for
+  // its gentle rises; the streamed tiles carry the detail up close).
+  const segX = city.ground ? Math.ceil((hx * 2) / 250) : 1;
+  const segZ = city.ground ? Math.ceil((hz * 2) / 250) : 1;
+  const baseGeo = keep(new THREE.PlaneGeometry(hx * 2, hz * 2, segX, segZ));
+  baseGeo.rotateX(-Math.PI / 2);
+  if (city.ground) liftToGround(baseGeo, city.groundAt, 0, 0);
+  const basePlane = new THREE.Mesh(baseGeo, baseMat);
   basePlane.position.y = 0.2;
 
   const surroundMat = keep(
@@ -593,8 +599,10 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
   const far = 16000;
   const step = 500;
   const quads: number[] = [];
+  // Past the map the land carries on at the height of the map's edge.
+  const edgeY = (x: number, z: number) => 0.15 + city.groundAt(Math.max(-hx, Math.min(hx, x)), Math.max(-hz, Math.min(hz, z)));
   const quad = (x0: number, z0: number, x1: number, z1: number) =>
-    quads.push(x0, 0.15, z0, x1, 0.15, z0, x1, 0.15, z1, x0, 0.15, z0, x1, 0.15, z1, x0, 0.15, z1);
+    quads.push(x0, edgeY(x0, z0), z0, x1, edgeY(x1, z0), z0, x1, edgeY(x1, z1), z1, x0, edgeY(x0, z0), z0, x1, edgeY(x1, z1), z1, x0, edgeY(x0, z1), z1);
   // Land carries on past the map only where the edge is solid land for a good
   // stretch: an island or a palm frond cut by the map's edge would otherwise
   // run out to the horizon as a long strip of sand across the sea.
@@ -681,6 +689,16 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
       disposables.forEach((d) => d.dispose());
     },
   };
+}
+
+/** Raises a flat ground mesh (laid out around ox, oz) onto the land, and shades its slopes. */
+function liftToGround(geo: THREE.BufferGeometry, groundAt: (x: number, z: number) => number, ox: number, oz: number, lift = 0) {
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, groundAt(ox + pos.getX(i), oz + pos.getZ(i)) + lift);
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
 }
 
 /** Shared low-poly trees: palms in Dubai, flowering Gulmohar/Jacaranda + rain-trees in Bengaluru, lush avenues in Delhi. */
@@ -807,8 +825,9 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   for (const t of city.thermals) {
     // The cloud base sits well above the thermal's top, so it caps the lift without walling it in.
     const top = Math.min(t.top + 160, 1200);
-    const core = thermalCore(t, top, city.breeze);
-    for (let i = 0; i < 2; i++) items.push([core.x + (rand() - 0.5) * 180, top + rand() * 60, core.z + (rand() - 0.5) * 180, 300 + rand() * 220, Math.floor(rand() * 4)]);
+    const land = t.base ?? 0;
+    const core = thermalCore(t, top + land, city.breeze);
+    for (let i = 0; i < 2; i++) items.push([core.x + (rand() - 0.5) * 180, land + top + rand() * 60, core.z + (rand() - 0.5) * 180, 300 + rand() * 220, Math.floor(rand() * 4)]);
   }
   const [hx, hz] = city.data.half;
   for (let i = 0; i < 70; i++) {
@@ -913,6 +932,7 @@ function thermalTracers(city: City, atmo: Atmosphere) {
   const columns = city.thermals.flatMap(t => [t.x, t.z, t.radius, t.top]);
   geo.setAttribute("column", new THREE.InstancedBufferAttribute(new Float32Array(columns), 4));
   geo.setAttribute("strength", new THREE.InstancedBufferAttribute(Float32Array.from(city.thermals, t => t.strength), 1));
+  geo.setAttribute("land", new THREE.InstancedBufferAttribute(Float32Array.from(city.thermals, t => t.base ?? 0), 1));
   geo.instanceCount = city.thermals.length;
   const mat = new THREE.ShaderMaterial({
     uniforms: { uTime: atmo.uTime, uBreeze: { value: new THREE.Vector2(city.breeze.x, city.breeze.z) } },
@@ -923,6 +943,7 @@ function thermalTracers(city: City, atmo: Atmosphere) {
       uniform vec2 uBreeze;
       attribute vec4 column;
       attribute float strength;
+      attribute float land;
       varying float alpha;
       void main() {
         float phase = fract(position.y + uTime * strength / column.w);
@@ -930,7 +951,7 @@ function thermalTracers(city: City, atmo: Atmosphere) {
         vec2 core = column.xy + uBreeze * (y / max(0.5, strength));
         float theta = position.x * 6.283 + uTime * 0.09;
         vec2 xz = core + vec2(cos(theta), sin(theta)) * sqrt(position.z) * column.z * 0.85;
-        vec4 mv = viewMatrix * vec4(xz.x, y, xz.y, 1.0);
+        vec4 mv = viewMatrix * vec4(xz.x, y + land, xz.y, 1.0);
         float dist = length(mv.xyz);
         alpha = smoothstep(0.0, 0.08, phase) * (1.0 - smoothstep(0.91, 1.0, phase))
               * smoothstep(6.0, 24.0, dist) * (1.0 - smoothstep(120.0, 340.0, dist));
@@ -1150,7 +1171,7 @@ export async function buildWorld(
   const waterMat = keep(createWaterMaterial(atmo, new THREE.Color(night ? look.waterNight : look.water), sunHdr, painted.ripples));
 
   const tileSize = city.index.tileSize || TILE_SIZE;
-  const sharedTilePlane = keep(new THREE.PlaneGeometry(tileSize, tileSize));
+  const sharedTilePlane = keep(new THREE.PlaneGeometry(tileSize, tileSize, city.ground ? 16 : 1, city.ground ? 16 : 1));
   sharedTilePlane.rotateX(-Math.PI / 2);
   // The ground maps arrive as ImageBitmaps, which WebGL uploads without flipping
   // (UNPACK_FLIP_Y is ignored for them): row 0, the tile's north edge, lands at
@@ -1185,15 +1206,15 @@ export async function buildWorld(
   const treeProto = keep(createTreePrototypes(id, atmo));
   treeProto.setNight(night);
   // Landmarks modelled in Blender where the city has them; the rest are built here.
-  const models = await loadLandmarkModels(base, id, city.landmarks, atmo);
+  const models = await loadLandmarkModels(base, id, city.landmarks, atmo, city.groundAt);
   if (models) {
     keep(models);
     group.add(models.group);
   }
-  const landmarks = keep(buildLandmarks(city.landmarks, atmo, models?.names));
+  const landmarks = keep(buildLandmarks(city.landmarks, atmo, models?.names, city.groundAt));
   group.add(landmarks.group);
   // The rest of the city as simple towers out to the horizon, where it has them.
-  const skyline = await loadSkyline(base, id, city.index, atmo);
+  const skyline = await loadSkyline(base, id, city.index, atmo, city.groundAt);
   if (skyline) {
     keep(skyline);
     group.add(skyline.mesh);
@@ -1295,6 +1316,7 @@ export async function buildWorld(
       kind: "sea",
       cityId: id,
       sea: city.sea ? { half: city.data.half, cell: city.sea.cell, cols: city.sea.cols, rows: city.sea.rows, mask: city.sea.mask } : null,
+      ground: city.ground,
     };
     workerInstance.postMessage(seaMsg);
   }
@@ -1312,7 +1334,7 @@ export async function buildWorld(
     }
     const decoded = decodeTile(buffer, tileSize);
     const sea = city.sea ? { half: city.data.half, cell: city.sea.cell, cols: city.sea.cols, rows: city.sea.rows, mask: city.sea.mask } : null;
-    const data = buildTileGeometry(decoded, id, lod, tileSize, sea, quality);
+    const data = buildTileGeometry(decoded, id, lod, tileSize, sea, quality, city.ground);
     return Promise.resolve({ id: 0, data, collision: needCollision ? decoded : undefined });
   }
 
@@ -1406,8 +1428,17 @@ export async function buildWorld(
           groundDetail,
         ),
       );
-      const quad = new THREE.Mesh(sharedTilePlane, groundMat);
-      quad.position.set((data.tx + 0.5) * tileSize, 0.45, (data.tz + 0.5) * tileSize);
+      const cx = (data.tx + 0.5) * tileSize;
+      const cz = (data.tz + 0.5) * tileSize;
+      let plane = sharedTilePlane;
+      if (city.ground) {
+        // The tile's map laid over the land: a 16 x 16 grid (62 m squares) is
+        // finer than the 120 m height data, so every rise shows without seams.
+        plane = track(sharedTilePlane.clone());
+        liftToGround(plane, city.groundAt, cx, cz, 0.45);
+      }
+      const quad = new THREE.Mesh(plane, groundMat);
+      quad.position.set(cx, city.ground ? 0 : 0.45, cz);
       quad.receiveShadow = true;
       quad.renderOrder = -1;
       g.add(quad);
@@ -1447,7 +1478,7 @@ export async function buildWorld(
         const s = data.trees[i * 5 + 2];
         const yaw = data.trees[i * 5 + 3];
         const cIdx = data.trees[i * 5 + 4] | 0;
-        tmpPos.set(x, 0.45, z);
+        tmpPos.set(x, city.groundAt(x, z) + 0.45, z);
         tmpQuat.setFromAxisAngle(tmpAxis, yaw);
         tmpScale.set(s, s * 1.05, s);
         tmpMat.compose(tmpPos, tmpQuat, tmpScale);
@@ -1469,7 +1500,7 @@ export async function buildWorld(
       const kind = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         pos[i * 3] = data.lights[i * 3];
-        pos[i * 3 + 1] = 9;
+        pos[i * 3 + 1] = 9 + city.groundAt(data.lights[i * 3], data.lights[i * 3 + 1]);
         pos[i * 3 + 2] = data.lights[i * 3 + 1];
         kind[i] = data.lights[i * 3 + 2];
       }

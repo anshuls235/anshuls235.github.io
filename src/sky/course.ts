@@ -59,7 +59,7 @@ function runOut(city: City, x: number, z: number, heading: number, y: number) {
 /** Over the built city: a mapped tile with buildings close by (not open sea or desert). */
 function overCity(city: City, x: number, z: number) {
   const size = city.index.tileSize;
-  return city.tileSet.has(`${Math.floor(x / size)},${Math.floor(z / size)}`) && city.roofAt(x, z, 350) > 0;
+  return city.tileSet.has(`${Math.floor(x / size)},${Math.floor(z / size)}`) && city.roofAt(x, z, 350) > city.groundAt(x, z) + 1;
 }
 /** The heart of the city, where its landmarks are: the course heads home from the edges. */
 function home(city: City) {
@@ -94,10 +94,11 @@ export function nextGate(
     if (Math.abs(x) > hx - 400 || Math.abs(z) > hz - 400) continue;
     const y = from.y - dist / GLIDE - (4 + diff * 2);
     // The whole line, start to gate, must clear the roofs at the height the glide allows there.
-    if (y < 52 || y < clearOver(city, from.x, from.z, x, z)) continue;
+    const land = city.groundAt(x, z);
+    if (y < land + 52 || y < clearOver(city, from.x, from.z, x, z)) continue;
     // Prefer lines that thread close past tall towers, and sharper turns at higher difficulty.
-    const nearby = city.roofAt(x, z, 90);
-    const towerBonus = (Math.min(nearby, y - CLEAR) / Math.max(1, y)) * (1 + diff * 0.6);
+    const nearby = city.roofAt(x, z, 90) - land;
+    const towerBonus = (Math.min(nearby, y - land - CLEAR) / Math.max(1, y - land)) * (1 + diff * 0.6);
     const turnBias = (0.15 - diff * 0.25) * Math.abs(turn);
     const toward = lure ? Math.cos(Math.atan2(lure.x - from.x, -(lure.z - from.z)) - heading) : 0;
     // Rings stay over the built city; off it, the course turns for home.
@@ -122,7 +123,7 @@ export function nextGate(
       };
     }
   }
-  if (best && best.gate.y > Math.max(90, Math.min(city.tallest, 420) * 0.44)) {
+  if (best && best.gate.y - city.groundAt(best.gate.x, best.gate.z) > Math.max(90, Math.min(city.tallest, 420) * 0.44)) {
     // Now and then a gold speed ring, a little further out: boost to it.
     if (rand() < 0.18 + diff * 0.12) {
       best.gate.kind = "speed";
@@ -150,8 +151,9 @@ export function nextGate(
     .filter(({ r }) => r < 650)
     .sort((a, b) => a.r - b.r);
   for (const { t, r: reach } of nearT) {
-    const baseAt = thermalCore(t, Math.max(55, from.y - reach / GLIDE), city.breeze);
-    const entry = Math.max(55, city.roofAt(baseAt.x, baseAt.z, 110) + 30, from.y - reach / GLIDE - 6);
+    const land = city.groundAt(t.x, t.z);
+    const baseAt = thermalCore(t, Math.max(land + 55, from.y - reach / GLIDE), city.breeze);
+    const entry = Math.max(land + 55, city.roofAt(baseAt.x, baseAt.z, 110) + 30, from.y - reach / GLIDE - 6);
     if (entry > from.y - reach / GLIDE + 8 || clearOver(city, from.x, from.z, baseAt.x, baseAt.z) > from.y + 10) continue;
     const at = thermalCore(t, entry, city.breeze);
     const heading = Math.atan2(at.x - from.x, -(at.z - from.z));
@@ -171,7 +173,8 @@ export function nextGate(
     const z = from.z - Math.cos(heading) * dist;
     if (Math.abs(x) > hx - 400 || Math.abs(z) > hz - 400) continue;
     // Never above what the plane can glide to (else it is unreachable from the start).
-    const y = Math.max(Math.min(50, from.y - dist / 12 - 2), from.y - dist / GLIDE - 3, 15);
+    const land = city.groundAt(x, z);
+    const y = Math.max(Math.min(land + 50, from.y - dist / 12 - 2), from.y - dist / GLIDE - 3, land + 15);
     if (y < clearOver(city, from.x, from.z, x, z)) continue;
     if (!runOut(city, x, z, heading, y)) continue;
     // Low among towers is no place to be: lift rings lead out to open ground.
@@ -191,7 +194,8 @@ export function nextGate(
       const z = from.z - Math.cos(heading) * dist;
       if (Math.abs(x) > hx - 400 || Math.abs(z) > hz - 400) continue;
       // Never above what the plane can glide to (else it is unreachable from the start).
-    const y = Math.max(Math.min(50, from.y - dist / 12 - 2), from.y - dist / GLIDE - 3, 15);
+    const land = city.groundAt(x, z);
+    const y = Math.max(Math.min(land + 50, from.y - dist / 12 - 2), from.y - dist / GLIDE - 3, land + 15);
       const margin = y - clearOver(city, from.x, from.z, x, z) + Math.cos(h - heading) * 5 - Math.abs(wrapAngle(heading - from.heading)) * 8;
       if (margin > pick.margin) pick = { margin, x, y, z, heading };
     }

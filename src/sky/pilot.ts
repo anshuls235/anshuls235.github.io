@@ -143,7 +143,8 @@ export function launchSpots(city: City): LaunchSpot[] {
     const x = Math.max(-hx + margin, Math.min(hx - margin, lm.x - (lm.x / len) * 700));
     const z = Math.max(-hz + margin, Math.min(hz - margin, lm.z - (lm.z / len) * 700));
     const heading = Math.atan2(lm.x - x, -(lm.z - z));
-    spots.push({ x, y: first.y, z, heading, name: lm.name });
+    // As high above the land here as the opening is above the land there.
+    spots.push({ x, y: first.y - city.groundAt(first.x, first.z) + city.groundAt(x, z), z, heading, name: lm.name });
     taken.push({ x: lm.x, z: lm.z });
   }
   return spots;

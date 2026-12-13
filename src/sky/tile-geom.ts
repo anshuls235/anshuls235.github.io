@@ -3,6 +3,7 @@
 // elevated metro viaducts, and paints a crisp 512x512 OffscreenCanvas ground + night-light map
 // per tile (eliminating road/park/water Z-fighting and cutting draw calls & triangles by >60%).
 import type { CityId, DecodedTile } from "./tileformat";
+import { groundAt, groundUnder, type GroundGrid } from "./ground";
 
 export type TileLod = 0 | 1 | 2;
 
@@ -316,7 +317,8 @@ class BuildingSink {
     const nz = -(x1 - x0) / len;
     const u1 = u0 + len;
     const first = this.pos.length / 3;
-    this.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    // Counter-clockwise from outside: the face that shows is the one the normal points out of.
+    this.index.push(first, first + 2, first + 1, first, first + 3, first + 2);
     this.pos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0);
     this.uv.push(u0, y0, u1, y0, u1, y1, u0, y1);
     for (let k = 0; k < 4; k++) {
@@ -345,7 +347,7 @@ class BuildingSink {
       this.index.push(first + tris[i], first + tris[i + 2], first + tris[i + 1]);
     }
   }
-  prism(ring: Float32Array, y0: number, y1: number, wall: [number, number, number], roof: [number, number, number], style: number, h: number, seed: number) {
+  prism(ring: Float32Array, y0: number, y1: number, wall: [number, number, number], roof: [number, number, number], style: number, h: number, seed: number, roofY = y1) {
     const n = ring.length >> 1;
     let area = 0;
     for (let i = 0; i < n; i++) {
@@ -367,7 +369,37 @@ class BuildingSink {
       if (Math.hypot(x1 - x0, z1 - z0) < 0.05) continue;
       along += this.wall(x0, z0, x1, z1, y0, y1, along, wall, style, h, seed, inward(i), inward(j));
     }
-    this.roof(ring, y1, roof, style, h, seed);
+    this.roof(ring, roofY, roof, style, h, seed);
+  }
+  /** The inside face of a parapet: the ring pulled in by `inset`, facing the roof. */
+  parapet(ring: Float32Array, y0: number, y1: number, inset: number, c: [number, number, number], seed: number) {
+    const inner = insetRing(ring, inset);
+    if (!inner) return;
+    const n = inner.length >> 1;
+    let along = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const j = (i + n - 1) % n;
+      const x0 = inner[i * 2], z0 = inner[i * 2 + 1];
+      const x1 = inner[j * 2], z1 = inner[j * 2 + 1];
+      if (Math.hypot(x1 - x0, z1 - z0) < 0.05) continue;
+      along += this.wall(x0, z0, x1, z1, y0, y1, along, c, 4, y1, seed, 1, 1);
+    }
+    // The coping: a lit strip on top joining the outer face to the inner one,
+    // so the parapet has thickness and no slot shows from above.
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const first = this.pos.length / 3;
+      this.pos.push(ring[i * 2], y1, ring[i * 2 + 1], ring[j * 2], y1, ring[j * 2 + 1], inner[j * 2], y1, inner[j * 2 + 1], inner[i * 2], y1, inner[i * 2 + 1]);
+      for (let k = 0; k < 4; k++) {
+        this.uv.push(0, 0);
+        this.nrm.push(0, 1, 0);
+        this.col.push(c[0] * 1.35, c[1] * 1.35, c[2] * 1.35);
+        this.info.push(4, y1, seed);
+        this.edge.push(0, 0, 0, 0);
+      }
+      // Both windings, so the strip shows whichever way the ring runs.
+      this.index.push(first, first + 1, first + 2, first, first + 2, first + 3, first, first + 2, first + 1, first, first + 3, first + 2);
+    }
   }
   build(): BuildingBuffers | undefined {
     if (!this.pos.length) return undefined;
@@ -489,7 +521,93 @@ export function towerTiers(ring: Float32Array, h: number, style: number, seed: n
   return null;
 }
 
-function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): BuildingBuffers | undefined {
+/** The ring moved in by d along each corner's bisector (mitre capped), or null if it folds. */
+export function insetRing(ring: Float32Array, d: number): Float32Array | null {
+  const n = ring.length >> 1;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+  }
+  // Walls face (dz, -dx) along each edge; inward is the other way.
+  const sign = area > 0 ? -1 : 1;
+  const out = new Float32Array(ring.length);
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 1) % n, b = (i + 1) % n;
+    let ax = ring[i * 2] - ring[a * 2], az = ring[i * 2 + 1] - ring[a * 2 + 1];
+    let bx = ring[b * 2] - ring[i * 2], bz = ring[b * 2 + 1] - ring[i * 2 + 1];
+    const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
+    ax /= la; az /= la; bx /= lb; bz /= lb;
+    // Outward normals of the two edges, then the inward mitre.
+    const n1x = az * -sign, n1z = -ax * -sign;
+    const n2x = bz * -sign, n2z = -bx * -sign;
+    const k = 1 + n1x * n2x + n1z * n2z;
+    const m = k < 0.25 ? 2 : 1 / k;
+    out[i * 2] = ring[i * 2] - (n1x + n2x) * d * m;
+    out[i * 2 + 1] = ring[i * 2 + 1] - (n1z + n2z) * d * m;
+  }
+  return out;
+}
+
+/** Inner parapet faces: the roof's own colour, a shade darker. */
+const roofWall = (c: [number, number, number]): [number, number, number] => [c[0] * 0.82, c[1] * 0.82, c[2] * 0.82];
+
+const TANKS: [number, number, number][] = [hex(0x2a2c2e), hex(0x2a2c2e), hex(0x2a2c2e), hex(0x3d6fa8), hex(0xd8d6cf)];
+const AC = hex(0xd9d6cc);
+
+/**
+ * What stands on a low flat roof: in Delhi and Bengaluru the stair room (mumty)
+ * with a water tank on top, in Dubai the stair head and a block of AC units.
+ * Placed along the roof's long axis, only where the whole box fits on the roof.
+ */
+function rooftop(sink: BuildingSink, ring: Float32Array, h: number, wall: [number, number, number], roof: [number, number, number], cityId: CityId, seed: number) {
+  const n = ring.length >> 1;
+  let best = 0, ux = 1, uz = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const dx = ring[j * 2] - ring[i * 2], dz = ring[j * 2 + 1] - ring[i * 2 + 1];
+    const l = Math.hypot(dx, dz);
+    if (l > best) { best = l; ux = dx / l; uz = dz / l; }
+  }
+  if (best < 7) return;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+  }
+  if (Math.abs(area) / 2 < 55) return;
+  const [cx, cz] = ringCentroid(ring);
+  const box = (x: number, z: number, hw: number, hd: number) => {
+    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, b]) => [x + a * ux - b * uz, z + a * uz + b * ux]);
+    if (area < 0) pts.reverse();
+    return new Float32Array(pts.flat());
+  };
+  const fits = (b: Float32Array) => {
+    for (let i = 0; i < b.length; i += 2) if (!pointInRingF32(b[i], b[i + 1], ring)) return false;
+    return pointInRingF32((b[0] + b[4]) / 2, (b[1] + b[5]) / 2, ring);
+  };
+  // Off centre along the long axis, toward one end, by the building's own seed.
+  const shift = (seed < 0.5 ? -1 : 1) * best * (0.12 + 0.18 * ((seed * 7.3) % 1));
+  const sx = cx + ux * shift, sz = cz + uz * shift;
+  const india = cityId !== "dubai";
+  const room = box(sx, sz, india ? 1.7 : 1.5, india ? 1.9 : 1.6);
+  if (!fits(room)) return;
+  const top = h + 2.7;
+  sink.prism(room, h, top, wall, roof, 4, top, seed);
+  const pick = (seed * 13.7) % 1;
+  if (india) {
+    if (pick < 0.75) {
+      const tank = box(sx + ux * 0.2, sz + uz * 0.2, 0.75, 0.75);
+      const t = TANKS[Math.floor(((seed * 31.1) % 1) * TANKS.length)];
+      sink.prism(tank, top, top + 1.45, t, t, 4, top + 1.45, seed);
+    }
+  } else if (pick < 0.8) {
+    const ac = box(cx - ux * shift * 0.9, cz - uz * shift * 0.9, 1.6, 1.1);
+    if (fits(ac)) sink.prism(ac, h, h + 1.1, AC, AC, 4, h + 1.1, seed);
+  }
+}
+
+function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod, ground: GroundGrid | null = null): BuildingBuffers | undefined {
   const sink = new BuildingSink();
   // Far tiles keep the skyline: only towers, as oriented boxes.
   // Mid tiles keep all but tiny sheds; far tiles keep everything taller than ~4 floors.
@@ -497,6 +615,8 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
   for (const b of tile.buildings) {
     const h = b.height;
     if (h < minHeight || b.ring.length < 6) continue;
+    // Everything this building adds stands on the land under its lowest corner.
+    const first = sink.pos.length;
     const style = b.style & 3;
     const tint = b.tint & 7;
     const seed = ((b.bbox[0] * 12.9898 + b.bbox[1] * 78.233) % 1 + 1) % 1;
@@ -504,6 +624,7 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
     // Flat concrete roofs, light as they are from the air (glass stops at the parapet).
     const roof = ROOF_LIN[cityId][tint];
     const ring = lod === 2 ? orientedBox(b.ring) : b.ring;
+    const n = ring.length >> 1;
     const tiers = lod < 2 ? towerTiers(ring, h, style, seed) : null;
     if (tiers) {
       // Setbacks: each tier stands on the one below, leaving a lit ledge and a
@@ -513,6 +634,14 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
         sink.prism(k === 1 ? ring : shrinkRing(ring, k), y0, top, wall, roof, style, top, seed);
         y0 = top;
       }
+    } else if (lod === 0 && h >= 3 && h < 120 && n <= 40) {
+      // Near tiles: a real parapet round the roof. The walls rise past the roof
+      // slab and an inner face drops back to it, so every roof reads as a tray
+      // with a lit lip and a shadowed inside, not a flat lid.
+      const P = h < 12 ? 0.9 : 1.2;
+      sink.prism(ring, 0, h + P, wall, roof, style, h + P, seed, h);
+      sink.parapet(ring, h, h + P, 0.32, roofWall(roof), seed);
+      if (style === 3 || style === 1 || (cityId === "dubai" && h < 30)) rooftop(sink, ring, h, wall, roof, cityId, seed);
     } else sink.prism(ring, 0, h, wall, roof, style, h, seed);
     // Towers get a plant room on the roof.
     if (lod < 2 && b.roofType === 1 && h > 55) {
@@ -532,6 +661,10 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod): Build
         const pr = area < 0 ? new Float32Array([cx - pw, cz + pd, cx + pw, cz + pd, cx + pw, cz - pd, cx - pw, cz - pd]) : box;
         sink.prism(pr, h, h + ph, roof, roof, 4, h + ph, seed);
       }
+    }
+    if (ground) {
+      const lift = groundUnder(ground, b.ring);
+      if (lift) for (let k = first + 1; k < sink.pos.length; k += 3) sink.pos[k] += lift;
     }
   }
   return sink.build();
@@ -856,6 +989,7 @@ export function buildTileGeometry(
   tileSize = 1000,
   sea: SeaMaskInfo | null = null,
   quality = 2,
+  ground: GroundGrid | null = null,
 ): BuiltTileData {
   const out: BuiltTileData = { tx: tile.tx, tz: tile.tz, lod };
 
@@ -884,7 +1018,9 @@ export function buildTileGeometry(
     const railCol: number[] = [];
     for (const rail of tile.rails) {
       if (rail.kind !== 1) continue;
+      const from = railPos.length;
       pushRibbon(rail.points, rail.width * 0.5, 8.5, 0.72, 0.74, 0.77, railPos, railCol);
+      if (ground) for (let k = from; k + 2 < railPos.length; k += 3) railPos[k + 1] += groundAt(ground, railPos[k], railPos[k + 2]);
     }
     if (railPos.length) out.rails = { pos: new Float32Array(railPos), color: new Float32Array(railCol) };
   }
@@ -919,7 +1055,7 @@ export function buildTileGeometry(
   }
 
   // ---------- Buildings: one buffer for every LOD, drawn by one facade shader ----------
-  const bld = buildingBuffers(tile, cityId, lod);
+  const bld = buildingBuffers(tile, cityId, lod, ground);
   if (bld) out.buildings = bld;
   // Trees on near and mid tiles alike, so they never pop in as a tile sharpens.
   if (lod > 1) return out;

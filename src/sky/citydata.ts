@@ -2,6 +2,7 @@
 // decodes the compact CityIndex, manages zero-allocation integer-keyed building/water
 // collision grids as tiles stream in and out, and exposes hits(), roofAt(), isWater().
 import type { Obstacle, Thermal } from "./glider";
+import { groundAt as sampleGround, groundUnder, type GroundGrid } from "./ground";
 import { decodeRle, type CityId, type CityIndex, type CityLandmark, type DecodedTile, type TileBuilding } from "./tileformat";
 
 export type { CityId, CityIndex, CityLandmark, DecodedTile };
@@ -32,7 +33,11 @@ export interface City {
   addTile(tile: DecodedTile): void;
   removeTile(tx: number, tz: number): void;
   hasTile(tx: number, tz: number): boolean;
+  /** The land's height here (0 where the city has no ground grid). */
+  groundAt(x: number, z: number): number;
+  ground: GroundGrid | null;
   hits(x: number, y: number, z: number): boolean;
+  /** The highest roof within reach, as a world height (never below the ground here). */
   roofAt(x: number, z: number, radius: number): number;
   isWater(x: number, z: number): boolean;
 }
@@ -57,6 +62,8 @@ export function pointInRing(x: number, z: number, ring: ArrayLike<number>, offse
 
 interface TileCollision {
   buildings: TileBuilding[];
+  /** Where each building stands (see groundUnder). */
+  bases: Float32Array;
   grid: Map<number, number[]>;
   water: Float32Array[];
   islands: Float32Array[];
@@ -66,7 +73,15 @@ const CELL = 50;
 // Pack signed 16-bit integer grid coords into a single 32-bit SMI (zero string GC!)
 const packKey = (a: number, b: number) => (((a + 16384) & 0x7fff) << 15) | ((b + 16384) & 0x7fff);
 
-export function prepareCity(index: CityIndex): City {
+export function prepareCity(index: CityIndex, ground: GroundGrid | null = null): City {
+  const groundAt = (x: number, z: number) => sampleGround(ground, x, z);
+  const lmBase = index.landmarks.map((lm) => groundAt(lm.x, lm.z));
+  // The autopilot's legs were planned over flat ground: lift each by the highest land under it.
+  for (const leg of index.legs) {
+    let top = 0;
+    for (let t = 0; t <= 1; t += 0.05) top = Math.max(top, groundAt(leg.from[0] + (leg.to[0] - leg.from[0]) * t, leg.from[1] + (leg.to[1] - leg.from[1]) * t));
+    leg.depart += top;
+  }
   const sea = index.sea
     ? {
         cell: index.sea.cell,
@@ -84,6 +99,7 @@ export function prepareCity(index: CityIndex): City {
       w: index.obstacles[i + 2],
       d: index.obstacles[i + 3],
       h: index.obstacles[i + 4],
+      base: groundAt(index.obstacles[i], index.obstacles[i + 1]),
     });
   }
 
@@ -111,6 +127,7 @@ export function prepareCity(index: CityIndex): City {
     });
     loaded.set(tKey, {
       buildings: tile.buildings,
+      bases: Float32Array.from(tile.buildings, (b) => groundUnder(ground, b.ring)),
       grid,
       water: tile.water,
       islands: tile.islands,
@@ -129,10 +146,11 @@ export function prepareCity(index: CityIndex): City {
     for (let l = 0; l < index.landmarks.length; l++) {
       const lm = index.landmarks[l];
       if (lm.kind === "connaught" || lm.kind === "stadium") continue; // open courtyard/field at center
-      if (y < lm.height) {
+      const ly = y - lmBase[l];
+      if (ly < lm.height) {
         const dx = x - lm.x;
         const dz = z - lm.z;
-        const frac = Math.max(0, y / lm.height);
+        const frac = Math.max(0, ly / lm.height);
         const r =
           lm.kind === "burj" || lm.kind === "spire" || lm.kind === "twist"
             ? lm.radius * (1 - frac * 0.72)
@@ -153,7 +171,7 @@ export function prepareCity(index: CityIndex): City {
         if (!list) continue;
         for (let k = 0; k < list.length; k++) {
           const b = tc.buildings[list[k]];
-          if (y < b.height && x >= b.bbox[0] && x <= b.bbox[2] && z >= b.bbox[1] && z <= b.bbox[3] && pointInRing(x, z, b.ring, 0)) {
+          if (y < tc.bases[list[k]] + b.height && x >= b.bbox[0] && x <= b.bbox[2] && z >= b.bbox[1] && z <= b.bbox[3] && pointInRing(x, z, b.ring, 0)) {
             return true;
           }
         }
@@ -163,11 +181,11 @@ export function prepareCity(index: CityIndex): City {
   }
 
   function roofAt(x: number, z: number, radius: number): number {
-    let top = 0;
+    let top = groundAt(x, z);
     for (let l = 0; l < index.landmarks.length; l++) {
       const lm = index.landmarks[l];
       if (Math.hypot(x - lm.x, z - lm.z) <= radius + lm.radius) {
-        if (lm.height > top) top = lm.height;
+        if (lmBase[l] + lm.height > top) top = lmBase[l] + lm.height;
       }
     }
     const minTx = Math.floor((x - radius) / tileSize) - 1;
@@ -190,10 +208,11 @@ export function prepareCity(index: CityIndex): City {
             if (!list) continue;
             for (let k = 0; k < list.length; k++) {
               const b = tc.buildings[list[k]];
-              if (b.height <= top) continue;
+              const roof = tc.bases[list[k]] + b.height;
+              if (roof <= top) continue;
               const dx = Math.max(b.bbox[0] - x, 0, x - b.bbox[2]);
               const dz = Math.max(b.bbox[1] - z, 0, z - b.bbox[3]);
-              if (dx * dx + dz * dz <= r2) top = b.height;
+              if (dx * dx + dz * dz <= r2) top = roof;
             }
           }
         }
@@ -224,7 +243,7 @@ export function prepareCity(index: CityIndex): City {
       attribution: index.attribution,
     },
     breeze: BREEZE[index.id],
-    thermals: index.thermals,
+    thermals: index.thermals.map((t) => ({ ...t, base: groundAt(t.x, t.z) })),
     obstacles,
     landmarks: index.landmarks,
     tallest: index.tallest,
@@ -234,6 +253,8 @@ export function prepareCity(index: CityIndex): City {
     addTile,
     removeTile,
     hasTile,
+    groundAt,
+    ground,
     hits,
     roofAt,
     isWater,
