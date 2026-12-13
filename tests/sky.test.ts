@@ -341,3 +341,32 @@ test("the land has real height: Bengaluru's ground rises well above Delhi's, and
     assert.ok(blr.roofAt(x, z, 40) >= blr.groundAt(x, z) - 1e-6);
   }
 });
+
+test("bridges stand as decks on their layer, tunnels leave the ground, and water crossings get decks on old tiles", () => {
+  const bridge = { width: 15, kind: 2, deck: 1, points: [100, 500, 300, 500] };
+  const onward = { width: 15, kind: 2, deck: 1, points: [300, 500, 500, 500] };
+  const tunnel = { width: 12, kind: 1, deck: 7, points: [100, 700, 900, 700] };
+  const street = { width: 10, kind: 1, deck: 0, points: [100, 300, 900, 300] };
+  const tagged: TileInput = { tx: 0, tz: 0, buildings: [], roads: [bridge, onward, tunnel, street], rails: [], water: [], islands: [], green: [], sand: [], flags: 1 };
+  const t = decodeTile(encodeTile(tagged).buffer as ArrayBuffer);
+  assert.deepEqual(t.roads.map((r) => [r.kind, r.deck]), [[2, 1], [2, 1], [1, 7], [1, 0]]);
+  const built = buildTileGeometry(t, "dubai", 0, TILE_SIZE);
+  assert.ok(built.bridges && built.bridges.pos.length > 0);
+  const ys = built.bridges.pos.filter((_, i) => i % 3 === 1);
+  assert.ok(Math.max(...ys) > 8 && Math.max(...ys) < 11, "a layer-1 deck stands about 8.5 m up");
+  assert.ok(ys.every(Number.isFinite));
+  // The two pieces meet at x = 300 at full height: no dip at the joint.
+  let atJoint = 0;
+  for (let i = 0; i < built.bridges.pos.length; i += 3) if (Math.abs(built.bridges.pos[i] - 300) < 0.01) atJoint = Math.max(atJoint, built.bridges.pos[i + 1]);
+  assert.ok(atJoint > 8, `deck stays up at the joint (${atJoint})`);
+  // No lamp from the tunnel, and lamps on the deck sit above it.
+  const lamps = built.lights!;
+  for (let i = 0; i < lamps.length; i += 4) assert.ok(Math.abs(lamps[i + 1] - 700) > 10, "no lamps over the tunnel");
+  // Old tiles: a road over inland water gets a deck over the water only.
+  const lake = [400, 200, 600, 200, 600, 800, 400, 800];
+  const old: TileInput = { tx: 0, tz: 0, buildings: [], roads: [{ width: 10, kind: 1, points: [100, 500, 900, 500] }], rails: [], water: [lake], islands: [], green: [], sand: [], flags: 0 };
+  const o = buildTileGeometry(decodeTile(encodeTile(old).buffer as ArrayBuffer), "delhi", 0, TILE_SIZE);
+  assert.ok(o.bridges);
+  const xs = o.bridges.pos.filter((_, i) => i % 3 === 0);
+  assert.ok(Math.min(...xs) > 300 && Math.max(...xs) < 700, "deck spans the lake and lands just beyond it");
+});

@@ -1167,6 +1167,7 @@ export async function buildWorld(
   const painted = await facadePixels();
   const buildingMat = keep(createBuildingMaterial(atmo, painted.facade));
   const railMat = keep(withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }), atmo, "rails"));
+  const bridgeMat = keep(withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }), atmo, "bridges"));
   const sunHdr = new THREE.Color(sunColor).multiplyScalar(6.5);
   const waterMat = keep(createWaterMaterial(atmo, new THREE.Color(night ? look.waterNight : look.water), sunHdr, painted.ripples));
 
@@ -1468,6 +1469,16 @@ export async function buildWorld(
       rails.castShadow = rails.receiveShadow = true;
       g.add(rails);
     }
+    if (data.bridges) {
+      const geo = track(new THREE.BufferGeometry());
+      geo.setAttribute("position", new THREE.BufferAttribute(data.bridges.pos, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(data.bridges.color, 3));
+      geo.computeVertexNormals();
+      const decks = new THREE.Mesh(geo, bridgeMat);
+      decks.castShadow = data.lod === 0;
+      decks.receiveShadow = true;
+      g.add(decks);
+    }
     if (data.trees && data.trees.length >= 5 && quality > 0) {
       const count = data.trees.length / 5;
       const crowns = track(new THREE.InstancedMesh(data.lod === 0 ? treeProto.crown : treeProto.midCrown, treeProto.crownMat, count));
@@ -1494,15 +1505,16 @@ export async function buildWorld(
       crowns.castShadow = true;
       g.add(crowns, trunks);
     }
-    if (data.lights && data.lights.length >= 3) {
-      const n = data.lights.length / 3;
+    if (data.lights && data.lights.length >= 4) {
+      const n = data.lights.length / 4;
       const pos = new Float32Array(n * 3);
       const kind = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        pos[i * 3] = data.lights[i * 3];
-        pos[i * 3 + 1] = 9 + city.groundAt(data.lights[i * 3], data.lights[i * 3 + 1]);
-        pos[i * 3 + 2] = data.lights[i * 3 + 1];
-        kind[i] = data.lights[i * 3 + 2];
+        const x = data.lights[i * 4], z = data.lights[i * 4 + 1];
+        pos[i * 3] = x;
+        pos[i * 3 + 1] = 9 + data.lights[i * 4 + 3] + city.groundAt(x, z);
+        pos[i * 3 + 2] = z;
+        kind[i] = data.lights[i * 4 + 2];
       }
       const geo = track(new THREE.BufferGeometry());
       geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));

@@ -8,6 +8,8 @@ import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import {
   TILE_SIZE,
+  TILE_ROADS_TAGGED,
+  ROAD_TUNNEL,
   encodeTile,
   encodeRle,
   type CityId,
@@ -706,7 +708,7 @@ function build(spec: Spec, dir: string) {
     const key = `${tx},${tz}`;
     let t = tileMap.get(key);
     if (!t) {
-      t = { tx, tz, buildings: [], roads: [], rails: [], water: [], islands: [], green: [], sand: [], flags: 0 };
+      t = { tx, tz, buildings: [], roads: [], rails: [], water: [], islands: [], green: [], sand: [], flags: TILE_ROADS_TAGGED };
       tileMap.set(key, t);
     }
     return t;
@@ -847,6 +849,10 @@ function build(spec: Spec, dir: string) {
     if (t.highway && el.geometry) {
       const roadSpec = ROADS[t.highway];
       if (!roadSpec) continue;
+      // Bridges stand on their layer; tunnels are left off the ground.
+      const isTunnel = !!t.tunnel && t.tunnel !== "no";
+      const isBridge = !isTunnel && !!t.bridge && t.bridge !== "no";
+      const deck = isTunnel ? ROAD_TUNNEL : isBridge ? Math.max(1, Math.min(6, Math.round(Number(t.layer)) || 1)) : 0;
       for (const line of insideRuns(simplify(el.geometry.map(local), roadSpec.kind === 0 ? 2.5 : 1.5), inCity)) {
       if (line.length < 2 || !line.some(inside)) continue;
       let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -865,7 +871,7 @@ function build(spec: Spec, dir: string) {
           const rx1 = (tx + 1) * TILE_SIZE + 8;
           const rz1 = (tz + 1) * TILE_SIZE + 8;
           for (const seg of clipPolylineRect(line, rx0, rz0, rx1, rz1)) {
-            const roadIn: TileRoadInput = { width: roadSpec.width, kind: roadSpec.kind, points: flat(seg) };
+            const roadIn: TileRoadInput = { width: roadSpec.width, kind: roadSpec.kind, deck, points: flat(seg) };
             getTile(tx, tz).roads.push(roadIn);
           }
         }

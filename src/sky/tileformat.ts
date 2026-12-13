@@ -83,8 +83,15 @@ export interface TileBuildingInput {
 export interface TileRoadInput {
   width: number;
   kind: number; // 0=minor, 1=medium, 2=major
+  /** 0 at grade, 1..6 a bridge on that layer, ROAD_TUNNEL underground (from OSM bridge/tunnel/layer). */
+  deck?: number;
   points: number[]; // flat [x0, z0, ...] in world metres
 }
+
+/** Tile flag: its roads carry OSM bridge and tunnel tags in `deck`. */
+export const TILE_ROADS_TAGGED = 1;
+/** `deck` value of a road in a tunnel. */
+export const ROAD_TUNNEL = 7;
 
 export interface TileRailInput {
   width: number;
@@ -118,6 +125,8 @@ export interface TileBuilding {
 export interface TileRoad {
   width: number;
   kind: number;
+  /** 0 at grade, 1..6 a bridge on that layer, ROAD_TUNNEL underground. */
+  deck: number;
   points: Float32Array;
 }
 
@@ -213,7 +222,7 @@ export function encodeTile(tile: TileInput, tileSize = TILE_SIZE): Uint8Array {
   }
   for (const r of tile.roads) {
     view.setUint8(off, Math.max(1, Math.min(255, Math.round(r.width)))); off += 1;
-    view.setUint8(off, r.kind & 0xff); off += 1;
+    view.setUint8(off, (r.kind & 3) | (((r.deck ?? 0) & 7) << 2)); off += 1;
     view.setUint16(off, r.points.length / 2, true); off += 2;
     off = writeDeltaCoords(view, off, r.points, ox, oz);
   }
@@ -276,11 +285,11 @@ export function decodeTile(buffer: ArrayBuffer, tileSize = TILE_SIZE): DecodedTi
   const roads: TileRoad[] = new Array(roadCount);
   for (let i = 0; i < roadCount; i++) {
     const width = view.getUint8(off); off += 1;
-    const kind = view.getUint8(off); off += 1;
+    const packed = view.getUint8(off); off += 1;
     const vertCount = view.getUint16(off, true); off += 2;
     const { arr, next } = readDeltaCoords(view, off, vertCount, originX, originZ);
     off = next;
-    roads[i] = { width, kind, points: arr };
+    roads[i] = { width, kind: packed & 3, deck: (packed >> 2) & 7, points: arr };
   }
 
   const rails: TileRail[] = new Array(railCount);

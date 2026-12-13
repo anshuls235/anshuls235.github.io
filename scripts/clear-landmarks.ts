@@ -69,7 +69,7 @@ for (const f of readdirSync(dir)) {
     tz: tile.tz,
     flags: tile.flags,
     buildings: keep.map((b) => ({ height: b.height, style: b.style, roofType: b.roofType, tint: b.tint, ring: arr(b.ring) })),
-    roads: tile.roads.map((r) => ({ width: r.width, kind: r.kind, points: arr(r.points) })),
+    roads: tile.roads.map((r) => ({ width: r.width, kind: r.kind, deck: r.deck, points: arr(r.points) })),
     rails: tile.rails.map((r) => ({ width: r.width, kind: r.kind, points: arr(r.points) })),
     water: tile.water.map(arr),
     islands: tile.islands.map(arr),

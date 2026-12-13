@@ -2,8 +2,9 @@
 // Runs inside the Web Worker: builds merged building walls/roofs, instanced tree spots,
 // elevated metro viaducts, and paints a crisp 512x512 OffscreenCanvas ground + night-light map
 // per tile (eliminating road/park/water Z-fighting and cutting draw calls & triangles by >60%).
-import type { CityId, DecodedTile } from "./tileformat";
+import { TILE_ROADS_TAGGED, type CityId, type DecodedTile, type TileRoad } from "./tileformat";
 import { groundAt, groundUnder, type GroundGrid } from "./ground";
+import { buildBridges } from "./bridges";
 
 export type TileLod = 0 | 1 | 2;
 
@@ -43,6 +44,8 @@ export interface BuiltTileData {
   buildings?: BuildingBuffers;
   /** Elevated metro viaducts only (surface roads/rails/parks are baked into groundBitmap!) */
   rails?: FlatColorBuffers;
+  /** Road bridges: decks, parapets and piers. */
+  bridges?: FlatColorBuffers;
   /** Crisp 512x512 ground texture (with kerbs, intersections, parks, building drop-shadows, water cutout) */
   groundBitmap?: ImageBitmap;
   /** Crisp 256x256 warm sodium/LED street-light emissive texture for night mode */
@@ -54,7 +57,7 @@ export interface BuiltTileData {
   water?: Float32Array;
   /** Packed [x, z, scale, yaw, colorIdx] * N */
   trees?: Float32Array;
-  /** Street lamps along the roads, packed [x, z, kind] * N, lit at night. */
+  /** Street lamps along the roads, packed [x, z, kind, lift] * N, lit at night (lift raises a lamp onto a bridge). */
   lights?: Float32Array;
 }
 
@@ -670,6 +673,39 @@ function buildingBuffers(tile: DecodedTile, cityId: CityId, lod: TileLod, ground
   return sink.build();
 }
 
+/** True where the map has water: the sea grid, or an inland water area that is not an island. */
+export function waterTest(tile: DecodedTile, sea: SeaMaskInfo | null): (x: number, z: number) => boolean {
+  const box = (r: Float32Array) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) {
+      if (r[i] < x0) x0 = r[i]; if (r[i] > x1) x1 = r[i];
+      if (r[i + 1] < z0) z0 = r[i + 1]; if (r[i + 1] > z1) z1 = r[i + 1];
+    }
+    return [x0, z0, x1, z1];
+  };
+  const water = tile.water.map((r) => ({ r, b: box(r) }));
+  const islands = tile.islands.map((r) => ({ r, b: box(r) }));
+  const inAny = (list: { r: Float32Array; b: number[] }[], x: number, z: number) =>
+    list.some(({ r, b }) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInRingF32(x, z, r));
+  return (x, z) => {
+    if (sea) {
+      const c = Math.floor((x + sea.half[0]) / sea.cell);
+      const r = Math.floor((z + sea.half[1]) / sea.cell);
+      if (c >= 0 && r >= 0 && c < sea.cols && r < sea.rows && sea.mask[r * sea.cols + c]) return true;
+    }
+    return inAny(water, x, z) && !inAny(islands, x, z);
+  };
+}
+
+/**
+ * Whether a road is drawn on the ground: tunnels never are, and on tiles that
+ * carry the map's bridge tags a bridge is drawn as its 3D deck instead.
+ */
+export function onGround(tile: DecodedTile, r: TileRoad): boolean {
+  if (r.deck === 7) return false;
+  return !(r.deck > 0 && tile.flags & TILE_ROADS_TAGGED);
+}
+
 /**
  * Paints a crisp 512x512 ground texture + 256x256 night-lights texture inside the Web Worker!
  * Gives smooth intersections, kerbs, green parks, beaches, railway sleepers, baked building
@@ -694,6 +730,7 @@ export function paintTileGroundBitmaps(
   const minX = tile.tx * tileSize;
   const minZ = tile.tz * tileSize;
   const scale = size / tileSize;
+  const roads = tile.roads.filter((r) => onGround(tile, r));
 
   g.fillStyle = palette.ground;
   g.fillRect(0, 0, size, size);
@@ -771,7 +808,7 @@ export function paintTileGroundBitmaps(
     }
     // Street trees along the smaller roads, just beyond the kerb.
     if (lod < 2) {
-      for (const r of tile.roads) {
+      for (const r of roads) {
         if (budget <= 0) break;
         if (r.kind === 2) continue;
         const pts = r.points;
@@ -806,16 +843,16 @@ export function paintTileGroundBitmaps(
     g.stroke();
   };
 
-  for (const r of tile.roads) {
+  for (const r of roads) {
     if (lod > 0 && r.kind === 0) continue;
     strokePts(r.points, r.width + 3.2, cityId === "dubai" ? "#c2b396" : "#8b8374");
   }
-  for (const r of tile.roads) {
+  for (const r of roads) {
     if (lod > 0 && r.kind === 0) continue;
     strokePts(r.points, r.width, r.kind === 2 ? "#2d3036" : r.kind === 1 ? "#373a40" : "#44464c");
   }
   if (lod === 0) {
-    for (const r of tile.roads) {
+    for (const r of roads) {
       if (r.kind === 2) strokePts(r.points, 0.9, "#e6dfc8", [7, 9]);
     }
     for (const rail of tile.rails) {
@@ -959,7 +996,7 @@ export function paintTileGroundBitmaps(
   ng.lineCap = "round";
   ng.lineJoin = "round";
   for (const [extra, alpha] of [[8, 0.38], [0, 0.92]] as const) {
-    for (const r of tile.roads) {
+    for (const r of roads) {
       if (r.points.length < 4) continue;
       if (lod > 0 && r.kind === 0) continue;
       ng.beginPath();
@@ -992,6 +1029,8 @@ export function buildTileGeometry(
   ground: GroundGrid | null = null,
 ): BuiltTileData {
   const out: BuiltTileData = { tx: tile.tx, tz: tile.tz, lod };
+  const wet = waterTest(tile, sea);
+  const roads = tile.roads.filter((r) => onGround(tile, r));
 
   // ---------- Ground & Roads: OffscreenCanvas bitmap in browser, vector fallback in Node tests / SwiftShader ----------
   const bitmaps = paintTileGroundBitmaps(tile, cityId, tileSize, lod, sea, quality);
@@ -1003,7 +1042,7 @@ export function buildTileGeometry(
     const rPos: number[] = [];
     const rCol: number[] = [];
     const rMarks: number[] = [];
-    for (const road of tile.roads) {
+    for (const road of roads) {
       if (lod === 1 && road.kind === 0) continue;
       pushRibbon(road.points, road.width * 0.5, 1.5, 0.22, 0.22, 0.24, rPos, rCol);
       if (lod === 0 && road.kind === 2) pushRoadDashes(road.points, 1.7, rMarks);
@@ -1025,11 +1064,15 @@ export function buildTileGeometry(
     if (railPos.length) out.rails = { pos: new Float32Array(railPos), color: new Float32Array(railCol) };
   }
 
+  // ---------- Road bridges: 3D decks over the water and the streets below ----------
+  const bridges = buildBridges(tile, cityId, lod, tileSize, wet, ground);
+  if (bridges) out.bridges = { pos: bridges.pos, color: bridges.color };
+
   // ---------- Street lamps: both kerbs of main roads, one side of side streets ----------
   if (lod < 2) {
     const lamps: number[] = [];
-    for (const road of tile.roads) {
-      if (lod === 1 && road.kind === 0) continue;
+    for (const road of roads) {
+      if (lod === 1 && road.kind === 0 || road.deck > 0) continue;
       const pts = road.points;
       const spacing = road.kind === 2 ? 30 : road.kind === 1 ? 36 : 46;
       let carry = spacing * 0.5;
@@ -1044,13 +1087,15 @@ export function buildTileGeometry(
         for (let t = carry; t < len; t += spacing) {
           const x = pts[i] + (dx * t) / len;
           const z = pts[i + 1] + (dz * t) / len;
-          lamps.push(x + nx * off, z + nz * off, road.kind);
-          if (road.kind > 0) lamps.push(x - nx * off, z - nz * off, road.kind);
+          // A lamp over the water belongs to a bridge deck, which lights its own.
+          if (!wet(x + nx * off, z + nz * off)) lamps.push(x + nx * off, z + nz * off, road.kind, 0);
+          if (road.kind > 0 && !wet(x - nx * off, z - nz * off)) lamps.push(x - nx * off, z - nz * off, road.kind, 0);
         }
         carry = (carry - len) % spacing;
         if (carry < 0) carry += spacing;
       }
     }
+    if (bridges) lamps.push(...bridges.lamps);
     if (lamps.length) out.lights = new Float32Array(lamps);
   }
 
@@ -1084,16 +1129,17 @@ export function buildTileGeometry(
     for (let k = 0; k < count && treeSpots.length / 5 < maxTrees * 0.68; k++) {
       const x = x0 + rand() * (x1 - x0);
       const z = z0 + rand() * (z1 - z0);
-      if (pointInRingF32(x, z, ring) && clearOfBuildings(x, z)) {
+      if (pointInRingF32(x, z, ring) && clearOfBuildings(x, z) && !wet(x, z)) {
         treeSpots.push(x, z, 0.85 + rand() * 0.8, rand() * 6.283, Math.floor(rand() * 8));
       }
     }
   }
 
   const spacing = cityId === "bengaluru" ? 18 : cityId === "delhi" ? 22 : 34;
-  for (const road of tile.roads) {
+  for (const road of roads) {
     if (treeSpots.length / 5 >= maxTrees) break;
     if (cityId === "dubai" && road.kind === 0) continue;
+    if (road.deck > 0) continue;
     const pts = road.points;
     for (let i = 0; i + 3 < pts.length && treeSpots.length / 5 < maxTrees; i += 2) {
       const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1];
@@ -1104,7 +1150,7 @@ export function buildTileGeometry(
         const off = road.width * 0.5 + 3.8;
         const x = pts[i] + (dx * s) / len + (-dz / len) * off * side;
         const z = pts[i + 1] + (dz * s) / len + (dx / len) * off * side;
-        if (clearOfBuildings(x, z)) {
+        if (clearOfBuildings(x, z) && !wet(x, z)) {
           treeSpots.push(x, z, 0.8 + rand() * 0.55, rand() * 6.283, Math.floor(rand() * 8));
         }
       }
