@@ -29,3 +29,4 @@ supabase/.branches/
 
 # Private editorial SQL; drafts remain in the hosted database
 supabase/drafts/
+__pycache__/
