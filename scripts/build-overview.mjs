@@ -9,7 +9,8 @@ import { writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const DEV_URL = process.env.DEV_URL ?? "http://127.0.0.1:5179/";
-const PX = Number(process.env.OVERVIEW_PX ?? 96); // pixels per tile
+// Pixels per tile, kept so the picture stays under 2,048 px a side for phones.
+const PX = Number(process.env.OVERVIEW_PX ?? 0);
 const cities = process.argv.slice(2);
 if (!cities.length) throw new Error("Name at least one city: delhi, bengaluru");
 
@@ -18,12 +19,13 @@ const page = await browser.newPage();
 await page.goto(DEV_URL);
 for (const id of cities) {
   const dataUrl = await page.evaluate(
-    async ({ id, px }) => {
+    async ({ id, px: wantPx }) => {
       const geom = await import("/src/sky/tile-geom.ts");
       const fmt = await import("/src/sky/tileformat.ts");
       const index = await (await fetch(`/assets/sky/${id}/index.json`)).json();
       const cols = index.maxTx - index.minTx + 1;
       const rows = index.maxTz - index.minTz + 1;
+      const px = wantPx || Math.min(96, Math.floor(2048 / Math.max(cols, rows)));
       const out = new OffscreenCanvas(cols * px, rows * px);
       const g = out.getContext("2d");
       const have = new Set(index.tiles);
@@ -42,11 +44,14 @@ for (const id of cities) {
           g.drawImage(painted.groundBitmap, (tx - index.minTx) * px, (tz - index.minTz) * px, px, px);
         }
       }
-      // A tile the map has no data for takes the bare ground colour of its neighbours.
-      if (missing.length) {
-        const [r, gr, b] = g.getImageData(Math.floor(px / 2), Math.floor(px / 2), 1, 1).data;
-        g.fillStyle = `rgb(${r}, ${gr}, ${b})`;
-        for (const [tx, tz] of missing) g.fillRect((tx - index.minTx) * px, (tz - index.minTz) * px, px, px);
+      // A tile the map has no data for (outside the city's outline, or empty
+      // land) gets the bare ground the painter gives an empty tile, so the
+      // picture has no holes.
+      for (const [tx, tz] of missing) {
+        const [originX, originZ] = fmt.tileOrigin(tx, tz, index.tileSize);
+        const empty = { tx, tz, originX, originZ, buildings: [], roads: [], rails: [], water: [], islands: [], green: [], sand: [], flags: 0 };
+        const painted = geom.paintTileGroundBitmaps(empty, id, index.tileSize, 2, null, 2);
+        if (painted) g.drawImage(painted.groundBitmap, (tx - index.minTx) * px, (tz - index.minTz) * px, px, px);
       }
       const blob = await out.convertToBlob({ type: "image/jpeg", quality: 0.78 });
       const buf = new Uint8Array(await blob.arrayBuffer());

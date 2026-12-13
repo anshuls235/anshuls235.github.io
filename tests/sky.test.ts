@@ -76,9 +76,9 @@ test("hands off, the assist levels the wings and holds best-glide speed", () => 
 test("the sea floods from open water and stops at the coast", () => {
   const dubai = load("dubai");
   assert.ok(dubai.sea, "Dubai has a sea mask");
-  // Off Umm Suqeim, and Al Quoz inland (map centre 25.131 N, 55.192 E).
-  assert.ok(dubai.isWater(-90, -2056), "the Gulf is water");
-  assert.ok(!dubai.isWater(2610, 652), "inland is dry");
+  // Off Umm Suqeim, and Al Quoz inland (map centre 25.135 N, 55.21 E).
+  assert.ok(dubai.isWater(-1904, -1614), "the Gulf is water");
+  assert.ok(!dubai.isWater(796, 1094), "inland is dry");
   assert.ok(dubai.tallest > 350, "Dubai's tallest towers come from real heights");
   assert.ok(dubai.landmarks.some((l) => l.name === "Burj Khalifa" && l.height > 800), "Burj Khalifa landmark present");
 });

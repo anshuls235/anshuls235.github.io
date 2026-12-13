@@ -51,6 +51,11 @@ function clearOver(city: City, ax: number, az: number, bx: number, bz: number) {
   return top + CLEAR;
 }
 
+/** Room to fly on past a gate: the plane carries on straight while it turns for the next one. */
+function runOut(city: City, x: number, z: number, heading: number, y: number) {
+  return y >= clearOver(city, x, z, x + Math.sin(heading) * 110, z - Math.cos(heading) * 110) - 10;
+}
+
 /** Over the built city: a mapped tile with buildings close by (not open sea or desert). */
 function overCity(city: City, x: number, z: number) {
   const size = city.index.tileSize;
@@ -97,7 +102,9 @@ export function nextGate(
     const toward = lure ? Math.cos(Math.atan2(lure.x - from.x, -(lure.z - from.z)) - heading) : 0;
     // Rings stay over the built city; off it, the course turns for home.
     const cityScore = (overCity(city, x, z) ? 0 : -3) + (lost ? towardHome(heading) * 1.5 : 0);
-    const score = towerBonus + rand() * 0.3 - turnBias + Math.max(0, toward) * 0.45 + cityScore;
+    // A tower just past the ring is a trap: the plane flies on while it turns.
+    const trap = runOut(city, x, z, heading, y) ? 0 : -2;
+    const score = towerBonus + rand() * 0.3 - turnBias + Math.max(0, toward) * 0.45 + cityScore + trap;
     if (!best || score > best.score) {
       best = {
         gate: {
@@ -166,6 +173,7 @@ export function nextGate(
     // Never above what the plane can glide to (else it is unreachable from the start).
     const y = Math.max(Math.min(50, from.y - dist / 12 - 2), from.y - dist / GLIDE - 3, 15);
     if (y < clearOver(city, from.x, from.z, x, z)) continue;
+    if (!runOut(city, x, z, heading, y)) continue;
     // Low among towers is no place to be: lift rings lead out to open ground.
     const crowd = city.roofAt(x, z, 140) - y;
     const score = (overCity(city, x, z) ? 1 : 0) + (lost ? towardHome(heading) : 0) - Math.max(0, crowd + 30) / 8 + rand() * 0.2;
