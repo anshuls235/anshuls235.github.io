@@ -70,7 +70,7 @@ export default defineConfig(({ mode, command }) => {
                 }).replaceAll("<", "\\u003c")
               : "";
             const hash = createHash("sha256").update(person).digest("base64");
-            const csp = `default-src 'self'; script-src 'self' 'sha256-${hash}'; style-src 'self'; img-src 'self' https:; font-src 'self'; connect-src 'self'${config ? " " + config.url : ""}; object-src 'none'; base-uri 'self'; form-action 'none'${command === "build" ? "; upgrade-insecure-requests" : ""}`;
+            const csp = `default-src 'self'; script-src 'self' 'sha256-${hash}'; style-src 'self'; img-src 'self' https:; font-src 'self'; connect-src 'self'${config ? " " + config.url : ""} https://api.open-meteo.com; object-src 'none'; base-uri 'self'; form-action 'none'${command === "build" ? "; upgrade-insecure-requests" : ""}`;
             // The dev server is plain http on loopback, which Safari would otherwise upgrade and fail to load.
             return html
               .replace(

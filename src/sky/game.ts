@@ -11,6 +11,7 @@ import { autopilot, assist, launchPoint, launchSpots, type LaunchSpot, type Pilo
 import { crossing, exitOf, nextGate, reachable, seeded, START_TIME, type Gate, type PickupKind } from "./course";
 import { createSound, type Sound } from "./sound";
 import { createMinimap, type MapState } from "./minimap";
+import { cityClock, liveWeather, skyFor, SKY_PICKS, type SkyPick, type SkyState, type Weather } from "./skytime";
 
 export interface SkyOptions {
   base: string;
@@ -137,9 +138,14 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let preparingFlight = false; // a flight is loading behind the progress bar
   let built: BuiltWorld | null = null;
   const effective = () => (mode === "play" ? quality : Math.min(quality, 1));
-  // The page keeps one dark look; the city has its own day and night, the
-  // reader's pick, remembered. Night by default, to sit with the page.
-  let night = stored("sky-day") !== 1;
+  // The city's sky: live by default (the real sun over the city now, and its
+  // weather), or a morning, afternoon, evening or night the visitor picks, remembered.
+  const savedPick = stored("sky-pick");
+  let pick: SkyPick = savedPick >= 1 && savedPick <= SKY_PICKS.length ? SKY_PICKS[savedPick - 1] : "live";
+  let weather: Weather | null = null;
+  const firstCity: CityId = IDS.includes(root.dataset.city as CityId) ? (root.dataset.city as CityId) : "dubai";
+  let sky: SkyState = skyFor(pick, firstCity, null);
+  let night = sky.night;
   const applyQuality = () => {
     const q = effective();
     // In play, phones get 2× (below that the city's thin lines, window bands, roads
@@ -423,7 +429,10 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   async function buildScene() {
     if (!city) return;
     const ticket = ++building;
-    const next = await buildWorld(city, renderer, options.base, night, effective());
+    sky = skyFor(pick, city.data.id, pick === "live" ? weather : null);
+    night = sky.night;
+    root.dataset.skyTheme = night ? "dark" : "light";
+    const next = await buildWorld(city, renderer, options.base, sky, effective());
     if (ticket !== building) {
       next.dispose();
       return;
@@ -605,8 +614,13 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       chosenStart = null;
       minimap.load(id);
       buildPhysics();
+      // The live sky starts with the city's own weather when it comes quickly; otherwise clear, and it follows.
+      weather = pick === "live" ? await Promise.race([liveWeather(id), new Promise<null>((r) => setTimeout(() => r(null), 1200))]) : null;
+      if (current !== id) return;
       await buildScene();
       if (current !== id) return;
+      if (pick === "live" && !weather) refreshSky();
+      syncTimeButtons();
       launch();
       if (mode === "attract") for (let i = 0; i < 120; i++) physics(STEP); // settle into trimmed glide right in front of the skyline
       else void prepareFlight();
@@ -1333,12 +1347,12 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (!target || !root.contains(target)) return;
     if (target.dataset.city) void setCity(target.dataset.city as CityId);
     if (target.dataset.skyTime) {
-      const next = target.dataset.skyTime === "night";
-      if (next !== night) {
-        night = next;
-        stored("sky-day", night ? 0 : 1);
-        theme();
-        say(night ? "Dark mode: the city lights up." : "Light mode: full sun over the city.");
+      const next = target.dataset.skyTime as SkyPick;
+      if (SKY_PICKS.includes(next) && next !== pick) {
+        pick = next;
+        stored("sky-pick", SKY_PICKS.indexOf(pick) + 1);
+        refreshSky();
+        say(skyWords());
       }
     }
     if (target.hasAttribute("data-sky-play")) {
@@ -1358,10 +1372,54 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       say(assisted ? "Assist on: up climbs, down dives, let go to level out." : "Assist off: the stick moves the elevons directly.");
     }
   };
-  const syncTimeButtons = () =>
-    root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.skyTime === "night") === night)));
+  const liveLabel = () => {
+    const id = city?.data.id ?? current;
+    const temp = weather && Number.isFinite(weather.tempC) ? ` · ${Math.round(weather.tempC)}°` : "";
+    return `${cityClock(id)}${temp}`;
+  };
+  const skyWords = () =>
+    pick === "live"
+      ? `Live sky over ${city?.data.name ?? "the city"}: ${liveLabel()}${weather ? `, ${weather.label.toLowerCase()}` : ""}.`
+      : `${pick[0].toUpperCase()}${pick.slice(1)} sky.`;
+  const syncTimeButtons = () => {
+    root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.skyTime === pick)));
+    const live = root.querySelector<HTMLElement>("[data-sky-live]");
+    if (live) {
+      const id = city?.data.id ?? current;
+      live.textContent = cityClock(id);
+      if (weather && Number.isFinite(weather.tempC)) {
+        const temp = document.createElement("span");
+        temp.className = "sky-temp";
+        temp.textContent = ` · ${Math.round(weather.tempC)}°`;
+        live.append(temp);
+      }
+      live.closest("button")?.setAttribute("title", weather ? `${weather.label} in ${city?.data.name ?? "the city"} now` : "The real sky over the city now");
+    }
+  };
+  let skyTicket = 0;
+  /** Works out the sky again (the sun moves, the weather changes) and hands it to the city. */
+  function refreshSky() {
+    const id = city?.data.id ?? current;
+    if (pick === "live") {
+      const ticket = ++skyTicket;
+      void liveWeather(id).then((w) => {
+        if (ticket !== skyTicket || pick !== "live" || (city?.data.id ?? current) !== id) return;
+        weather = w;
+        applySky();
+      });
+    } else skyTicket++;
+    applySky();
+  }
+  function applySky() {
+    sky = skyFor(pick, city?.data.id ?? current, pick === "live" ? weather : null);
+    night = sky.night;
+    theme();
+  }
+  const skyTimer = setInterval(() => {
+    if (pick === "live" && !document.hidden) refreshSky();
+  }, 5 * 60_000);
   const theme = () => {
-    built?.setNight(night);
+    built?.setSky(sky);
     syncTimeButtons();
     root.dataset.skyTheme = night ? "dark" : "light";
     applyQuality();
@@ -1438,6 +1496,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     },
     setCity: (id) => void setCity(id),
     destroy() {
+      clearInterval(skyTimer);
+      skyTicket++;
       minimap.dispose();
       cancelAnimationFrame(frame);
       sizes.disconnect();

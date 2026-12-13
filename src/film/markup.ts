@@ -401,7 +401,7 @@ function credits() {
     <div class="sky-shade" aria-hidden="true"></div>
     <p class="sky-loading mono" aria-hidden="true"><span data-sky-loading-label>Loading the city…</span><span class="sky-progress"><i data-sky-progress></i></span></p>
     <div class="sky-cities" role="group" aria-label="Choose a city to fly over" data-interactive hidden>${cities}</div>
-    <div class="sky-cities sky-time" role="group" aria-label="Time of day in the city" data-interactive hidden><button type="button" data-sky-time="day" aria-pressed="false"><span class="mono">Sun</span>Light</button><button type="button" data-sky-time="night" aria-pressed="true"><span class="mono">Lights</span>Dark</button></div>
+    <div class="sky-cities sky-time" role="group" aria-label="The sky over the city" data-interactive hidden><button type="button" class="sky-time-live" data-sky-time="live" aria-pressed="true"><span class="mono" data-sky-live>Now</span>Live</button><button type="button" data-sky-time="morning" aria-pressed="false"><span class="mono">Sunrise</span>Morning</button><button type="button" data-sky-time="afternoon" aria-pressed="false"><span class="mono">High sun</span>Afternoon</button><button type="button" data-sky-time="evening" aria-pressed="false"><span class="mono">Golden</span>Evening</button><button type="button" data-sky-time="night" aria-pressed="false"><span class="mono">Lights</span>Night</button></div>
     <div class="sky-speedlines" aria-hidden="true"></div>
     <div class="sky-clock" aria-hidden="true"><span class="mono">Time</span><strong data-hud="time">75</strong><span class="sky-meter" data-sky-meter><i></i></span><span class="mono sky-meter-label"><span class="sky-meter-full">Boost</span><span class="sky-meter-empty">Boost empty</span></span><span class="sky-bonus mono" data-sky-bonus></span></div>
     <div class="sky-hud" aria-hidden="true">${stat("score", "Score", "")}${stat("combo", "Combo", "")}${stat("rings", "Rings", "")}${stat("speed", "Speed", "km/h")}${stat("alt", "Height", "m")}${stat("vario", "Climb", "m/s")}<p class="sky-chip sky-lift mono">Rising air</p><p class="sky-chip sky-stall mono">Too slow, dive</p></div>
@@ -415,7 +415,7 @@ function credits() {
     <div class="sky-invite">
       <p class="eyebrow mono">After the credits · Fly the journey</p>
       <h2 class="display sky-title" id="credits-h"><span class="line"><span class="line-inner">Bengaluru, Delhi, Dubai.</span></span><span class="line"><span class="line-inner"><em>From the cockpit.</em></span></span></h2>
-      <p class="sky-lede">A paper plane over the real streets of all three cities. Beat the clock through rings, ride thermals and skim landmarks for postcards. Light or dark, your choice is remembered.</p>
+      <p class="sky-lede">A paper plane over the real streets of all three cities. Beat the clock through rings, ride thermals and skim landmarks for postcards. The sky is the city's real one right now, weather and all, or pick morning, afternoon, evening or night.</p>
       <div class="sky-invite-actions" data-interactive hidden><button type="button" class="button button-primary" data-sky-play>Take the controls ${right}</button></div>
     </div>
   </div>

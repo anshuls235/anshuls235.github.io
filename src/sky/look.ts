@@ -19,6 +19,8 @@ export interface Atmosphere {
   /** Horizontal distance (m) over which streamed content dissolves into the haze,
    *  so tiles arriving at the edge of the loaded area are never seen popping in. */
   uEdge: { value: THREE.Vector2 };
+  /** The cartoon look, 0…1: banded sunlight, ink edges, painted glass, livelier colour. */
+  uToon: { value: number };
 }
 
 export function createAtmosphere(): Atmosphere {
@@ -32,6 +34,7 @@ export function createAtmosphere(): Atmosphere {
     uTime: { value: 0 },
     uFill: { value: 0.35 },
     uEdge: { value: new THREE.Vector2(2000, 3500) },
+    uToon: { value: 1 },
   };
 }
 
@@ -68,6 +71,30 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 
 /**
+ * Cartoon shading. Sunlight falls in three clean tones (lit, turned away, in
+ * shade), with a soft step between them so no edge can alias, and colours are
+ * lifted toward the bright, flat paint of the trees.
+ */
+export const TOON_GLSL = /* glsl */ `
+uniform float uToon;
+float toonBand(float x) {
+  // Turned away 0, grazing 0.25, lit 0.7, facing the sun 1. Flat ground under a
+  // low morning sun still lands in the lit tone, not the shade.
+  float banded = 0.25 * smoothstep(0.0, 0.04, x) + 0.45 * smoothstep(0.12, 0.16, x) + 0.3 * smoothstep(0.5, 0.56, x);
+  return mix(x, banded, uToon);
+}
+vec3 toonGrade(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return mix(c, max(mix(vec3(l), c, 1.24), 0.0), uToon);
+}
+`;
+const toonChunk = (name: "lights_physical_pars_fragment" | "lights_lambert_pars_fragment") =>
+  THREE.ShaderChunk[name].replace(
+    "float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n\tvec3 irradiance = dotNL * directLight.color;",
+    "float dotNL = toonBand( saturate( dot( geometryNormal, directLight.direction ) ) );\n\tvec3 irradiance = dotNL * directLight.color;",
+  );
+
+/**
  * Adds the atmosphere to a built-in material, applied before tone mapping so
  * the haze matches the (HDR) sky exactly. `extra` can patch the shader further.
  */
@@ -87,12 +114,14 @@ export function withAtmosphere<T extends THREE.Material>(material: T, atmo: Atmo
         vAtmoPos = (modelMatrix * atmoW).xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${noEdge ? "#define NO_EDGE\n" : ""}varying vec3 vAtmoPos;\nuniform float uFill;\n${ATMOS_GLSL}`)
+      .replace("#include <common>", `#include <common>\n${noEdge ? "#define NO_EDGE\n" : ""}varying vec3 vAtmoPos;\nuniform float uFill;\n${ATMOS_GLSL}\n${TOON_GLSL}`)
+      .replace("#include <lights_physical_pars_fragment>", toonChunk("lights_physical_pars_fragment"))
+      .replace("#include <lights_lambert_pars_fragment>", toonChunk("lights_lambert_pars_fragment"))
       .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )\n  iblIrradiance *= uFill;\n#endif")
-      .replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = applyAtmos(gl_FragColor.rgb, vAtmoPos);\n#include <tonemapping_fragment>");
+      .replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = applyAtmos(toonGrade(gl_FragColor.rgb), vAtmoPos);\n#include <tonemapping_fragment>");
     extra?.(shader);
   };
-  material.customProgramCacheKey = () => `sky-atmo-${key}`;
+  material.customProgramCacheKey = () => `sky-atmo-toon-${key}`;
   return material;
 }
 
@@ -125,7 +154,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const facades = facadeTextures(facadeData);
   const win = (i: number) => `vec4(${WINDOWS[i].map((v) => v.toFixed(3)).join(", ")})`;
-  return withAtmosphere(material, atmo, "buildings-v4", (shader) => {
+  return withAtmosphere(material, atmo, "buildings-v5", (shader) => {
     shader.uniforms.uNight = atmo.uNight;
     shader.uniforms.uFacade = { value: facades };
     shader.vertexShader = shader.vertexShader
@@ -183,11 +212,19 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float plinth = 1.0 - smoothstep(4.0, 4.4, y);
             float glassAmt = style > 3.5 ? 0.0 : mix(t.r, style == 0.0 || style == 2.0 ? 0.7 : 0.1, plinth);
             gGlass = glassAmt;
-            gReflect = (style < 0.5 ? 1.0 : style < 1.5 ? 0.15 : style < 2.5 ? 0.8 : 0.1) * (1.0 - uNight * 0.8);
+            gReflect = (style < 0.5 ? 1.0 : style < 1.5 ? 0.15 : style < 2.5 ? 0.8 : 0.1) * (1.0 - uNight * 0.8) * (1.0 - 0.6 * uToon);
             vec3 glass = style < 0.5 || (style > 1.5 && style < 2.5)
               ? mix(vec3(0.10, 0.15, 0.19), base * 0.4, 0.35)
               : vec3(0.05, 0.055, 0.06);
-            float detail = mix(t.g, 0.85, plinth) * 1.15;
+            // Cartoon glass is painted: a clear sky blue (tinted by the building) with
+            // two diagonal sheen stripes, instead of a photographic mirror.
+            vec3 paintGlass = mix(vec3(0.32, 0.55, 0.72), base, 0.25) * (style < 0.5 || (style > 1.5 && style < 2.5) ? 1.0 : 0.55);
+            float sh = fract((vFacade.x + y * 0.7) / 46.0 + seed);
+            float sw = max(fwidth(sh) * 1.2, 0.004);
+            float sheen = (smoothstep(0.08 - sw, 0.08, sh) - smoothstep(0.2, 0.2 + sw, sh)) + 0.6 * (smoothstep(0.26 - sw, 0.26, sh) - smoothstep(0.3, 0.3 + sw, sh));
+            paintGlass *= 1.0 + 0.55 * sheen * (1.0 - uNight);
+            glass = mix(glass, paintGlass * (1.0 - uNight * 0.6), uToon);
+            float detail = mix(mix(t.g, 0.85, plinth) * 1.15, mix(0.92 + 0.2 * t.g, 1.0, plinth), uToon * 0.6);
             diffuseColor.rgb = mix(base, glass, glassAmt) * detail;
             diffuseColor.rgb *= 0.88 + seed * 0.24;
             diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.0, 18.0, y));
@@ -198,7 +235,20 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float s1 = vEdge.y - s0;
             float inner = max(vEdge.z * (1.0 - smoothstep(0.0, 3.0, s0)), vEdge.w * (1.0 - smoothstep(0.0, 3.0, s1)));
             float outer = max((1.0 - vEdge.z) * (1.0 - smoothstep(0.0, 0.35, s0)), (1.0 - vEdge.w) * (1.0 - smoothstep(0.0, 0.35, s1)));
-            diffuseColor.rgb *= (1.0 - inner * 0.35) * (1.0 + outer * 0.25);
+            diffuseColor.rgb *= (1.0 - inner * 0.35) * (1.0 + outer * 0.25 * (1.0 - uToon));
+            // Cartoon ink: a dark line down every outside corner and along the roofline,
+            // about half a metre wide but never thinner than a pixel, fading out before
+            // it would be wider than a few metres so far towers don't turn into outlines.
+            {
+              float px = max(fwidth(vFacade.x), fwidth(y));
+              float w = max(0.45, px * 1.1);
+              float fadeInk = 1.0 - smoothstep(1.6, 4.0, px);
+              float c0 = (1.0 - vEdge.z) * (1.0 - smoothstep(w * 0.6, w, s0));
+              float c1 = (1.0 - vEdge.w) * (1.0 - smoothstep(w * 0.6, w, s1));
+              float roofLine = smoothstep(vInfo.y - w, vInfo.y - w * 0.6, y);
+              float ink = max(max(c0, c1), roofLine) * fadeInk * uToon;
+              diffuseColor.rgb = mix(diffuseColor.rgb, base * 0.16, ink * 0.85);
+            }
             // Depth in the wall: windows sit back from the frame, so the sun casts a
             // shadow along the top and one side of each pane, a lit sill catches it
             // underneath, and balconies throw a band of shade over the floor below.

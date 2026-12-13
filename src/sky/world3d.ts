@@ -24,6 +24,7 @@ import { buildTileGeometry, type BuiltTileData, type TileLod } from "./tile-geom
 import { paintFacades, paintRipples } from "./facade-paint";
 import { loadLandmarkModels } from "./landmarks";
 import { loadSkyline } from "./skyline";
+import type { SkyState } from "./skytime";
 import type { WorkerMessageIn, WorkerResponse } from "./tile-worker";
 
 // Sun, haze and water per city: a low golden sun so towers throw long shadows
@@ -821,29 +822,30 @@ function cloudTexture() {
  */
 function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   const rand = seeded(city.data.id.length * 131 + 7);
-  const items: [number, number, number, number, number][] = []; // x, y, z, size, variant
+  const items: [number, number, number, number, number, number][] = []; // x, y, z, size, variant, rank (-1: always there)
   for (const t of city.thermals) {
     // The cloud base sits well above the thermal's top, so it caps the lift without walling it in.
     const top = Math.min(t.top + 160, 1200);
     const land = t.base ?? 0;
     const core = thermalCore(t, top + land, city.breeze);
-    for (let i = 0; i < 2; i++) items.push([core.x + (rand() - 0.5) * 180, land + top + rand() * 60, core.z + (rand() - 0.5) * 180, 300 + rand() * 220, Math.floor(rand() * 4)]);
+    for (let i = 0; i < 2; i++) items.push([core.x + (rand() - 0.5) * 180, land + top + rand() * 60, core.z + (rand() - 0.5) * 180, 300 + rand() * 220, Math.floor(rand() * 4), -1]);
   }
   const [hx, hz] = city.data.half;
-  for (let i = 0; i < 70; i++) {
-    items.push([(rand() - 0.5) * (hx * 2 + 9000), 700 + rand() * 600, (rand() - 0.5) * (hz * 2 + 9000), 380 + rand() * 520, Math.floor(rand() * 4)]);
+  // A deck of clouds: the weather decides how many of them are out (rank below the cover).
+  for (let i = 0; i < 150; i++) {
+    items.push([(rand() - 0.5) * (hx * 2 + 9000), 700 + rand() * 600, (rand() - 0.5) * (hz * 2 + 9000), 380 + rand() * 520, Math.floor(rand() * 4), rand()]);
   }
   const n = items.length;
   const centre = new Float32Array(n * 4 * 3);
   const corner = new Float32Array(n * 4 * 2);
-  const meta = new Float32Array(n * 4 * 2);
+  const meta = new Float32Array(n * 4 * 3);
   const index: number[] = [];
-  items.forEach(([x, y, z, size, v], i) => {
+  items.forEach(([x, y, z, size, v, rank], i) => {
     for (let k = 0; k < 4; k++) {
       const o = i * 4 + k;
       centre.set([x, y, z], o * 3);
       corner.set([k === 0 || k === 3 ? -1 : 1, k < 2 ? -1 : 1], o * 2);
-      meta.set([size, v], o * 2);
+      meta.set([size, v, rank], o * 3);
     }
     const b = i * 4;
     index.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -851,10 +853,10 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(centre, 3));
   geo.setAttribute("corner", new THREE.BufferAttribute(corner, 2));
-  geo.setAttribute("meta", new THREE.BufferAttribute(meta, 2));
+  geo.setAttribute("meta", new THREE.BufferAttribute(meta, 3));
   geo.setIndex(index);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40000);
-  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) } };
+  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -862,14 +864,18 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
     vertexShader: /* glsl */ `
       uniform vec3 uSunDir;
       attribute vec2 corner;
-      attribute vec2 meta;
+      attribute vec3 meta;
+      uniform float uCover;
+      uniform float uGrey;
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
       varying float vCrown;
       void main() {
         vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
-        float size = meta.x;
+        // Clouds beyond today's cover shrink away; under a grey sky they spread out.
+        float out_ = meta.z < 0.0 ? 1.0 : 1.0 - smoothstep(uCover - 0.05, uCover, meta.z);
+        float size = meta.x * out_ * (1.0 + 0.5 * uGrey);
         mv.xy += corner * size * 0.6;
         float v = meta.y;
         vec2 cell = vec2(mod(v, 2.0), 1.0 - floor(v / 2.0));
@@ -887,6 +893,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       uniform vec3 uLight;
       uniform vec3 uShade;
       uniform float uNight;
+      uniform float uGrey;
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
@@ -903,6 +910,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light) * (0.65 + 0.55 * vCrown));
         // At night: moonlit tops, and bases lit orange by the city below.
         vec3 nightLit = mix(vec3(0.16, 0.08, 0.035), vec3(0.10, 0.13, 0.22), vCrown * (0.4 + 0.6 * light));
+        lit = mix(lit, mix(uShade, uLight, 0.55 + 0.25 * light) * 0.95, uGrey * 0.7);
         lit = mix(lit, nightLit, uNight);
         vec3 col = applyAtmos(lit * 1.6, vWP);
         gl_FragColor = vec4(col, a * 0.92);
@@ -914,8 +922,84 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
+  const tmp = new THREE.Color();
   return {
     mesh,
+    /** cover 0…1, low: sun near the horizon 0…1. */
+    setSky(cover: number, low: number, isNight: boolean) {
+      uniforms.uCover.value = 0.35 + 0.66 * cover;
+      uniforms.uGrey.value = isNight ? 0 : Math.pow(cover, 1.6);
+      // At sunrise and sunset the clouds take the low light: gold above, rose-grey below.
+      uniforms.uLight.value.setRGB(1, 0.93, 0.84).lerp(tmp.setRGB(1, 0.62, 0.38), low * 0.9);
+      uniforms.uShade.value.setRGB(0.42, 0.47, 0.58).lerp(tmp.setRGB(0.52, 0.38, 0.42), low * 0.7);
+    },
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/** Rain: a few thousand streaks in a box that follows the camera, one draw call. */
+function createRain() {
+  const n = 3000;
+  const seed = new Float32Array(n * 2 * 3);
+  const end = new Float32Array(n * 2);
+  const rand = seeded(91);
+  for (let i = 0; i < n; i++) {
+    const x = rand(), y = rand(), z = rand();
+    for (let k = 0; k < 2; k++) {
+      seed.set([x, y, z], (i * 2 + k) * 3);
+      end[i * 2 + k] = k;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(seed, 3));
+  geo.setAttribute("end", new THREE.BufferAttribute(end, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+  const uniforms = { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uAmount: { value: 0 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uOrigin;
+      attribute float end;
+      varying float vA;
+      void main() {
+        vec3 box = vec3(220.0, 140.0, 220.0);
+        vec3 p = position * box;
+        p.y = mod(p.y - uTime * 38.0, box.y);
+        // Wrap the box around the camera so it is always raining where you are.
+        vec3 w = uOrigin + mod(p - uOrigin + box * 0.5, box) - box * 0.5;
+        w.y = uOrigin.y + p.y - box.y * 0.5;
+        w += vec3(1.5, 5.5, 0.8) * end;
+        vA = 0.35 + 0.65 * end;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uAmount;
+      varying float vA;
+      void main() {
+        gl_FragColor = vec4(vec3(0.78, 0.82, 0.88), vA * 0.32 * uAmount);
+      }`,
+  });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.renderOrder = 3;
+  lines.visible = false;
+  return {
+    lines,
+    setAmount(a: number) {
+      uniforms.uAmount.value = 0.4 + 0.6 * a;
+      lines.visible = a > 0;
+    },
+    follow(camera: THREE.Camera, time: number) {
+      if (!lines.visible) return;
+      uniforms.uOrigin.value.copy(camera.position);
+      uniforms.uTime.value = time;
+    },
     dispose() {
       geo.dispose();
       mat.dispose();
@@ -990,7 +1074,7 @@ export interface BuiltWorld {
   /** Image-based light for every standard material: the sky above, the city below. */
   environment: THREE.Texture | null;
   environmentIntensity: number;
-  setNight(night: boolean): void;
+  setSky(sky: SkyState): void;
   setPlaying(playing: boolean): void;
   setQuality(quality: number): void;
   ensureAround(x: number, z: number): Promise<void>;
@@ -1055,7 +1139,7 @@ export async function buildWorld(
   city: City,
   renderer: THREE.WebGLRenderer,
   base: string,
-  initialNight: boolean,
+  initialSky: SkyState,
   initialQuality: number,
 ): Promise<BuiltWorld> {
   const group = new THREE.Group();
@@ -1064,11 +1148,14 @@ export async function buildWorld(
 
   const id = city.data.id;
   const look = LOOK[id];
-  let night = initialNight;
+  let night = initialSky.night;
+  let skyNow = initialSky;
   let quality = initialQuality;
   let disposed = false;
 
   const atmo = createAtmosphere();
+  // ?skytoon=0 shows the earlier, photographic shading, for comparison.
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).get("skytoon") === "0") atmo.uToon.value = 0;
   atmo.uFogDensity.value = look.fog;
   atmo.uFogFalloff.value = look.falloff;
   const uNight = atmo.uNight;
@@ -1077,30 +1164,35 @@ export async function buildWorld(
   // ---------- Sun, sky and the captured environment ----------
   // The sun sits behind the visitor's left shoulder on the opening line, so the
   // first view of the city is lit, with shadows falling away to the right.
-  const [elev] = look.sun;
   const opening = launchPoint(city).heading;
   const fx = Math.sin(opening);
   const fz = -Math.cos(opening);
   // Mostly from the side: one face lit, the next in shade, so every building reads as a solid.
   const turn = 1.25;
   const azimuth = THREE.MathUtils.radToDeg(Math.atan2(fx * Math.cos(turn) - fz * Math.sin(turn), fx * Math.sin(turn) + fz * Math.cos(turn)));
-  const daySunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(azimuth));
+  // The sun stands where it really is over the city (north is -z, east +x).
+  const dirFrom = (e: number, b: number) => new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - e), THREE.MathUtils.degToRad(180 - b));
+  const daySunDir = dirFrom(skyNow.night ? 30 : skyNow.elev, skyNow.bearing);
   const moonDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(62), THREE.MathUtils.degToRad(azimuth + 160));
   const sunDirection = (night ? moonDir : daySunDir).clone();
   atmo.uSunDir.value.copy(daySunDir);
 
-  const makeSky = (scale: number) => {
+  /** The day sky's air: hazier and whiter as the cloud and dust thicken. */
+  const tuneSky = (sky: Sky, st: SkyState, dir: THREE.Vector3) => {
+    const u = sky.material.uniforms;
+    u.turbidity.value = look.turbidity * (1 + 0.35 * (st.haze - 1)) + st.cloud * st.cloud * 7;
+    u.rayleigh.value = look.rayleigh * (1 - 0.55 * st.cloud);
+    u.mieCoefficient.value = look.mie * (1 + 1.5 * st.cloud);
+    u.mieDirectionalG.value = 0.86;
+    u.sunPosition.value.copy(dir);
+  };
+  const makeSky = (scale: number, st: SkyState, dir: THREE.Vector3) => {
     const sky = new Sky();
     sky.scale.setScalar(scale);
-    const u = sky.material.uniforms;
-    u.turbidity.value = look.turbidity;
-    u.rayleigh.value = look.rayleigh;
-    u.mieCoefficient.value = look.mie;
-    u.mieDirectionalG.value = 0.86;
-    u.sunPosition.value.copy(daySunDir);
+    tuneSky(sky, st, dir);
     return sky;
   };
-  const daySky = makeSky(20000);
+  const daySky = makeSky(20000, skyNow, daySunDir);
   // The sky is drawn first and writes no depth; the ground layers paint over it.
   daySky.renderOrder = -10;
   daySky.visible = !night;
@@ -1116,10 +1208,11 @@ export async function buildWorld(
   // once per theme. The haze reads it; PMREM makes it the light on glass.
   const pmrem = new THREE.PMREMGenerator(renderer);
   const ground = new THREE.Color();
-  const capture = (isNight: boolean) => {
+  const capture = (st: SkyState) => {
+    const isNight = st.night;
     const scene = new THREE.Scene();
     const sky = isNight ? createNightSky(moonDir) : null;
-    const skyMesh = isNight ? null : makeSky(10000);
+    const skyMesh = isNight ? null : makeSky(10000, st, dirFrom(st.elev, st.bearing));
     if (sky) {
       // No stars in the reflection: at this cube size each one fills a texel, and
       // the sea mirrors them as soft grey squares scattered over the water.
@@ -1140,12 +1233,36 @@ export async function buildWorld(
     skyMesh?.material.dispose();
     floor.geometry.dispose();
     floor.material.dispose();
-    return { cube: keep(cube), env: keep(env) };
+    return { cube, env };
   };
-  // Only the theme on screen is captured now; the other waits until it is asked for.
-  const envs: Partial<Record<"day" | "night", ReturnType<typeof capture>>> = {};
-  const envFor = (isNight: boolean) => (envs[isNight ? "night" : "day"] ??= capture(isNight));
-  envFor(night);
+  // Only the sky on screen is captured; others wait until they are asked for.
+  // The live sky moves slowly, so a handful of captures cover a whole visit.
+  const envs = new Map<string, ReturnType<typeof capture>>();
+  const envKey = (st: SkyState) => (st.night ? "night" : `${Math.round(st.elev / 3)}:${Math.round(st.bearing / 20)}:${Math.round(st.cloud * 4)}:${Math.round(st.haze * 2)}`);
+  const envFor = (st: SkyState) => {
+    const key = envKey(st);
+    let hit = envs.get(key);
+    if (!hit) {
+      hit = capture(st);
+      envs.set(key, hit);
+      if (envs.size > 6) {
+        const [oldKey, old] = envs.entries().next().value!;
+        envs.delete(oldKey);
+        old.cube.dispose();
+        old.env.dispose();
+      }
+    }
+    return hit;
+  };
+  keep({
+    dispose() {
+      for (const e of envs.values()) {
+        e.cube.dispose();
+        e.env.dispose();
+      }
+      envs.clear();
+    },
+  });
 
   // ---------- Lights ----------
   const sunColor = look.sunColor ?? 0xffc68a;
@@ -1237,6 +1354,8 @@ export async function buildWorld(
   }
   const clouds = keep(createClouds(city, atmo, await cloudTexture()));
   group.add(clouds.mesh);
+  const rain = keep(createRain());
+  group.add(rain.lines);
   const lift = keep(thermalTracers(city, atmo));
   group.add(lift.points);
 
@@ -1279,27 +1398,48 @@ export async function buildWorld(
 
   let post: { composer: EffectComposer; pass: RenderPass; bloom?: UnrealBloomPass; output: OutputPass; fxaa: ShaderPass } | null = null;
   const activeTiles = new Map<string, ActiveTile>();
-  const environment = { current: envFor(night).env };
+  const environment = { current: envFor(skyNow).env };
 
-  function applyTheme(isNight: boolean) {
+  const tint = new THREE.Color();
+  const warm = new THREE.Color();
+  function applyTheme(st: SkyState) {
+    skyNow = st;
+    const isNight = st.night;
     night = isNight;
     uNight.value = isNight ? 1 : 0;
+    const dir = isNight ? moonDir : dirFrom(st.elev, st.bearing);
+    if (!isNight) {
+      daySunDir.copy(dir);
+      tuneSky(daySky, st, dir);
+    }
     daySky.visible = !isNight;
     dusk.group.visible = isNight;
-    sunDirection.copy(isNight ? moonDir : daySunDir);
-    atmo.uSunDir.value.copy(isNight ? moonDir : daySunDir);
-    const set = envFor(isNight);
+    sunDirection.copy(dir);
+    atmo.uSunDir.value.copy(dir);
+    const set = envFor(st);
     atmo.uSkyCube.value = set.cube.texture;
     environment.current = set.env;
-    atmo.uSunGlow.value.set(isNight ? 0x000000 : 0xffc890);
-    atmo.uFogDensity.value = look.fog * (isNight ? 1.4 : 1);
-    atmo.uFill.value = isNight ? 0.55 : 0.26;
-    sun.color.setHex(isNight ? 0x8ea4ff : sunColor);
-    sun.intensity = isNight ? 0.35 : 6.5;
-    sunHdr.setHex(isNight ? 0x8ea4ff : sunColor).multiplyScalar(isNight ? 0.2 : 6.5);
+    // low: 1 with the sun on the horizon, 0 once it is well up. grey: how overcast.
+    const low = isNight ? 0 : 1 - THREE.MathUtils.smoothstep(st.elev, 3, 32);
+    const grey = Math.pow(st.cloud, 1.6);
+    tint.setHex(sunColor).lerp(warm.setHex(0xff8f4d), low * 0.75).lerp(warm.setHex(0xdde3ea), grey * 0.7);
+    const strength = isNight ? 0.35 : 6.5 * (0.4 + 0.6 * THREE.MathUtils.smoothstep(st.elev, 1, 20)) * (1 - 0.62 * grey) * (1 - 0.25 * st.rain);
+    if (isNight) atmo.uSunGlow.value.set(0x000000);
+    else atmo.uSunGlow.value.setHex(0xffc890).lerp(warm.setHex(0xff7a3c), low).multiplyScalar(1 - 0.8 * grey);
+    atmo.uFogDensity.value = look.fog * (isNight ? 1.4 : 1) * st.haze * (1 + 0.7 * st.cloud * st.cloud) * (1 + 1.2 * st.rain);
+    atmo.uFill.value = isNight ? 0.55 : 0.26 + 0.34 * grey + 0.06 * low;
+    sun.color.copy(isNight ? warm.setHex(0x8ea4ff) : tint);
+    sun.intensity = strength;
+    sunHdr.copy(sun.color).multiplyScalar(isNight ? 0.2 : strength);
     hemi.color.setHex(isNight ? 0x3a4a80 : 0x9fc0e8);
+    if (!isNight) hemi.color.lerp(warm.setHex(0xf0b48c), low * 0.45).lerp(warm.setHex(0xc9ced6), grey * 0.8);
     hemi.groundColor.setHex(isNight ? 0x3a2414 : 0x6b5a44);
-    hemi.intensity = isNight ? 0.35 : 0.35;
+    hemi.intensity = isNight ? 0.35 : 0.35 + 0.45 * grey;
+    // Under cloud the shadows go soft.
+    const shadow = sun.shadow as THREE.LightShadow & { intensity?: number };
+    if ("intensity" in shadow) shadow.intensity = 1 - 0.65 * grey;
+    clouds.setSky(st.cloud, low, isNight);
+    rain.setAmount(st.rain);
     (waterMat.uniforms.uDeep.value as THREE.Color).setHex(isNight ? look.waterNight : look.water);
     for (const t of activeTiles.values()) {
       if (t.groundMat) {
@@ -1311,9 +1451,9 @@ export async function buildWorld(
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
     bridgeMat.emissiveIntensity = isNight ? 0.55 : 0;
-    renderer.toneMappingExposure = isNight ? 0.85 : 0.5;
+    renderer.toneMappingExposure = isNight ? 0.85 : 0.5 + 0.1 * low + 0.08 * grey;
   }
-  applyTheme(night);
+  applyTheme(skyNow);
 
   // ---------- Web Worker + tile streamer ----------
   const tileGroup = new THREE.Group();
@@ -1705,8 +1845,8 @@ export async function buildWorld(
       return night ? 0.35 : 1;
     },
     setPlaying(playing) { lift.points.visible = playing; },
-    setNight(isNight: boolean) {
-      if (isNight !== night) applyTheme(isNight);
+    setSky(st: SkyState) {
+      applyTheme(st);
     },
     setQuality(nextQ: number) {
       if (nextQ !== quality) lastStreamX = Infinity;
@@ -1730,6 +1870,7 @@ export async function buildWorld(
     },
     render(scene, camera) {
       const cam = camera as THREE.PerspectiveCamera;
+      rain.follow(cam, atmo.uTime.value);
       if (night) {
         // Even on phones the city needs a single-sample target: the canvas used
         // for direct daylight rendering has MSAA. Only the final quad touches it.

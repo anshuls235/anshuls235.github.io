@@ -104,7 +104,9 @@
 .credits .sky-cities {position: absolute; z-index: 4; top: 22px; right: 22px; display: flex; gap: 4px; padding: 4px; border: 1px solid rgb(221 238 233 / 22%); border-radius: 999px; background: rgb(9 14 18 / 55%); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);}
 .credits .sky-cities[hidden] {display: none;}
 .credits .sky-time {top: 82px;}
-.credits .sky-time button {min-width: 82px;}
+.credits .sky-time button {min-width: 78px;}
+.credits .sky-time .sky-time-live {min-width: 96px;}
+.credits .sky-time button .mono {white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .credits .sky-cities button {display: grid; gap: 0; min-width: 96px; padding: 8px 16px; border: 0; border-radius: 999px; background: none; color: #f2f3ed; font: 500 14px/1.2 var(--k-sans); text-align: left; cursor: pointer; transition: background 0.3s, color 0.3s;}
 .credits .sky-cities button .mono {font-size: 10.5px; opacity: 0.6;}
 .credits .sky-cities button[aria-pressed="true"] {background: #7fdfd4; color: #091310;}
@@ -233,8 +235,12 @@
   .credits .hero-actions .button {min-height: 46px; padding: 0 15px; font-size: 14px; gap: 8px;}
   .credits .sky {min-height: 92svh; margin-inline: 0; border-radius: 0;}
   .credits .sky-cities {left: 12px; right: 12px; top: 12px;}
-  .credits .sky-time {top: 66px; left: auto;}
+  .credits .sky-time {top: 66px; left: 12px;}
   .credits .sky-cities button {flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px;}
+  .credits .sky-time button, .credits .sky-time .sky-time-live {min-width: 0; padding: 7px 6px; font-size: 12px; text-align: center;}
+  .credits .sky-time .sky-time-live {flex: 1.5;}
+  .credits .sky-time button .mono {font-size: 9.5px;}
+  .credits .sky-time .sky-temp {display: none;}
   .credits .sky[data-sky-mode="play"] .sky-cities {display: none;}
   .credits .sky-help {display: none;}
 }

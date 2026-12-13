@@ -1,11 +1,12 @@
 // Converts OpenStreetMap extracts (Overpass JSON, `out tags geom`) into
 // tiled binary city maps (SKY1) + index.json for the glider game.
-// Run: node --import tsx scripts/build-cities.ts <osm-dir> [dubai|bengaluru|delhi]
+// Run: node --import tsx scripts/build-cities.ts <osm-dir> [dubai|bengaluru|delhi] [--postcards-only]
 // Data © OpenStreetMap contributors, ODbL. The output keeps that attribution.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { pickPostcards, type PostcardPick } from "./postcards";
 import {
   TILE_SIZE,
   TILE_ROADS_TAGGED,
@@ -660,7 +661,7 @@ function insideRuns(line: number[][], inCity: (x: number, z: number) => boolean)
   return runs;
 }
 
-function build(spec: Spec, dir: string) {
+function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {}) {
   const elements = loadElements(dir, spec.id);
   if (!elements.length) throw new Error(`${spec.id}: no extract in ${dir} (run scripts/fetch-osm.ts first)`);
   const raw = { elements };
@@ -743,6 +744,60 @@ function build(spec: Spec, dir: string) {
         return { x, z, clear: r };
       }),
     ]);
+
+  function pickCityPostcards() {
+    // Postcards: named places worth a detour — heritage, monuments, places of
+    // worship, museums, stadiums, big parks, named towers — spread across the map.
+    const picks: PostcardPick[] = [];
+    for (const el of raw.elements) {
+      const t = el.tags ?? {};
+      const name = (t["name:en"] ?? t.name ?? "").trim();
+      if (!name || !/^[A-Z0-9][\x20-\x7E]+$/.test(name) || name.length > 34) continue;
+      if (/^(mosque|masjid|temple|church|park|garden|stadium|mandir)$/i.test(name)) continue;
+      const pts: LatLon[] = el.geometry ?? el.members?.flatMap((m) => m.geometry ?? []) ?? [];
+      if (pts.length < 3) continue;
+      const loc = pts.map(local);
+      const xs = loc.map((q) => q[0]);
+      const zs = loc.map((q) => q[1]);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+      if (Math.abs(cx) > half[0] - 300 || Math.abs(cz) > half[1] - 300 || !inCity(cx, cz)) continue;
+      const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2;
+      const levels = Number(t["building:levels"]) || 0;
+      const height = Number.parseFloat(t.height ?? "") || levels * 3.4 || 0;
+      const classify = (): [string, number] | null => {
+        if (t.historic && t.historic !== "yes") return ["heritage", 7];
+        if (/^(attraction|museum|viewpoint|zoo|theme_park|gallery|aquarium)$/.test(t.tourism ?? "")) return ["sight", 6];
+        if (t.amenity === "place_of_worship" || /^(temple|mosque|church|cathedral|gurudwara)$/.test(t.building ?? "")) return ["worship", 5];
+        if (t.leisure === "stadium") return ["stadium", 5];
+        if (/^(park|garden|nature_reserve)$/.test(t.leisure ?? "") && span > 160) return ["park", 3 + Math.min(3, span / 400)];
+        if (height >= 250 || (height >= 120 && (t.wikidata || t.wikipedia))) return ["tower", 3 + Math.min(3, height / 200)];
+        if (t.shop === "mall") return ["market", 3];
+        return null;
+      };
+      const found = classify();
+      if (!found) continue;
+      const kind = found[0];
+      let score = found[1];
+      if (t.wikidata || t.wikipedia) score += 3;
+      if (kind === "worship" && !(t.wikidata || t.wikipedia)) score -= 2.5;
+      picks.push({ name, x: Math.round(cx), z: Math.round(cz), radius: Math.round(Math.min(160, Math.max(30, span))), height: Math.round(Math.max(height, kind === "park" ? 0 : 25)), kind, score, wiki: Boolean(t.wikidata || t.wikipedia) });
+    }
+    return pickPostcards(picks, landmarks);
+  }
+  if (options.postcardsOnly) {
+    // Only the postcards change: the tiles and the rest of the index stay as they are.
+    const indexPath = join("public/assets/sky", spec.id, "index.json");
+    const current = JSON.parse(readFileSync(indexPath, "utf8")) as CityIndex;
+    if (!current.origin || Math.abs(current.origin[0] - lat0) > 1e-5 || Math.abs(current.origin[1] - lon0) > 1e-5) {
+      throw new Error(`${spec.id}: the extract in ${dir} gives a different map origin than the built city, so its postcards would land in the wrong places. Rebuild the whole city instead.`);
+    }
+    const postcards = pickCityPostcards();
+    current.postcards = postcards.map((p) => ({ name: p.name, x: p.x, z: p.z, radius: p.radius, height: p.height, kind: p.kind }));
+    writeFileSync(indexPath, JSON.stringify(current));
+    console.log(`${spec.id}: ${postcards.length} postcards, ${new Set(postcards.map((p) => `${Math.floor(p.x / 5000)}:${Math.floor(p.z / 5000)}`)).size} districts`);
+    return;
+  }
 
   // Track all buildings for spatial grid (thermals / legs / obstacles)
   const allBuildings: { h: number; x0: number; z0: number; x1: number; z1: number }[] = [];
@@ -1039,55 +1094,7 @@ function build(spec: Spec, dir: string) {
     border: city ? city.outer.map((r) => flat(simplify(r.map(local), 40)).map(Math.round)).filter((r) => r.length >= 6) : undefined,
   };
 
-  // Postcards: named places worth a detour — heritage, monuments, places of
-  // worship, museums, stadiums, big parks, named towers — spread across the map.
-  const picks: { name: string; x: number; z: number; radius: number; height: number; kind: string; score: number }[] = [];
-  for (const el of raw.elements) {
-    const t = el.tags ?? {};
-    const name = (t["name:en"] ?? t.name ?? "").trim();
-    if (!name || !/^[A-Z0-9][\x20-\x7E]+$/.test(name) || name.length > 34) continue;
-    if (/^(mosque|masjid|temple|church|park|garden|stadium|mandir)$/i.test(name)) continue;
-    const pts: LatLon[] = el.geometry ?? el.members?.flatMap((m) => m.geometry ?? []) ?? [];
-    if (pts.length < 3) continue;
-    const loc = pts.map(local);
-    const xs = loc.map((q) => q[0]);
-    const zs = loc.map((q) => q[1]);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    if (Math.abs(cx) > half[0] - 300 || Math.abs(cz) > half[1] - 300 || !inCity(cx, cz)) continue;
-    const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2;
-    const levels = Number(t["building:levels"]) || 0;
-    const height = Number.parseFloat(t.height ?? "") || levels * 3.4 || 0;
-    const classify = (): [string, number] | null => {
-      if (t.historic && t.historic !== "yes") return ["heritage", 7];
-      if (/^(attraction|museum|viewpoint|zoo|theme_park|gallery|aquarium)$/.test(t.tourism ?? "")) return ["sight", 6];
-      if (t.amenity === "place_of_worship" || /^(temple|mosque|church|cathedral|gurudwara)$/.test(t.building ?? "")) return ["worship", 5];
-      if (t.leisure === "stadium") return ["stadium", 5];
-      if (/^(park|garden|nature_reserve)$/.test(t.leisure ?? "") && span > 160) return ["park", 3 + Math.min(3, span / 400)];
-      if (height >= 250 || (height >= 120 && (t.wikidata || t.wikipedia))) return ["tower", 3 + Math.min(3, height / 200)];
-      if (t.shop === "mall") return ["market", 3];
-      return null;
-    };
-    const found = classify();
-    if (!found) continue;
-    const kind = found[0];
-    let score = found[1];
-    if (t.wikidata || t.wikipedia) score += 3;
-    if (kind === "worship" && !(t.wikidata || t.wikipedia)) score -= 2.5;
-    picks.push({ name, x: Math.round(cx), z: Math.round(cz), radius: Math.round(Math.min(160, Math.max(30, span))), height: Math.round(Math.max(height, kind === "park" ? 0 : 25)), kind, score });
-  }
-  picks.sort((a, b) => b.score - a.score);
-  const postcards: typeof picks = [];
-  const perKind = new Map<string, number>();
-  for (const p of picks) {
-    if (postcards.length >= 32) break;
-    if ((perKind.get(p.kind) ?? 0) >= 9 || p.score < 3) continue;
-    const near = [...postcards, ...landmarks.map((l) => ({ ...l, score: 0, kind: "" }))].some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 420 || q.name === p.name);
-    if (!near) {
-      postcards.push(p);
-      perKind.set(p.kind, (perKind.get(p.kind) ?? 0) + 1);
-    }
-  }
+  const postcards = pickCityPostcards();
   index.postcards = postcards.map((p) => ({ name: p.name, x: p.x, z: p.z, radius: p.radius, height: p.height, kind: p.kind }));
 
   console.log(`${spec.id} heights: ${counts.tagged} tagged, ${counts.parts} from building parts, ${counts.neighbours} from tagged neighbours, ${counts.fallback} low default`);
@@ -1105,7 +1112,9 @@ function build(spec: Spec, dir: string) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const dir = process.argv[2];
   if (!dir) throw new Error("Pass the folder holding <city>.json Overpass extracts");
-  const filter = process.argv.slice(3);
+  const args = process.argv.slice(3);
+  const postcardsOnly = args.includes("--postcards-only");
+  const filter = args.filter((a) => !a.startsWith("--"));
   const list = filter.length ? SPECS.filter((s) => filter.includes(s.id)) : SPECS;
-  for (const spec of list) build(spec, dir);
+  for (const spec of list) build(spec, dir, { postcardsOnly });
 }
