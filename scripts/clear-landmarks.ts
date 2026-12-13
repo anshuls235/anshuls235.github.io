@@ -29,6 +29,7 @@ for (const lm of spec.landmarks) {
   if (entry) Object.assign(entry, { x, z, radius: lm.radius, height: lm.height, kind: lm.kind, color: lm.color, yaw: lm.yaw });
   else index.landmarks.push({ name: lm.name, x, z, height: lm.height, radius: lm.radius, kind: lm.kind, color: lm.color, yaw: lm.yaw });
   if (lm.clearFootprint !== false) clear.push({ x, z, r: lm.clearRadius ?? lm.radius * 0.85 });
+  for (const [la, lo, r] of lm.clearAlso ?? []) clear.push({ x: Math.round((lo - lon0) * kx), z: Math.round(-(la - lat0) * kz), r });
 }
 
 const allBuildings: FlightBuilding[] = index.landmarks.map((l: { x: number; z: number; radius: number; height: number }) => ({

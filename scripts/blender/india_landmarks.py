@@ -46,6 +46,16 @@ D.MATS.update({
     "white": 0xf3f1ec,
     "glass_blue": 0x6f8fae,
     "steel": 0xcfd6dc,
+    "pinkstone": 0xd39a82,   # Akshardham's pink Rajasthani sandstone
+    "pinkstone_dk": 0xa8735f,
+    "palace": 0xc9bfaa,      # Bangalore Palace's grey granite
+    "palace_dk": 0x6f6658,
+    "slate_roof": 0x4f5559,
+    "basilica": 0xd6d1c6,    # St Mary's lime-washed stone
+    "concrete": 0xb9b5ab,
+    "pylon": 0xe8ebec,       # Signature Bridge's white-painted steel
+    "cable": 0xd9dde0,
+    "saffron": 0xe38a2c,     # the Nishan Sahib's kesri cloth
 })
 
 
@@ -607,9 +617,282 @@ def high_court():
     return b.finish()
 
 
+def tube(b, pts, hw, hd, mat, taper=None):
+    """A square tube swept through points (x, y, z); its section is hw across z
+    by hd along the local run, shrinking by `taper` per node if given."""
+    pts = [Vector(p) for p in pts]
+    secs = []
+    for i, p in enumerate(pts):
+        a = pts[max(i - 1, 0)]
+        c = pts[min(i + 1, len(pts) - 1)]
+        d = (c - a).normalized()
+        side = Vector((0, 0, 1))
+        if abs(d.dot(side)) > 0.9:
+            side = Vector((1, 0, 0))
+        u = d.cross(side).normalized()
+        v = d.cross(u).normalized()
+        k = 1.0 - (taper or 0.0) * i
+        secs.append([p + u * hd * k + v * hw * k, p - u * hd * k + v * hw * k, p - u * hd * k - v * hw * k, p + u * hd * k - v * hw * k])
+    for s0, s1, p0, p1 in zip(secs, secs[1:], pts, pts[1:]):
+        mid = (p0 + p1) / 2
+        for j in range(4):
+            q = [s0[j], s0[(j + 1) % 4], s1[(j + 1) % 4], s1[j]]
+            c = sum(q, Vector((0, 0, 0))) / 4
+            b.poly(q, mat, c - mid)
+    for s, p, sign in ((secs[0], pts[0], -1), (secs[-1], pts[-1], 1)):
+        d = (pts[-1] - pts[-2]) if sign > 0 else (pts[0] - pts[1])
+        b.poly(s, mat, d)
+
+
+def gable(b, x0, x1, z0, z1, y0, ridge, mat, along_x=True):
+    """A pitched roof over a rectangle, ridge along x (or z)."""
+    if along_x:
+        zm = (z0 + z1) / 2
+        b.poly([(x0, y0, z0), (x1, y0, z0), (x1, ridge, zm), (x0, ridge, zm)], mat, (0, 1, -1))
+        b.poly([(x0, y0, z1), (x1, y0, z1), (x1, ridge, zm), (x0, ridge, zm)], mat, (0, 1, 1))
+        b.poly([(x0, y0, z0), (x0, y0, z1), (x0, ridge, zm)], mat, (-1, 0, 0))
+        b.poly([(x1, y0, z0), (x1, y0, z1), (x1, ridge, zm)], mat, (1, 0, 0))
+    else:
+        xm = (x0 + x1) / 2
+        b.poly([(x0, y0, z0), (x0, y0, z1), (xm, ridge, z1), (xm, ridge, z0)], mat, (-1, 1, 0))
+        b.poly([(x1, y0, z0), (x1, y0, z1), (xm, ridge, z1), (xm, ridge, z0)], mat, (1, 1, 0))
+        b.poly([(x0, y0, z0), (x1, y0, z0), (xm, ridge, z0)], mat, (0, 0, -1))
+        b.poly([(x0, y0, z1), (x1, y0, z1), (xm, ridge, z1)], mat, (0, 0, 1))
+
+
+def battlements(b, x0, x1, z0, z1, y, mat, h=1.4, step=3.2, w=1.6, t=0.7):
+    """A parapet with merlons round a rectangle's top edge."""
+    b.box(x0, x1, y, y + 0.5, z0, z0 + t, mat)
+    b.box(x0, x1, y, y + 0.5, z1 - t, z1, mat)
+    b.box(x0, x0 + t, y, y + 0.5, z0, z1, mat)
+    b.box(x1 - t, x1, y, y + 0.5, z0, z1, mat)
+    for a0, a1, fixed, is_x in ((x0, x1, z0, True), (x0, x1, z1 - t, True), (z0, z1, x0, False), (z0, z1, x1 - t, False)):
+        n = max(2, int((a1 - a0) / step))
+        for i in range(n + 1):
+            c = a0 + (a1 - a0) * i / n
+            lo, hi = max(a0, c - w / 2), min(a1, c + w / 2)
+            if is_x:
+                b.box(lo, hi, y + 0.5, y + 0.5 + h, fixed, fixed + t, mat)
+            else:
+                b.box(fixed, fixed + t, y + 0.5, y + 0.5 + h, lo, hi, mat)
+
+
+def shikhar(b, cx, y, cz, r, h, mat, finial_mat="gold", seg=12):
+    """A curved temple spire (Nagara shikhara) with its amalaka ring and finial."""
+    prof = [(r, y)]
+    for i in range(1, 7):
+        f = i / 6
+        prof.append((r * (1 - f ** 1.6) * 0.92 + r * 0.08 * (1 - f), y + h * 0.82 * f))
+    top = y + h * 0.82
+    b.lathe(cx, cz, prof, seg, mat, cap=False)
+    b.lathe(cx, cz, [(r * 0.22, top - 0.05), (r * 0.34, top + h * 0.03), (r * 0.34, top + h * 0.06), (r * 0.12, top + h * 0.08)], seg, mat, cap=False)
+    b.lathe(cx, cz, [(r * 0.12, top + h * 0.08), (r * 0.09, top + h * 0.13), (r * 0.06, top + h * 0.16), (0.0, top + h * 0.18)], 8, finial_mat)
+
+
+def signature_bridge():
+    """Signature Bridge (2018) over the Yamuna at Wazirabad: a 35 m wide deck carried
+    by cables from a 165 m pylon of two inclined legs that bend midway and meet at
+    the top. Deck along x, origin at the pylon; the deck runs where the map data has
+    the road over the river (466 m), main span to -x, back span to +x."""
+    b = IB("Signature Bridge")
+    x0, x1, deck = -314.0, 152.0, 9.0
+    b.box(x0, x1, deck - 1.8, deck, -17.6, 17.6, "concrete", bottom=True)
+    for s in (-1, 1):
+        b.box(x0, x1, deck, deck + 1.2, s * 17.6 - 0.4, s * 17.6 + 0.4, "cable")
+        b.box(x0, x1, deck, deck + 0.9, s * 0.8 - 0.4, s * 0.8 + 0.4, "concrete")
+    for x in (-300, -240, 60, 100, 140):
+        b.box(x - 2.2, x + 2.2, 0, deck - 1.8, -12, 12, "concrete")
+    # the pylon: legs rise outside the deck, lean back over the back span, bend and meet
+    for s in (-1, 1):
+        tube(b, [(0, 0, s * 20.0), (6, deck, s * 20.6), (22, 80, s * 22.0), (34, 130, s * 9.0), (40, 158, s * 1.6)], 3.2, 3.6, "pylon", taper=0.09)
+    tube(b, [(40, 156, 0), (42, 165, 0)], 2.4, 2.4, "pylon")
+    b.box(10, 16, deck + 1.0, deck + 4.0, -20, 20, "pylon")
+    b.box(27, 31, 108, 112, -17, 17, "pylon")
+    # cables: a fan from each leg's upper half to the deck's edges either side
+    for s in (-1, 1):
+        for i in range(14):
+            f = i / 13
+            top = Vector((26 + 13 * f, 92 + 62 * f, s * (19.5 - 15 * f)))
+            front = Vector((-40 - 225 * f, deck + 0.6, s * 15.5))
+            back = Vector((48 + 100 * f, deck + 0.6, s * 15.5))
+            tube(b, [front, top], 0.22, 0.22, "cable")
+            if i % 2 == 0:
+                tube(b, [top, back], 0.25, 0.25, "cable")
+    return b.finish()
+
+
+def akshardham():
+    """Swaminarayan Akshardham (2005): a 43 m pink sandstone and marble mandir on the
+    Gajendra Pith plinth, with nine domes and carved spires. Sized to its footprint in
+    the map data (73 m by 65 m)."""
+    b = IB("Akshardham")
+    b.box(-62, 62, -0.2, 0.15, -58, 58, "paving")
+    b.prism(D.chamfer_square(74, 8), 0, 2.4, "pinkstone_dk")
+    b.prism(D.chamfer_square(72, 7.6), 2.4, 5.2, "pinkstone")
+    b.prism(D.chamfer_square(73, 7.8), 5.2, 5.8, "marble")
+    # the mandir: a stepped plan of halls with deep porches on all four sides
+    b.prism(D.chamfer_square(58, 9), 5.8, 19.0, "pinkstone")
+    for y in (10.5, 15.0):
+        b.prism(D.chamfer_square(58.6, 9.2), y, y + 0.7, "pinkstone_dk")
+    square_walls(b, 29, 29, 5.8, 19.0, lambda o, t, n, w: recess(b, o, t, n, w - 22, 12.0, 3.4, 7.0, 1.0, "pinkstone", "pinkstone_dk", 0.35, bays=5))
+    for ax, az in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+        cx, cz = ax * 33, az * 33
+        w2 = 8.0
+        x0, x1 = (cx - w2, cx + w2) if az else (cx - 4.5, cx + 4.5)
+        z0, z1 = (cz - 4.5, cz + 4.5) if az else (cz - w2, cz + w2)
+        b.box(x0, x1, 5.8, 16.0, z0, z1, "pinkstone")
+        b.box(x0 - 0.5, x1 + 0.5, 16.0, 17.0, z0 - 0.5, z1 + 0.5, "pinkstone_dk")
+        b.dome(cx, 17.0, cz, 3.6, 4.0, "pinkstone", seg=16, rows=6, onion=0.12, finial=1.6)
+    b.prism(D.chamfer_square(59.4, 9.3), 19.0, 20.2, "pinkstone_dk")
+    # roof: eight domes round the great central dome, and spires at the corners
+    for i in range(8):
+        a = TAU * i / 8
+        cx, cz = math.cos(a) * 18.0, math.sin(a) * 18.0
+        b.lathe(cx, cz, [(4.6, 20.2), (4.6, 23.0), (5.0, 23.0), (5.0, 23.6)], 16, "pinkstone", cap=False)
+        b.dome(cx, 23.6, cz, 5.0, 4.6, "pinkstone", seg=16, rows=6, onion=0.12, finial=1.8)
+    for ax, az in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        b.box(ax * 24 - 3.5, ax * 24 + 3.5, 20.2, 24.0, az * 24 - 3.5, az * 24 + 3.5, "pinkstone")
+        shikhar(b, ax * 24, 24.0, az * 24, 3.6, 12.0, "pinkstone", seg=12)
+    b.lathe(0, 0, [(11.0, 20.2), (11.0, 26.5), (11.8, 26.5), (11.8, 27.3)], 28, "pinkstone", cap=False)
+    for i in range(16):
+        a = TAU * (i + 0.5) / 16
+        cx, cz = math.cos(a) * 11.4, math.sin(a) * 11.4
+        b.box(cx - 0.45, cx + 0.45, 20.2, 26.5, cz - 0.45, cz + 0.45, "pinkstone_dk")
+    b.dome(0, 27.3, 0, 11.8, 10.2, "pinkstone", seg=28, rows=9, onion=0.1)
+    b.lathe(0, 0, [(2.2, 37.3), (1.4, 39.2), (2.0, 39.8), (0.8, 41.0), (0.5, 42.0), (0.0, 43.0)], 10, "gold")
+    return b.finish()
+
+
+def safdarjung_tomb():
+    """Safdarjung's Tomb (1754): the last great Mughal garden tomb, a buff and red
+    sandstone mausoleum with marble trim and a bulbous dome, on an arcaded terrace.
+    The tomb is sized to its 31 m square footprint in the map data."""
+    b = IB("Safdarjung's Tomb")
+    b.box(-62, 62, -0.2, 0.15, -62, 62, "lawn")
+    for s in (-1, 1):
+        b.box(-1.4, 1.4, 0.15, 0.3, s * 31, s * 62, "water")
+        b.box(s * 31, s * 62, 0.15, 0.3, -1.4, 1.4, "water")
+    b.prism(D.chamfer_square(58, 6), 0, 5.0, "redstone")
+    square_walls(b, 29, 29, 0, 5.0, lambda o, t, n, w: recess(b, o, t, n, w - 14, 4.6, 2.2, 2.6, 0.8, "redstone", "redstone_dk", 0.2, bays=9))
+    b.prism(D.chamfer_square(59, 6.2), 5.0, 5.5, "buffstone")
+    top = 19.0
+    b.box(-15.5, 15.5, 5.5, top, -15.5, 15.5, "buffstone")
+
+    def face(o, t, n, w):
+        recess(b, o, t, n, 9.6, top - 5.5 + 0.6, 6.6, 8.4, 1.6, "buffstone", "redstone_dk", 0.22)
+        for s in (-6.6, 6.6):
+            for y in (0.0, 6.8):
+                recess(b, o + t * s + Vector((0, y, 0)), t, n, 3.0, 6.2, 1.9, 3.6, 0.5, "buffstone", "redstone_dk", 0.2)
+    square_walls(b, 15.5, 15.5, 5.5, top, face)
+    b.box(-15.9, 15.9, top, top + 0.8, -15.9, 15.9, "marble")
+    for ax, az in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        cx, cz = ax * 15.5, az * 15.5
+        b.lathe(cx, cz, [(2.6, 5.5), (2.6, top + 2.0)], 8, "buffstone", cap=True)
+        b.chhatri(cx, top + 2.0, cz, 2.2, 6.0, "buffstone", "marble", posts=8)
+    b.lathe(0, 0, [(8.6, top + 0.8), (8.6, top + 4.8), (9.2, top + 4.8), (9.2, top + 5.4)], 24, "buffstone", cap=False)
+    b.dome(0, top + 5.4, 0, 9.2, 6.4, "marble", seg=24, rows=8, onion=0.34, finial=2.4)
+    return b.finish()
+
+
+def bangla_sahib():
+    """Gurdwara Bangla Sahib: a white marble hall crowned by a gilded onion dome
+    with small gilded kiosks at its corners, sized to its footprint in the map data
+    (53 m by 47 m), and the Nishan Sahib flagpole before it."""
+    b = IB("Gurdwara Bangla Sahib")
+    b.box(-30, 30, -0.2, 0.15, -27, 34, "paving")
+    b.box(-25, 25, 0, 1.4, -22, 22, "marble")
+    b.box(-23, 23, 1.4, 12.5, -20, 20, "white")
+    for ax in (-1, 1):
+        recess(b, (ax * 23, 1.4, 0), (0, 0, 1), (ax, 0, 0), 30, 9.0, 3.0, 5.2, 0.8, "white", "marble", 0.3, bays=7)
+    for az in (-1, 1):
+        recess(b, (0, 1.4, az * 20), (1, 0, 0), (0, 0, az), 36, 9.0, 3.0, 5.2, 0.8, "white", "marble", 0.3, bays=8)
+    b.box(-23.6, 23.6, 12.5, 13.3, -20.6, 20.6, "marble")
+    for ax, az in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        b.chhatri(ax * 20.5, 13.3, az * 17.5, 2.4, 6.4, "white", "gold", posts=6)
+    for ax, az in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+        b.chhatri(ax * 13, 13.3, az * 11, 1.5, 4.4, "white", "gold", posts=6)
+    b.box(-10, 10, 13.3, 16.5, -10, 10, "white")
+    b.lathe(0, 0, [(7.4, 16.5), (7.4, 19.0), (8.0, 19.0), (8.0, 19.6)], 24, "white", cap=False)
+    b.dome(0, 19.6, 0, 8.0, 7.6, "gold", seg=24, rows=9, onion=0.42, finial=2.8)
+    # the Nishan Sahib, in front of the main door
+    b.lathe(0, 30.0, [(0.5, 0.15), (0.32, 32.0), (0.0, 33.5)], 8, "gold")
+    b.box(-0.05, 0.05, 27.0, 31.0, 30.0, 34.0, "saffron")
+    return b.finish()
+
+
+def bangalore_palace():
+    """Bangalore Palace (1887): a Tudor-revival palace of grey granite with
+    crenellated towers, turrets and steep slate roofs, sized to its footprint in the
+    map data (about 85 m by 92 m), front to +z."""
+    b = IB("Bangalore Palace")
+    b.box(-55, 55, -0.2, 0.15, -52, 62, "lawn")
+    ranges = [(-40, 40, 24, 42), (-42, -24, -40, 24), (24, 42, -40, 24), (-24, 24, -40, -24)]
+    for x0, x1, z0, z1 in ranges:
+        b.box(x0, x1, 0, 13.0, z0, z1, "palace")
+        for y in (0.6, 6.4):
+            b.box(x0 - 0.15, x1 + 0.15, y + 1.4, y + 4.4, z0 - 0.15, z1 + 0.15, "palace_dk")
+            b.box(x0 - 0.25, x1 + 0.25, y + 4.4, y + 5.0, z0 - 0.25, z1 + 0.25, "palace")
+        along_x = (x1 - x0) >= (z1 - z0)
+        gable(b, x0 + 0.6, x1 - 0.6, z0 + 0.6, z1 - 0.6, 13.0, 19.0, "slate_roof", along_x)
+    # the front: a gabled central bay between two great crenellated towers
+    b.box(-9, 9, 0, 16.0, 40, 47, "palace")
+    gable(b, -9.5, 9.5, 40, 47.5, 16.0, 22.5, "slate_roof", along_x=False)
+    b.box(-3.2, 3.2, 0, 6.0, 46.9, 47.2, "palace_dk")
+    for sx in (-1, 1):
+        cx = sx * 16
+        b.box(cx - 5, cx + 5, 0, 21.0, 38, 48, "palace")
+        b.box(cx - 5.3, cx + 5.3, 21.0, 21.6, 37.7, 48.3, "palace_dk")
+        battlements(b, cx - 5.3, cx + 5.3, 37.7, 48.3, 21.6, "palace")
+        for y in (4.0, 9.5, 15.0):
+            b.box(cx - 1.6, cx + 1.6, y, y + 3.0, 47.9, 48.2, "palace_dk")
+    # corner towers with battlements, and round turrets with conical roofs
+    for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        cx, cz = sx * 40, sz * 38
+        b.box(cx - 5, cx + 5, 0, 18.0, cz - 5, cz + 5, "palace")
+        battlements(b, cx - 5.3, cx + 5.3, cz - 5.3, cz + 5.3, 18.0, "palace")
+        tx, tz = cx - sx * 6.5, cz + sz * 1.0
+        b.lathe(tx, tz, [(2.4, 0), (2.4, 19.0), (2.8, 19.0), (2.8, 19.6)], 14, "palace", cap=False)
+        b.lathe(tx, tz, [(2.9, 19.6), (0.0, 26.0)], 14, "slate_roof", cap=False)
+    for sx in (-1, 1):
+        b.lathe(sx * 9.5, 40, [(2.0, 16.0), (2.0, 19.5), (2.4, 19.5), (0.0, 25.6)], 12, "slate_roof", cap=False)
+    return b.finish()
+
+
+def st_marys_basilica():
+    """St Mary's Basilica (1882), Shivajinagar: a Gothic church with a cruciform
+    plan matching its 39 m by 33 m footprint in the map data, and a front tower
+    whose spire rises to about 49 m."""
+    b = IB("St Mary's Basilica")
+    b.box(-24, 24, -0.2, 0.15, -20, 20, "paving")
+    b.box(-14, 22, 0, 13.0, -7, 7, "basilica")
+    gable(b, -14, 22.5, -7.6, 7.6, 13.0, 20.0, "slate_roof", along_x=True)
+    b.box(2, 12, 0, 13.0, -16.5, 16.5, "basilica")
+    gable(b, 1.4, 12.6, -16.8, 16.8, 13.0, 20.0, "slate_roof", along_x=False)
+    for z in (-7.05, 7.05):
+        for i in range(7):
+            x = -11 + i * 4.6
+            if 1 < x < 13:
+                continue
+            b.box(x - 0.8, x + 0.8, 4.0, 10.5, z - 0.12, z + 0.12, "slate_roof")
+    for x in (-14.2, 22.2):
+        b.box(x - 0.2, x + 0.2, 1.0, 11.0, -4.0, 4.0, "basilica")
+    # the front tower and spire, at the west end
+    b.box(-22, -14, 0, 26.0, -4, 4, "basilica")
+    b.box(-22.4, -13.6, 25.5, 26.5, -4.4, 4.4, "basilica")
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            shikhar(b, -18 + sx * 3.6, 26.5, sz * 3.6, 0.6, 4.0, "basilica", finial_mat="basilica", seg=6)
+    b.box(-21.6, -14.4, 16.0, 22.0, -3.75, 3.75, "slate_roof")
+    b.lathe(-18, 0, [(3.6, 26.5), (0.25, 47.5), (0.0, 49.0)], 8, "basilica", cap=False)
+    b.box(-18.1, -17.9, 47.0, 50.0, -0.1, 0.1, "gold")
+    b.box(-18.1, -17.9, 48.6, 48.8, -0.8, 0.8, "gold")
+    return b.finish()
+
+
 BUILDERS = {
-    "delhi": [india_gate, qutub_minar, humayun_tomb, jama_masjid, lotus_temple, rashtrapati_bhavan, parliament_house],
-    "bengaluru": [vidhana_soudha, high_court],
+    "delhi": [india_gate, qutub_minar, humayun_tomb, jama_masjid, lotus_temple, rashtrapati_bhavan, parliament_house,
+              signature_bridge, akshardham, safdarjung_tomb, bangla_sahib],
+    "bengaluru": [vidhana_soudha, high_court, bangalore_palace, st_marys_basilica],
 }
 
 

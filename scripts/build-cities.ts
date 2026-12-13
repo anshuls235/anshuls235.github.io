@@ -42,6 +42,8 @@ interface LandmarkSpec {
   clearFootprint?: boolean;
   /** Clear OSM footprints this far from the centre, when the model spans more than its radius. */
   clearRadius?: number;
+  /** Other footprints to clear, by a point inside them: [lat, lon, radius in metres]. */
+  clearAlso?: [number, number, number][];
 }
 
 interface Spec {
@@ -101,6 +103,9 @@ export const SPECS: Spec[] = [
       { name: "Chinnaswamy Stadium", lat: 12.9788, lon: 77.5996, height: 38, radius: 88, kind: "stadium", color: 0xf2efe9 },
       { name: "UB City", lat: 12.9716, lon: 77.5960, height: 128, radius: 38, kind: "spire", color: 0xdccbb2 },
       { name: "Public Utility Building", lat: 12.9746, lon: 77.6119, height: 106, radius: 24, kind: "spire", color: 0xc2ccd4 },
+      // placed and sized from their footprints in the map data (scripts/blender/india_landmarks.py)
+      { name: "Bangalore Palace", lat: 12.998585, lon: 77.591983, height: 26, radius: 48, kind: "highcourt", color: 0xb7ab95, yaw: -0.7, clearRadius: 50 },
+      { name: "St Mary's Basilica", lat: 12.984409, lon: 77.604226, height: 49, radius: 20, kind: "spire", color: 0xd6d1c6, yaw: -0.13, clearRadius: 22 },
     ],
   },
   {
@@ -122,6 +127,11 @@ export const SPECS: Spec[] = [
       { name: "Lotus Temple", lat: 28.5535, lon: 77.2588, height: 35, radius: 45, kind: "tomb", color: 0xeeeae1, clearRadius: 60 },
       { name: "Qutub Minar", lat: 28.5245, lon: 77.1855, height: 73, radius: 26, kind: "spire", color: 0xb0603f, clearRadius: 40 },
       { name: "Civic Centre", lat: 28.6426, lon: 77.2275, height: 112, radius: 24, kind: "spire", color: 0xa8bcc9 },
+      // placed and sized from their footprints and roads in the map data (scripts/blender/india_landmarks.py)
+      { name: "Signature Bridge", lat: 28.7053, lon: 77.234, height: 165, radius: 28, kind: "spire", color: 0xe4e8ec, yaw: -0.33, clearFootprint: false },
+      { name: "Akshardham", lat: 28.612519, lon: 77.277324, height: 43, radius: 40, kind: "tomb", color: 0xd39a82, yaw: 0.52, clearRadius: 45 },
+      { name: "Safdarjung's Tomb", lat: 28.589233, lon: 77.210607, height: 33, radius: 30, kind: "tomb", color: 0xd2ab7d, yaw: 0.06, clearRadius: 25 },
+      { name: "Gurdwara Bangla Sahib", lat: 28.62636, lon: 77.209133, height: 30, radius: 30, kind: "tomb", color: 0xf3f1ec, yaw: -0.56, clearRadius: 30, clearAlso: [[28.626812, 77.208365, 12]] }, // also the compound outline drawn as a block over the sarovar
     ],
   },
 ];
@@ -724,7 +734,13 @@ function build(spec: Spec, dir: string) {
   const clearLandmarks = spec.landmarks
     .map((lm, i) => ({ lm, local: landmarks[i] }))
     .filter(({ lm }) => lm.clearFootprint !== false)
-    .map(({ lm, local: l }) => ({ ...l, clear: lm.clearRadius ?? l.radius * 0.85 }));
+    .flatMap(({ lm, local: l }) => [
+      { x: l.x, z: l.z, clear: lm.clearRadius ?? l.radius * 0.85 },
+      ...(lm.clearAlso ?? []).map(([lat, lon, r]) => {
+        const [x, z] = local({ lat, lon });
+        return { x, z, clear: r };
+      }),
+    ]);
 
   // Track all buildings for spatial grid (thermals / legs / obstacles)
   const allBuildings: { h: number; x0: number; z0: number; x1: number; z1: number }[] = [];
