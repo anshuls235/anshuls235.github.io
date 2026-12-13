@@ -45,7 +45,7 @@ export interface BuiltTileData {
   /** Elevated metro viaducts only (surface roads/rails/parks are baked into groundBitmap!) */
   rails?: FlatColorBuffers;
   /** Road bridges: decks, parapets and piers. */
-  bridges?: FlatColorBuffers;
+  bridges?: FlatColorBuffers & { glow: Float32Array };
   /** Crisp 512x512 ground texture (with kerbs, intersections, parks, building drop-shadows, water cutout) */
   groundBitmap?: ImageBitmap;
   /** Crisp 256x256 warm sodium/LED street-light emissive texture for night mode */
@@ -1066,7 +1066,7 @@ export function buildTileGeometry(
 
   // ---------- Road bridges: 3D decks over the water and the streets below ----------
   const bridges = buildBridges(tile, cityId, lod, tileSize, wet, ground);
-  if (bridges) out.bridges = { pos: bridges.pos, color: bridges.color };
+  if (bridges) out.bridges = { pos: bridges.pos, color: bridges.color, glow: bridges.glow };
 
   // ---------- Street lamps: both kerbs of main roads, one side of side streets ----------
   if (lod < 2) {

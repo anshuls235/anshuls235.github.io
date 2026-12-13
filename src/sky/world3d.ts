@@ -1167,7 +1167,14 @@ export async function buildWorld(
   const painted = await facadePixels();
   const buildingMat = keep(createBuildingMaterial(atmo, painted.facade));
   const railMat = keep(withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }), atmo, "rails"));
-  const bridgeMat = keep(withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }), atmo, "bridges"));
+  // Bridge decks glow warm at night where their lamps light the road (uv.x carries the glow).
+  const bridgeGlowTex = keep(new THREE.DataTexture(new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]), 2, 1));
+  bridgeGlowTex.magFilter = bridgeGlowTex.minFilter = THREE.LinearFilter;
+  bridgeGlowTex.colorSpace = THREE.SRGBColorSpace;
+  bridgeGlowTex.needsUpdate = true;
+  const bridgeMat = keep(
+    withAtmosphere(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, emissive: 0xffa24a, emissiveMap: bridgeGlowTex, emissiveIntensity: night ? 0.55 : 0 }), atmo, "bridges"),
+  );
   const sunHdr = new THREE.Color(sunColor).multiplyScalar(6.5);
   const waterMat = keep(createWaterMaterial(atmo, new THREE.Color(night ? look.waterNight : look.water), sunHdr, painted.ripples));
 
@@ -1303,6 +1310,7 @@ export async function buildWorld(
     baseGround.setNight(isNight);
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
+    bridgeMat.emissiveIntensity = isNight ? 0.55 : 0;
     renderer.toneMappingExposure = isNight ? 0.85 : 0.5;
   }
   applyTheme(night);
@@ -1473,6 +1481,13 @@ export async function buildWorld(
       const geo = track(new THREE.BufferGeometry());
       geo.setAttribute("position", new THREE.BufferAttribute(data.bridges.pos, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(data.bridges.color, 3));
+      const gl = data.bridges.glow;
+      const uv = new Float32Array(gl.length * 2);
+      for (let i = 0; i < gl.length; i++) {
+        uv[i * 2] = 0.25 + 0.5 * gl[i];
+        uv[i * 2 + 1] = 0.5;
+      }
+      geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
       geo.computeVertexNormals();
       const decks = new THREE.Mesh(geo, bridgeMat);
       decks.castShadow = data.lod === 0;

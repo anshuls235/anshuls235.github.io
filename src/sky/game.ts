@@ -1397,6 +1397,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     Object.assign(window, {
       skyDebug: {
         landmarks: () => city?.landmarks ?? [],
+        ground: (x: number, z: number) => city?.groundAt(x, z) ?? 0,
         mapPoint: (x: number, z: number) => minimap.clientPoint(x, z),
         cpu: () => {
           const sorted = [...cpu].sort((a, b) => a - b);

@@ -8,6 +8,8 @@ import { TILE_ROADS_TAGGED, type CityId, type DecodedTile, type TileRoad } from 
 export interface BridgeBuffers {
   pos: Float32Array;
   color: Float32Array;
+  /** Night glow per vertex, 0..1 (lamplight on the road surface). */
+  glow: Float32Array;
   /** Lamps along the decks, packed [x, z, kind, lift] * N (lift: metres above a street lamp). */
   lamps: number[];
 }
@@ -19,8 +21,8 @@ const lin = (h: number): Rgb => {
 };
 const PALETTE: Record<CityId, { side: Rgb; top: Rgb; under: Rgb; pier: Rgb }> = {
   dubai: { side: lin(0xd9d0bf), top: lin(0xeae4d7), under: lin(0x77716a), pier: lin(0xcbc2b1) },
-  delhi: { side: lin(0xbcb6aa), top: lin(0xd2cdc2), under: lin(0x67635d), pier: lin(0xaea89c) },
-  bengaluru: { side: lin(0xb9b5ac), top: lin(0xd0ccc3), under: lin(0x66635e), pier: lin(0xaaa69d) },
+  delhi: { side: lin(0xc0b6a6), top: lin(0xd2cdc2), under: lin(0x67635d), pier: lin(0xaea89c) },
+  bengaluru: { side: lin(0xbdb3a2), top: lin(0xd0ccc3), under: lin(0x66635e), pier: lin(0xaaa69d) },
 };
 const ASPHALT: Rgb = lin(0x3b3d42);
 const DASH: Rgb = lin(0xe6dfc8);
@@ -86,9 +88,35 @@ export function bridgePieces(
       }
       return false;
     };
+    // Pieces that meet end to end form one bridge; a short one (a culvert over a
+    // drain) stays nearly flush with the road, a long one stands at its layer.
+    const lens = decks.map((r) => {
+      let L = 0;
+      for (let i = 0; i + 3 < r.points.length; i += 2) L += Math.hypot(r.points[i + 2] - r.points[i], r.points[i + 3] - r.points[i + 1]);
+      return L;
+    });
+    const root = decks.map((_, i) => i);
+    const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+    for (let a = 0; a < decks.length; a++) {
+      for (let b = a + 1; b < decks.length; b++) {
+        for (let i = 0; i < 4; i += 2) {
+          for (let j = 0; j < 4; j += 2) {
+            if (Math.abs(ends[a * 4 + i] - ends[b * 4 + j]) < 2.5 && Math.abs(ends[a * 4 + i + 1] - ends[b * 4 + j + 1]) < 2.5) root[find(a)] = find(b);
+          }
+        }
+      }
+    }
+    const chain = new Map<number, number>();
+    decks.forEach((r, i) => {
+      const p = r.points;
+      const cut = atEdge(p[0], p[1]) || atEdge(p[p.length - 2], p[p.length - 1]);
+      // A chain cut by the tile edge goes on next door: count it as long.
+      chain.set(find(i), cut ? Infinity : (chain.get(find(i)) ?? 0) + lens[i]);
+    });
     decks.forEach((r, idx) => {
       const p = r.points;
-      const height = deckHeight(r.deck, r.kind);
+      const span = chain.get(find(idx))!;
+      const height = Math.max(0.6, Math.min(deckHeight(r.deck, r.kind), span * 0.07));
       pieces.push({
         pts: Array.from(p),
         halfW: r.width * 0.5,
@@ -148,6 +176,9 @@ export function bridgePieces(
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** Builds the deck, parapets, piers and lane marks of every piece, plus its lamps. */
+const ZERO4 = [0, 0, 0, 0];
+const ONE4 = [1, 1, 1, 1];
+
 export function buildBridges(
   tile: DecodedTile,
   cityId: CityId,
@@ -162,16 +193,22 @@ export function buildBridges(
   const pos: number[] = [];
   const col: number[] = [];
   const lamps: number[] = [];
+  // Night glow per vertex: 0 on concrete, up to 1 on the lamp-lit road surface.
+  const glow: number[] = [];
 
   // One triangle pair, wound so its face points along `out`.
-  const quad = (a: number[], b: number[], c: number[], d: number[], out: number[], c3: Rgb) => {
+  const quad = (a: number[], b: number[], c: number[], d: number[], out: number[], c3: Rgb, gl: number[] = ZERO4) => {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const flip = nx * out[0] + ny * out[1] + nz * out[2] < 0;
     const tri = flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d];
+    const gi = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
     for (const v of tri) pos.push(v[0], v[1], v[2]);
-    for (let k = 0; k < 6; k++) col.push(c3[0], c3[1], c3[2]);
+    for (let k = 0; k < 6; k++) {
+      col.push(c3[0], c3[1], c3[2]);
+      glow.push(gl[gi[k]]);
+    }
   };
 
   for (const pc of pieces) {
@@ -221,11 +258,15 @@ export function buildBridges(
     const inset = 0.4;
     const full = lod === 0;
     const P = (i: number, side: number, off: number, dy: number) => [s[i * 2] + nx[i] * off * side, y[i] + (dy === wall ? rail[i] : dy), s[i * 2 + 1] + nz[i] * off * side];
+    // Pools of lamplight along the deck, brightest under each lamp (lamps sit at spacing/2 + k*spacing).
+    const spacing = pc.kind === 2 ? 30 : 36;
+    const pool = (i: number) => 0.35 + 0.65 * (0.5 + 0.5 * Math.cos((2 * Math.PI * (dist[i] - spacing * 0.5)) / spacing));
     for (let i = 0; i < n - 1; i++) {
       const j = i + 1;
       const up = [0, 1, 0], down = [0, -1, 0];
       // Road surface between the parapets.
-      quad(P(i, 1, hw - inset, 0), P(i, -1, hw - inset, 0), P(j, -1, hw - inset, 0), P(j, 1, hw - inset, 0), up, ASPHALT);
+      const gI = pool(i), gJ = pool(j);
+      quad(P(i, 1, hw - inset, 0), P(i, -1, hw - inset, 0), P(j, -1, hw - inset, 0), P(j, 1, hw - inset, 0), up, ASPHALT, [gI, gI, gJ, gJ]);
       if (lod === 2) {
         for (const side of [1, -1]) quad(P(i, side, hw, -thick), P(j, side, hw, -thick), P(j, side, hw, wall), P(i, side, hw, wall), [nx[i] * side, 0, nz[i] * side], pal.side);
         continue;
@@ -284,13 +325,12 @@ export function buildBridges(
           y[i] + (y[i + 1] - y[i]) * t + 0.05,
           s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t + nz[i] * 0.18 * side,
         ];
-        quad(at(t0, 1), at(t0, -1), at(t1, -1), at(t1, 1), [0, 1, 0], DASH);
+        quad(at(t0, 1), at(t0, -1), at(t1, -1), at(t1, 1), [0, 1, 0], DASH, ONE4);
       }
     }
 
     // Lamps on both parapets, raised to the deck.
     if (lod < 2) {
-      const spacing = pc.kind === 2 ? 30 : 36;
       for (let d = spacing * 0.5; d < L; d += spacing) {
         let i = 0;
         while (i < n - 2 && dist[i + 1] < d) i++;
@@ -306,5 +346,5 @@ export function buildBridges(
     }
   }
   if (!pos.length) return null;
-  return { pos: new Float32Array(pos), color: new Float32Array(col), lamps };
+  return { pos: new Float32Array(pos), color: new Float32Array(col), glow: new Float32Array(glow), lamps };
 }

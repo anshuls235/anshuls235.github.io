@@ -39,7 +39,7 @@ function collectTransferables(d: BuiltTileData): Transferable[] {
   const list: Transferable[] = [];
   if (d.buildings) list.push(d.buildings.index.buffer, d.buildings.pos.buffer, d.buildings.nrm.buffer, d.buildings.uv.buffer, d.buildings.color.buffer, d.buildings.info.buffer, d.buildings.edge.buffer);
   if (d.rails) list.push(d.rails.pos.buffer, d.rails.color.buffer);
-  if (d.bridges) list.push(d.bridges.pos.buffer, d.bridges.color.buffer);
+  if (d.bridges) list.push(d.bridges.pos.buffer, d.bridges.color.buffer, d.bridges.glow.buffer);
   if (d.groundBitmap) list.push(d.groundBitmap);
   if (d.nightBitmap) list.push(d.nightBitmap);
   if (d.roads) list.push(d.roads.pos.buffer, d.roads.color.buffer);
