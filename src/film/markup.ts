@@ -82,6 +82,7 @@ function departures(content: Content, base: string) {
         <p class="eyebrow">${e(p.name)} · ${e(p.title)}</p>
         <h1 id="film-h">From here<br><em>to what's next.</em></h1>
         <p class="lede">${e(route)}. ${words[years] ?? years} years, from enterprise code to AI in production.</p>
+        <p class="fly-teaser"><a href="#credits"><svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5 21 3z"/></svg>Fly over Dubai, Delhi and Bengaluru<span class="fly-teaser-go" aria-hidden="true">→</span></a></p>
         ${globeKey(places)}
         <p class="cue"><span aria-hidden="true">↓</span> Scroll to depart</p>
       </div>

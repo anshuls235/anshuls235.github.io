@@ -58,10 +58,17 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .av.is-down { transform: translateY(1px) rotate(-2deg); }
 .still .av, .still .av * { transition: none !important; animation: none !important; }
 .main-nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 26px); font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.main-nav a { text-decoration: none; color: var(--bone-2); padding: 12px 0; }
+.main-nav a { text-decoration: none; color: var(--bone-2); padding: 12px 0; white-space: nowrap; }
 .main-nav a:hover { color: var(--teal); }
 .main-nav .nav-contact { color: var(--teal); border: 1px solid var(--teal-line); border-radius: 99px; padding: 10px 14px; }
 .main-nav .nav-contact:hover { border-color: var(--teal); }
+.nav-fly { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 38px; padding: 0 14px 0 12px; border-radius: 99px; background: var(--teal); color: var(--ink); text-decoration: none; font: 600 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 0 22px -8px rgb(112 255 223 / 80%); transition: box-shadow .3s var(--ease), transform .3s var(--ease); }
+.nav-fly:hover { box-shadow: 0 0 28px -6px rgb(112 255 223 / 95%); }
+.nav-fly:hover .icon { transform: translate(2px, -2px); }
+.nav-fly .icon { flex: none; transition: transform .3s var(--ease); }
+.nav-fly-short { display: none; }
+.main-nav { margin-left: auto; }
+html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { display: none; }
 .menu-toggle { display: none; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 99px; background: rgb(9 14 18 / 60%); cursor: pointer; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .menu-lines { display: grid; gap: 5px; width: 18px; }
 .menu-lines i { height: 1.5px; background: currentColor; transition: transform .35s var(--ease); }
@@ -76,7 +83,9 @@ h1, h2, h3, h4 { text-wrap: balance; }
   .js .main-nav .nav-contact { margin-top: 6px; text-align: center; border-radius: 10px; }
   html:not(.js) .main-nav { overflow-x: auto; max-width: 60vw; scrollbar-width: none; }
 }
-@media (max-width: 420px) { #nav-name { font-size: 19px; } }
+@media (max-width: 900px) { .nav-fly { margin-left: auto; } }
+@media (max-width: 560px), (min-width: 901px) and (max-width: 1180px) { .nav-fly-long { display: none; } .nav-fly-short { display: inline; } .nav-fly { padding: 0 13px 0 11px; } }
+@media (max-width: 420px) { #nav-name { font-size: 19px; } .nav { gap: 10px; } }
 
 /* —— 01 Departures: the film */
 .film { position: relative; height: 1100svh; }
@@ -105,8 +114,14 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .globe-key > span:not(.sr-only)::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 0; box-shadow: 0 0 10px currentColor; }
 .key-home::before { background: #ffbf6b; color: #ffbf6b; }
 .key-away::before { background: var(--teal); color: var(--teal); }
+.fly-teaser { margin: -12px 0 22px; font: 500 12px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.fly-teaser a { display: inline-flex; align-items: center; gap: 9px; color: var(--teal); text-decoration: none; padding: 6px 0; border-bottom: 1px solid var(--teal-line); transition: border-color .3s var(--ease); }
+.fly-teaser a:hover { border-color: var(--teal); }
+.fly-teaser .icon { flex: none; font-size: 15px; }
+.fly-teaser-go { transition: transform .3s var(--ease); }
+.fly-teaser a:hover .fly-teaser-go { transform: translateX(4px); }
 .film-title .cue { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--bone-3); margin: 0; }
-@media (max-aspect-ratio: 9/10) { .film-title { top: calc(var(--hdr) + 14px); } .film-title h1 { font-size: clamp(42px, 12vw, 64px); margin-bottom: 14px; } .film-title .lede { margin-bottom: 16px; } }
+@media (max-aspect-ratio: 9/10) { .film-title { top: calc(var(--hdr) + 14px); } .film-title h1 { font-size: clamp(42px, 12vw, 64px); margin-bottom: 14px; } .film-title .lede { margin-bottom: 16px; } .fly-teaser { margin: -6px 0 14px; font-size: 11px; } }
 .film-cards { list-style: none; margin: 0; padding: 0; }
 .card { position: absolute; left: var(--gut); top: 50%; translate: 0 -50%; width: min(400px, calc(100vw - 40px)); padding: 26px 26px 22px; background: rgb(9 14 18 / 74%); border: 1px solid rgb(112 255 223 / 16%); border-radius: 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); opacity: 0; visibility: hidden; }
 .card-leg { font: 500 11px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--bone-3); margin: 0 0 10px; }
