@@ -28,6 +28,7 @@ import { unpackLanes } from "./lanes";
 import { paintFacades, paintRipples } from "./facade-paint";
 import { loadLandmarkModels } from "./landmarks";
 import { loadSkyline } from "./skyline";
+import { NIGHT_ROAD_PAINT } from "./tile-geom";
 import type { SkyState } from "./skytime";
 import type { WorkerMessageIn, WorkerResponse } from "./tile-worker";
 
@@ -56,35 +57,53 @@ const LOOK: Record<
   delhi: { sun: [13, 228], groundDay: 0xb8a585, groundNight: 0x1c1a28, fog: 0.00007, falloff: 0.0010, water: 0x3a5550, waterNight: 0x07101a, turbidity: 4.5, rayleigh: 1.3, mie: 0.006 },
 };
 
+const TILE_NIGHT_GLOW = 1.35;
+/** Night haze: Dubai's air is clear, Delhi's thick with smog, Bengaluru's in between. */
+const NIGHT_HAZE: Record<CityId, number> = { dubai: 1.1, delhi: 1.6, bengaluru: 1.3 };
+
 function seeded(seed: number) {
   let s = (Math.abs(seed) % 2147483646) || 1;
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 }
 
 /**
- * The night: ink overhead, the city haze low on every side,
- * a moon with a soft halo, and stars that thin out toward the hazy horizon.
+ * Each city's night sky. Overhead it is deep blue; low down the city's own light
+ * lifts the haze into a dome: Dubai's clear amber over the desert, Delhi's thick
+ * smoggy orange that swallows most stars, Bengaluru's cooler violet with a warm rim.
  */
-function createNightSky(moonDir: THREE.Vector3) {
+export const NIGHT_SKY: Record<CityId, { zenith: [number, number, number]; mid: [number, number, number]; dome: [number, number, number]; rim: [number, number, number]; domeH: number; stars: number; below: [number, number, number] }> = {
+  dubai: { zenith: [0.004, 0.007, 0.022], mid: [0.012, 0.018, 0.045], dome: [0.095, 0.052, 0.022], rim: [0.15, 0.085, 0.035], domeH: 11.0, stars: 1, below: [0.03, 0.022, 0.018] },
+  delhi: { zenith: [0.006, 0.007, 0.018], mid: [0.022, 0.018, 0.03], dome: [0.09, 0.048, 0.02], rim: [0.12, 0.064, 0.03], domeH: 7.0, stars: 0.35, below: [0.035, 0.025, 0.02] },
+  bengaluru: { zenith: [0.005, 0.006, 0.022], mid: [0.020, 0.018, 0.052], dome: [0.07, 0.042, 0.06], rim: [0.13, 0.08, 0.05], domeH: 8.0, stars: 0.7, below: [0.028, 0.022, 0.026] },
+};
+
+function createNightSky(moonDir: THREE.Vector3, cityId: CityId = "dubai") {
+  const ns = NIGHT_SKY[cityId];
+  const v3 = (a: [number, number, number]) => new THREE.Vector3(...a);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: { moon: { value: moonDir.clone().normalize() } },
+    uniforms: {
+      moon: { value: moonDir.clone().normalize() },
+      uZenith: { value: v3(ns.zenith) },
+      uMid: { value: v3(ns.mid) },
+      uDome: { value: v3(ns.dome) },
+      uRim: { value: v3(ns.rim) },
+      uDomeH: { value: ns.domeH },
+      uBelow: { value: v3(ns.below) },
+    },
     vertexShader: "varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `uniform vec3 moon; varying vec3 vDir;
+    fragmentShader: `uniform vec3 moon; uniform vec3 uZenith; uniform vec3 uMid; uniform vec3 uDome; uniform vec3 uRim; uniform float uDomeH; uniform vec3 uBelow; varying vec3 vDir;
       void main(){
         float h = max(vDir.y, 0.0);
-        vec3 zenith = vec3(0.004, 0.011, 0.016);
-        vec3 mid = vec3(0.012, 0.029, 0.037);
-        vec3 horizon = vec3(0.036, 0.063, 0.072);
-        vec3 c = mix(horizon, mid, smoothstep(0.0, 0.22, h));
-        c = mix(c, zenith, smoothstep(0.2, 0.85, h));
-        // A subtle halo of reflected light above the horizon.
-        c += vec3(0.025, 0.075, 0.078) * exp(-h * 14.0) * 0.55;
+        vec3 c = mix(uMid, uZenith, smoothstep(0.08, 0.75, h));
+        // The city's light, scattered back by the haze: brightest right on the horizon.
+        c += uDome * exp(-h * uDomeH);
+        c += uRim * exp(-h * uDomeH * 4.0) * 0.6;
         float m = max(dot(vDir, moon), 0.0);
-        c += vec3(0.75, 0.8, 0.95) * pow(m, 900.0) * 6.0;   // the disc
-        c += vec3(0.25, 0.3, 0.45) * pow(m, 18.0) * 0.18;   // the halo
-        if (vDir.y < 0.0) c = mix(c, vec3(0.023, 0.035, 0.041), smoothstep(0.0, 0.08, -vDir.y));
+        c += vec3(0.95, 0.95, 1.0) * pow(m, 1400.0) * 9.0;  // the disc
+        c += vec3(0.30, 0.34, 0.48) * pow(m, 24.0) * 0.22;  // the halo
+        if (vDir.y < 0.0) c = mix(uMid + uDome + uRim * 0.6, uBelow, smoothstep(0.0, 0.1, -vDir.y));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -95,7 +114,8 @@ function createNightSky(moonDir: THREE.Vector3) {
   const pts: number[] = [];
   const sizes: number[] = [];
   const rand = seeded(3);
-  for (let i = 0; i < 1800; i++) {
+  const starCount = Math.round(1800 * ns.stars);
+  for (let i = 0; i < starCount; i++) {
     const y = 0.08 + rand() * 0.92;
     const a = rand() * Math.PI * 2;
     const r = Math.sqrt(1 - y * y);
@@ -501,8 +521,24 @@ function createTileGroundMask(index: City["index"]): TileGroundMask {
   };
 }
 
-function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask: TileGroundMask | null, tileSize: number, overviewUrl?: string) {
+function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask: TileGroundMask | null, tileSize: number, overviewUrl?: string, mapDir?: string) {
   const look = LOOK[city.data.id];
+  // The far city's lights at night, read from the city map (roads bright, blocks
+  // a shade lighter than open land, water blue): past the streamed tiles the
+  // whole city lies out to the horizon as a carpet of street light.
+  const carpet = {
+    uNightMap: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) as THREE.Texture },
+    uNightRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uCarpetOn: { value: 0 },
+    uRoadMajor: { value: new THREE.Color() },
+    uRoadMinor: { value: new THREE.Color() },
+  };
+  {
+    const paint = NIGHT_ROAD_PAINT[city.data.id];
+    carpet.uRoadMajor.value.setRGB(paint.major[0] / 255, paint.major[1] / 255, paint.major[2] / 255, THREE.SRGBColorSpace);
+    carpet.uRoadMinor.value.setRGB(paint.minor[0] / 255, paint.minor[1] / 255, paint.minor[2] / 255, THREE.SRGBColorSpace);
+    carpet.uNightMap.value.needsUpdate = true;
+  }
   const [hx, hz] = city.data.half;
   const disposables: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
@@ -579,6 +615,28 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
       atmo,
       "base-ground",
       (shader) => {
+        Object.assign(shader.uniforms, carpet);
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <common>",
+            "#include <common>\nuniform sampler2D uNightMap;\nuniform vec4 uNightRect;\nuniform float uCarpetOn;\nuniform float uNight;\nuniform vec3 uRoadMajor;\nuniform vec3 uRoadMinor;",
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `#include <emissivemap_fragment>
+            if (uNight * uCarpetOn > 0.01) {
+              vec2 nUv = (vAtmoPos.xz - uNightRect.xy) / uNightRect.zw;
+              if (nUv.x > 0.0 && nUv.y > 0.0 && nUv.x < 1.0 && nUv.y < 1.0) {
+                vec3 m = texture2D(uNightMap, nUv).rgb;
+                float l = dot(m, vec3(0.3333));
+                float water = smoothstep(0.12, 0.17, m.b - m.r) * (1.0 - smoothstep(0.2, 0.3, l));
+                float road = smoothstep(0.26, 0.62, l);
+                float blocks = smoothstep(0.15, 0.2, l) * (1.0 - smoothstep(0.2, 0.4, l));
+                vec3 lightCol = mix(uRoadMinor, uRoadMajor, smoothstep(0.4, 0.75, l));
+                totalEmissiveRadiance += (lightCol * road * 0.5 + uRoadMinor * blocks * 0.045) * (1.0 - water) * uNight;
+              }
+            }`,
+          );
         // Under a streamed tile the base is only an underlay for the tile's soft
         // coastline. Its mask is filtered by the long axis of each pixel's footprint,
         // so at a low angle narrow water (a frond gap, a marina) blurs into sand
@@ -723,6 +781,28 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
     });
   }
   let disposed = false;
+  if (mapDir) {
+    fetch(`${mapDir}map.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info: { extent?: [number, number, number, number] } | null) => {
+        if (!info?.extent || disposed) return;
+        const [x0, z0, x1, z1] = info.extent;
+        new THREE.TextureLoader().load(`${mapDir}map.webp`, (tex) => {
+          if (disposed) return tex.dispose();
+          keep(tex);
+          // Raw values: the shader reads the map's colours as data, not as light.
+          tex.colorSpace = THREE.NoColorSpace;
+          tex.flipY = false;
+          tex.anisotropy = 8;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          carpet.uNightMap.value = tex;
+          carpet.uNightRect.value.set(x0, z0, x1 - x0, z1 - z0);
+          carpet.uCarpetOn.value = 1;
+        });
+      })
+      .catch(() => {});
+  }
 
   return {
     group,
@@ -859,7 +939,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   geo.setAttribute("meta", new THREE.BufferAttribute(meta, 3));
   geo.setIndex(index);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40000);
-  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: new THREE.Vector2(hx * 2 + 9000, hz * 2 + 9000) } };
+  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 }, uCityGlow: { value: new THREE.Vector3(...NIGHT_SKY[city.data.id].rim) }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: new THREE.Vector2(hx * 2 + 9000, hz * 2 + 9000) } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -902,6 +982,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       uniform vec3 uShade;
       uniform float uNight;
       uniform float uGrey;
+      uniform vec3 uCityGlow;
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
@@ -917,11 +998,12 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         float light = t.r;
         vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light) * (0.65 + 0.55 * vCrown));
         // At night: moonlit tops, and bases lit orange by the city below.
-        vec3 nightLit = mix(vec3(0.16, 0.08, 0.035), vec3(0.10, 0.13, 0.22), vCrown * (0.4 + 0.6 * light));
+        // Dark shapes against the glow, their bellies faintly lit by the city's light.
+        vec3 nightLit = mix(uCityGlow * 0.32, vec3(0.035, 0.042, 0.07), smoothstep(0.35, 0.8, vCrown)) * (0.55 + 0.45 * light);
         lit = mix(lit, mix(uShade, uLight, 0.55 + 0.25 * light) * 0.95, uGrey * 0.7);
-        lit = mix(lit, nightLit, uNight);
-        vec3 col = applyAtmos(lit * 1.6, vWP);
-        gl_FragColor = vec4(col, a * 0.92);
+        lit = mix(lit * 1.6, nightLit, uNight);
+        vec3 col = applyAtmos(lit, vWP);
+        gl_FragColor = vec4(col, a * mix(0.92, 0.78, uNight));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1214,7 +1296,7 @@ export async function buildWorld(
   group.add(daySky);
   keep(daySky.geometry);
   keep(daySky.material);
-  const dusk = keep(createNightSky(moonDir));
+  const dusk = keep(createNightSky(moonDir, id));
   dusk.group.children.forEach((c) => (c.renderOrder = -10));
   dusk.group.visible = night;
   group.add(dusk.group);
@@ -1226,7 +1308,7 @@ export async function buildWorld(
   const capture = (st: SkyState) => {
     const isNight = st.night;
     const scene = new THREE.Scene();
-    const sky = isNight ? createNightSky(moonDir) : null;
+    const sky = isNight ? createNightSky(moonDir, id) : null;
     const skyMesh = isNight ? null : makeSky(10000, st, dirFrom(st.elev, st.bearing));
     if (sky) {
       // No stars in the reflection: at this cube size each one fills a texel, and
@@ -1334,7 +1416,7 @@ export async function buildWorld(
 
   const tileGroundMask = createTileGroundMask(city.index);
   keep(tileGroundMask.tex);
-  const baseGround = keep(createBaseGround(city, night, atmo, tileGroundMask, tileSize, id === "dubai" ? undefined : `${base}assets/sky/${id}/overview.jpg`));
+  const baseGround = keep(createBaseGround(city, night, atmo, tileGroundMask, tileSize, id === "dubai" ? undefined : `${base}assets/sky/${id}/overview.jpg`, `${base}assets/sky/${id}/`));
   baseGround.group.traverse((o) => {
     o.renderOrder = -2;
     const m = (o as THREE.Mesh).material as THREE.Material | undefined;
@@ -1354,10 +1436,11 @@ export async function buildWorld(
   const landmarks = keep(buildLandmarks(city.landmarks, atmo, models?.names, city.groundAt));
   group.add(landmarks.group);
   // The rest of the city as simple towers out to the horizon, where it has them.
-  const skyline = await loadSkyline(base, id, city.index, atmo, city.groundAt);
+  const skylineScale = { value: 600 };
+  const skyline = await loadSkyline(base, id, city.index, atmo, city.groundAt, skylineScale, quality);
   if (skyline) {
     keep(skyline);
-    group.add(skyline.mesh);
+    group.add(skyline.mesh, skyline.lights);
   }
   landmarks.group.traverse((o) => {
     o.castShadow = true;
@@ -1381,7 +1464,7 @@ export async function buildWorld(
 
   // Street lamps: glowing points, sized in metres so they shrink with distance,
   // never below a steady 1.5 px (smaller points shimmer as they cross pixels).
-  const lampUniforms = { uScale: { value: 600 } };
+  const lampUniforms = { uScale: skylineScale };
   const lampMat = keep(
     new THREE.ShaderMaterial({
       uniforms: lampUniforms,
@@ -1446,7 +1529,7 @@ export async function buildWorld(
     const strength = isNight ? 0.35 : 6.5 * (0.4 + 0.6 * THREE.MathUtils.smoothstep(st.elev, 1, 20)) * (1 - 0.62 * grey) * (1 - 0.25 * st.rain);
     if (isNight) atmo.uSunGlow.value.set(0x000000);
     else atmo.uSunGlow.value.setHex(0xffc890).lerp(warm.setHex(0xff7a3c), low).multiplyScalar(1 - 0.8 * grey);
-    atmo.uFogDensity.value = look.fog * (isNight ? 1.4 : 1) * st.haze * (1 + 0.7 * st.cloud * st.cloud) * (1 + 1.2 * st.rain);
+    atmo.uFogDensity.value = look.fog * (isNight ? NIGHT_HAZE[id] : 1) * st.haze * (1 + 0.7 * st.cloud * st.cloud) * (1 + 1.2 * st.rain);
     atmo.uFill.value = isNight ? 0.55 : 0.26 + 0.34 * grey + 0.06 * low;
     sun.color.copy(isNight ? warm.setHex(0x8ea4ff) : tint);
     sun.intensity = strength;
@@ -1464,12 +1547,13 @@ export async function buildWorld(
     for (const t of activeTiles.values()) {
       if (t.groundMat) {
         t.groundMat.color.setHex(isNight ? 0x22252f : 0xffffff);
-        t.groundMat.emissiveIntensity = isNight ? 1.8 : 0;
+        t.groundMat.emissiveIntensity = isNight ? TILE_NIGHT_GLOW : 0;
       }
     }
     baseGround.setNight(isNight);
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
+    if (skyline) skyline.lights.visible = isNight;
     traffic?.setNight(isNight);
     bridgeMat.emissiveIntensity = isNight ? 0.55 : 0;
     renderer.toneMappingExposure = isNight ? 0.85 : 0.5 + 0.1 * low + 0.08 * grey;
@@ -1588,7 +1672,7 @@ export async function buildWorld(
             color: night ? 0x22252f : 0xffffff,
             emissive: 0xffffff,
             emissiveMap: nTex,
-            emissiveIntensity: night ? 1.8 : 0,
+            emissiveIntensity: night ? TILE_NIGHT_GLOW : 0,
             // The sea is cut out of the map: blend over the sea and base below,
             // still in the opaque pass and in order (colour only, see the base).
             blending: THREE.CustomBlending,

@@ -283,7 +283,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               diffuseColor.rgb *= (1.0 - under * 0.42 * wall3d * nearD) * (1.0 + slabTop * 0.3 * wall3d * nearD);
             }
             // Night: dark walls, and one of the two baked lighting patterns.
-            diffuseColor.rgb *= 1.0 - uNight * 0.72;
+            diffuseColor.rgb *= 1.0 - uNight * 0.82;
             // Lit windows are the brightest detail on screen, so far away they settle
             // into their average glow sooner (a blurrier texture level) than the walls do.
             vec4 tn = texture(uFacade, vec3(uvT, layer), 2.0);
@@ -295,7 +295,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             // so the repeat never lines up into one long lit band across a tower.
             vec2 zone = floor((fc + floor(seed * vec2(37.0, 53.0))) / ${CELLS.toFixed(1)});
             float zh = bHash(zone + seed * 17.0);
-            float zoneOn = office ? mix(0.18, 1.0, smoothstep(0.2, 0.55, fract(zh * 13.7))) : 1.0;
+            float zoneOn = office ? mix(0.18, 1.0, smoothstep(0.2, 0.55, fract(zh * 13.7))) : mix(0.4, 1.0, smoothstep(0.15, 0.6, fract(zh * 9.3)));
             float lit = mix(litPair.x, litPair.y, step(0.5, office ? zh : seed)) * zoneOn * (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
             // Every lit window has its own lamp: some bright, some behind blinds, a few
             // off, so a floor reads as rooms rather than a stripe. Far away it settles
@@ -303,11 +303,13 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float wh = bHash(wid + seed * 61.0);
             float own = mix(0.3 + 0.7 * wh, 0.65, 1.0 - nearD) * mix(step(0.12, wh), 1.0, 1.0 - nearD);
             lit *= own;
-            vec3 warm = office ? vec3(1.0, 0.8, 0.52) : mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.72, 0.42), fract(seed * 7.0));
+            // Homes in warm white, offices in cooler white; a few rooms lit by a TV or LED.
+            vec3 warm = office ? mix(vec3(0.86, 0.92, 1.0), vec3(1.0, 0.84, 0.62), step(0.6, fract(seed * 5.0))) : mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.84, 0.64), fract(seed * 7.0));
+            warm = mix(warm, vec3(0.72, 0.82, 1.0), step(0.86, bHash(wid + 11.0)) * nearD);
             // Shops glow along the street.
-            float shops = plinth * (office ? 0.9 : 0.5) * step(0.3, fract(seed * 3.0));
+            float shops = plinth * (office ? 0.6 : 0.3) * step(0.55, fract(seed * 3.0));
             warm = mix(warm, vec3(0.92, 0.9, 0.85), step(0.82, bHash(wid + 3.0)) * nearD);
-            gGlow = warm * (lit * (office ? 0.5 : 1.05) + shops * 1.1);
+            gGlow = warm * lit * (office ? 0.55 : 0.8) + vec3(1.0, 0.78, 0.5) * shops;
           } else {
             vec2 r = vFacade * 0.35;
             float n = bHash(floor(r)) * 0.6 + bHash(floor(r * 3.1)) * 0.4;

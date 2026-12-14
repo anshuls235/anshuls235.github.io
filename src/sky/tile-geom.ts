@@ -714,6 +714,16 @@ export function onGround(tile: DecodedTile, r: TileRoad): boolean {
  * Gives smooth intersections, kerbs, green parks, beaches, railway sleepers, baked building
  * drop-shadows (replacing expensive PCFSoftShadowMap!), and razor-sharp water/canal cutouts.
  */
+/**
+ * Street lighting by city: Dubai's warm gold highways with whiter streets,
+ * Delhi's deep sodium orange, Bengaluru's newer white LED with warm main roads.
+ */
+export const NIGHT_ROAD_PAINT: Record<CityId, { major: [number, number, number]; mid: [number, number, number]; minor: [number, number, number] }> = {
+  dubai: { major: [255, 186, 104], mid: [255, 214, 165], minor: [255, 228, 196] },
+  delhi: { major: [255, 160, 70], mid: [255, 184, 112], minor: [255, 202, 148] },
+  bengaluru: { major: [255, 200, 135], mid: [236, 232, 222], minor: [216, 224, 236] },
+};
+
 export function paintTileGroundBitmaps(
   tile: DecodedTile,
   cityId: CityId,
@@ -998,20 +1008,19 @@ export function paintTileGroundBitmaps(
   ng.setTransform(nScale, 0, 0, nScale, -minX * nScale, -minZ * nScale);
   ng.lineCap = "round";
   ng.lineJoin = "round";
-  for (const [extra, alpha] of [[8, 0.38], [0, 0.92]] as const) {
+  // A soft spill of light either side of the road, then the lit carriageway itself.
+  // Each city keeps its own street lighting (see NIGHT_ROAD_PAINT).
+  const paint = NIGHT_ROAD_PAINT[cityId];
+  for (const [extra, alpha] of [[6, 0.2], [0, 0.88]] as const) {
     for (const r of roads) {
       if (r.points.length < 4) continue;
       if (lod > 0 && r.kind === 0) continue;
       ng.beginPath();
       ng.moveTo(r.points[0], r.points[1]);
       for (let i = 2; i < r.points.length; i += 2) ng.lineTo(r.points[i], r.points[i + 1]);
-      ng.lineWidth = r.width * (extra ? 1.3 : 0.35) + extra;
-      ng.strokeStyle =
-        r.kind === 2
-          ? `rgba(255, 176, 84, ${alpha})`
-          : r.kind === 1
-            ? `rgba(255, 198, 128, ${alpha * 0.72})`
-            : `rgba(255, 210, 155, ${alpha * 0.38})`;
+      ng.lineWidth = r.width * (extra ? 1.2 : 0.32) + extra;
+      const [cr, cg, cb] = r.kind === 2 ? paint.major : r.kind === 1 ? paint.mid : paint.minor;
+      ng.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha * (r.kind === 2 ? 1 : r.kind === 1 ? 0.7 : 0.4)})`;
       ng.stroke();
     }
   }

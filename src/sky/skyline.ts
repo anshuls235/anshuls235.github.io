@@ -13,6 +13,8 @@ const STRIDE = 24;
 
 export interface Skyline {
   mesh: THREE.Mesh;
+  /** The far city at night: lit windows, roof outlines and aviation lights. */
+  lights: THREE.Points;
   /** A tile has been streamed in (true) or dropped (false). */
   setTile(tx: number, tz: number, loaded: boolean): void;
   dispose(): void;
@@ -28,6 +30,8 @@ export async function loadSkyline(
   index: CityIndex,
   atmo: Atmosphere,
   groundAt: (x: number, z: number) => number = () => 0,
+  scale: { value: number } = { value: 600 },
+  quality = 2,
 ): Promise<Skyline | null> {
   const file = FILES[id];
   if (!file) return null;
@@ -195,7 +199,7 @@ export async function loadSkyline(
             vec3 nearCol = mix(frameCol, paneCol, pane) * mix(0.5, 1.0, smoothstep(0.0, 18.0, vSY));
             wallCol = mix(wallCol, nearCol, nearW * (1.0 - vSRoof));
           }
-          diffuseColor.rgb = mix(wallCol, vSCol * 0.92, vSRoof) * (1.0 - uNight * 0.93);`,
+          diffuseColor.rgb = mix(wallCol, vSCol * 0.92, vSRoof) * (1.0 - uNight * 0.96);`,
         )
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.85, 0.3, vSGlass * (1.0 - vSRoof));")
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = 0.5 * vSGlass * (1.0 - vSRoof) * (1.0 - uNight * 0.8);")
@@ -230,8 +234,11 @@ export async function loadSkyline(
   mesh.frustumCulled = false;
   mesh.name = "skyline";
 
+  const lights = buildNightLights(id, count, place, size, lift, look, mask, cols, atmo, scale, quality);
+
   return {
     mesh,
+    lights,
     setTile(tx, tz, loaded) {
       const x = tx - index.minTx;
       const z = tz - index.minTz;
@@ -244,9 +251,180 @@ export async function loadSkyline(
     dispose() {
       geo.dispose();
       material.dispose();
+      lights.geometry.dispose();
+      (lights.material as THREE.Material).dispose();
       mask.dispose();
     },
   };
+}
+
+/**
+ * Each city's night colours for its far towers. Dubai: cool white offices,
+ * warm homes and bright crown lights on its towers. Delhi: mostly warm,
+ * low and sodium-lit. Bengaluru: the cool white of its tech parks over warm homes.
+ */
+const NIGHT_WINDOWS: Record<CityId, { warm: number; cool: number; share: number; crown: number; crownCols: number[] }> = {
+  dubai: { warm: 0.45, cool: 0.55, share: 0.3, crown: 0.55, crownCols: [0xfff2d8, 0xffc070, 0x9fd8ff, 0xffffff] },
+  delhi: { warm: 0.8, cool: 0.2, share: 0.22, crown: 0.15, crownCols: [0xffc070, 0xffe0b0] },
+  bengaluru: { warm: 0.45, cool: 0.55, share: 0.26, crown: 0.3, crownCols: [0xc8e4ff, 0xffd090, 0xb8a8ff] },
+};
+
+/** Towers carry the night skyline; low blocks get fewer lights (the street carpet covers them). */
+const tallness = (h: number) => (h < 30 ? 0.35 : h < 60 ? 0.7 : 1);
+
+function buildNightLights(
+  id: CityId,
+  count: number,
+  place: Float32Array,
+  size: Float32Array,
+  lift: Float32Array,
+  look: Float32Array,
+  mask: THREE.DataTexture,
+  cols: number,
+  atmo: Atmosphere,
+  scale: { value: number },
+  quality: number,
+) {
+  const style = NIGHT_WINDOWS[id];
+  const budget = quality >= 2 ? 240000 : quality === 1 ? 150000 : 60000;
+  // Lit windows a building would show, in proportion to its walls.
+  let want = 0;
+  for (let i = 0; i < count; i++) {
+    const w = size[i * 3], d = size[i * 3 + 1], h = size[i * 3 + 2];
+    want += (2 * (w + d) / 4.2) * Math.max(1, (h - 4) / 3.6) * style.share * tallness(h);
+  }
+  const keep = Math.min(1, budget * 0.85 / Math.max(want, 1));
+  const pos: number[] = [];
+  const col: number[] = [];
+  const meta: number[] = []; // tile index, kind (0 window, 1 crown, 2 aviation), phase, nx
+  const nrm: number[] = [];
+  let seed = 7 + id.length * 31;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const c = new THREE.Color();
+  const warmA = new THREE.Color(0xffb46a), warmB = new THREE.Color(0xffd7a0);
+  const coolA = new THREE.Color(0xe8f0ff), coolB = new THREE.Color(0xc4dcff);
+  const push = (lx: number, ly: number, lz: number, nx: number, nz: number, i: number, kind: number, cc: THREE.Color, k: number) => {
+    const a = place[i * 4 + 2];
+    const ca = Math.cos(a), sa = Math.sin(a);
+    pos.push(lx * ca - lz * sa + place[i * 4], ly + lift[i], lx * sa + lz * ca + place[i * 4 + 1]);
+    nrm.push(nx * ca - nz * sa, nx * sa + nz * ca);
+    col.push(cc.r * k, cc.g * k, cc.b * k);
+    meta.push(place[i * 4 + 3], kind, rnd());
+  };
+  for (let i = 0; i < count && pos.length / 3 < budget; i++) {
+    const w = size[i * 3], d = size[i * 3 + 1], h = size[i * 3 + 2];
+    const s = look[i * 2 + 1];
+    const floors = Math.max(1, Math.floor((h - 4) / 3.6));
+    const busy = 0.6 + 0.8 * ((s * 7.13) % 1);
+    let n = (2 * (w + d) / 4.2) * floors * style.share * keep * busy * tallness(h);
+    n = Math.floor(n) + (rnd() < n % 1 ? 1 : 0);
+    // One colour family per building, as real towers have one lighting scheme.
+    const coolBldg = rnd() < style.cool;
+    for (let k = 0; k < n; k++) {
+      const per = rnd() * 2 * (w + d);
+      let lx: number, lz: number, nx: number, nz: number;
+      const off = 0.9;
+      if (per < w) { lx = per - w / 2; lz = d / 2 + off; nx = 0; nz = 1; }
+      else if (per < w + d) { lx = w / 2 + off; lz = per - w - d / 2; nx = 1; nz = 0; }
+      else if (per < 2 * w + d) { lx = per - w - d - w / 2; lz = -d / 2 - off; nx = 0; nz = -1; }
+      else { lx = -w / 2 - off; lz = per - 2 * w - d - d / 2; nx = -1; nz = 0; }
+      // Snapped to the floor grid, so lit windows line up as storeys.
+      const fl = Math.floor(rnd() * floors);
+      const ly = 4 + fl * 3.6 + 1.6;
+      if (coolBldg) c.copy(coolA).lerp(coolB, rnd());
+      else c.copy(warmA).lerp(warmB, rnd());
+      push(lx, ly, lz, nx, nz, i, 0, c, 0.75 + rnd() * 0.5);
+    }
+    // Crown lights: the roofline of a tall tower traced in light.
+    if (h > 90 && rnd() < style.crown * Math.min(1, h / 160)) {
+      c.setHex(style.crownCols[Math.floor(rnd() * style.crownCols.length)]);
+      const step = 5;
+      const edges: [number, number, number, number, number, number][] = [
+        [-w / 2, d / 2 + 0.6, w / 2, d / 2 + 0.6, 0, 1],
+        [w / 2 + 0.6, d / 2, w / 2 + 0.6, -d / 2, 1, 0],
+        [w / 2, -d / 2 - 0.6, -w / 2, -d / 2 - 0.6, 0, -1],
+        [-w / 2 - 0.6, -d / 2, -w / 2 - 0.6, d / 2, -1, 0],
+      ];
+      for (const [x0, z0, x1, z1, nx, nz] of edges) {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const m = Math.max(2, Math.round(len / step));
+        for (let k = 0; k <= m; k++) {
+          const t = k / m;
+          push(x0 + (x1 - x0) * t, h - 0.8, z0 + (z1 - z0) * t, nx, nz, i, 1, c, 1.6);
+        }
+      }
+    }
+    // Aviation lights: a red lamp on top of every tall building, slowly pulsing.
+    if (h > 150 || (h > 100 && rnd() < 0.3)) push(0, h + 2, 0, 0, 0, i, 2, c.setRGB(1, 0.08, 0.04), 2.2);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("meta", new THREE.Float32BufferAttribute(meta, 3));
+  geo.setAttribute("facing", new THREE.Float32BufferAttribute(nrm, 2));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...atmo, uMask: { value: mask }, uCols: { value: cols }, uScale: scale },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      uniform sampler2D uMask;
+      uniform float uCols;
+      uniform float uScale;
+      uniform float uTime;
+      uniform float uFogDensity;
+      uniform float uFogFalloff;
+      attribute vec3 color;
+      attribute vec3 meta;
+      attribute vec2 facing;
+      varying vec3 vColor;
+      varying float vA;
+      void main() {
+        float ti = meta.x;
+        float loaded = texelFetch(uMask, ivec2(int(mod(ti, uCols)), int(floor(ti / uCols))), 0).r;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float d = -mv.z;
+        // A window is a few metres across; far off it never shrinks below a soft dot.
+        float worldSize = meta.y > 1.5 ? 9.0 : meta.y > 0.5 ? 5.0 : 3.2;
+        float px = uScale * worldSize / max(d, 1.0);
+        gl_PointSize = clamp(px, 2.2, meta.y > 1.5 ? 7.0 : 5.0);
+        // Below the minimum size the dot keeps its soft footprint and dims instead,
+        // so a window never twinkles as it crosses pixels.
+        float dim = pow(min(1.0, px / 2.2), 0.6);
+        // Windows on the far side of a tower face away; fade them as they turn.
+        vec3 toCam = normalize(cameraPosition - position);
+        float face = length(facing) < 0.5 ? 1.0 : smoothstep(-0.05, 0.25, dot(vec3(facing.x, 0.0, facing.y), toCam));
+        // Through the haze.
+        vec3 dv = position - cameraPosition;
+        float dist = length(dv);
+        float rdy = dv.y / max(dist, 1.0);
+        float b = uFogFalloff;
+        float base = uFogDensity * exp(-max(cameraPosition.y, 0.0) * b);
+        float amount = abs(rdy) < 0.0005 ? base * dist : base * (1.0 - exp(-dist * rdy * b)) / (rdy * b);
+        float through = exp(-max(amount, 0.0) * 0.8);
+        float blink = meta.y > 1.5 ? 0.25 + 0.75 * smoothstep(0.55, 0.9, 0.5 + 0.5 * sin(uTime * 2.4 + meta.z * 6.283)) : 1.0;
+        // Close up the detailed tile has its own windows; these only take over past it.
+        float near = smoothstep(500.0, 1100.0, d);
+        vA = dim * face * through * blink * near * (1.0 - step(0.5, loaded));
+        vColor = color;
+        gl_Position = loaded > 0.5 || vA < 0.003 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      varying float vA;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float a = exp(-r * r * 3.5) * vA;
+        gl_FragColor = vec4(vColor * a * 1.6, 1.0);
+      }`,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.name = "skyline-lights";
+  points.visible = false;
+  points.renderOrder = 3;
+  return points;
 }
 
 /**

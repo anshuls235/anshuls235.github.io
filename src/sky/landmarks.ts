@@ -88,15 +88,30 @@ function patch(material: THREE.MeshStandardMaterial, atmo: Atmosphere, key: stri
     `lm-${key}`,
     (shader) => {
       shader.uniforms.uNight = atmo.uNight;
+      shader.uniforms.uTime = atmo.uTime;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec2 aMetre;\nvarying vec2 vMetre;\nvarying vec3 vLocal;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMetre = aMetre * 0.1;\nvLocal = position;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uNight;\n${PATTERN_GLSL}`);
+        .replace("#include <common>", "#include <common>\nattribute vec2 aMetre;\nattribute float aHeight;\nvarying vec2 vMetre;\nvarying vec3 vLocal;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMetre = aMetre * 0.1;\nvLocal = vec3(position.x, aHeight, position.z);");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uNight;\nuniform float uTime;\n${PATTERN_GLSL}`);
       fragment(shader);
     },
     true,
   );
 }
+
+/**
+ * Burj Khalifa at night: the facade washed in cool white light that brightens
+ * toward the crown, with a slow band of light climbing the tower every few
+ * seconds, as its LED facade does. Smooth and slow, never a flash.
+ */
+const BK_NIGHT = /* glsl */ `
+  float bkY = vLocal.y;
+  float climb = fract(uTime / 16.0) * 1050.0 - 120.0;
+  float band = exp(-pow((bkY - climb) / 70.0, 2.0));
+  float crown = smoothstep(380.0, 760.0, bkY);
+  vec3 bkCool = vec3(0.62, 0.74, 1.0);
+  totalEmissiveRadiance += bkCool * (0.01 + 0.07 * crown + 0.6 * band) * (1.0 - frame * 0.6) * uNight;
+`;
 
 function glassMaterial(atmo: Atmosphere, name: string) {
   const [finW, finGap, floorH] = FACADE[name];
@@ -121,10 +136,12 @@ function glassMaterial(atmo: Atmosphere, name: string) {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         if (uNight > 0.01) {
-          float lit = litWindows(vMetre, vec2(${f(finGap * 4)}, ${f(floorH)}), 0.2);
+          float lit = litWindows(vMetre, vec2(${f(finGap * 4)}, ${f(floorH)}), ${name === "bk_glass" ? "0.12" : "0.2"});
           float tint = hash12(floor(vMetre / vec2(${f(finGap * 4)}, ${f(floorH)})) + 3.0);
-          vec3 warm = mix(vec3(1.0, 0.66, 0.36), vec3(0.9, 0.82, 0.7), tint);
-          totalEmissiveRadiance += (warm * lit * 0.5 + vec3(0.025, 0.04, 0.07)) * (1.0 - frame * 0.85) * uNight;
+          vec3 warm = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.9, 1.0), tint);
+          // A dark tower picked out by its lit rooms: the glass itself glows only faintly.
+          totalEmissiveRadiance += (warm * lit * ${name === "bk_glass" ? "0.4" : "0.5"} + vec3(0.008, 0.012, 0.022)) * (1.0 - frame * 0.85) * uNight;
+          ${name === "bk_glass" ? BK_NIGHT : ""}
         }`,
       );
   });
@@ -153,14 +170,44 @@ function windowsMaterial(atmo: Atmosphere) {
   });
 }
 
-function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68) {
+/**
+ * Floodlights by surface: the monuments' stone glows gold from lamps at its
+ * foot, marble and white walls a clean white, gilded domes bright; lawns and
+ * paving stay dark. [r, g, b, strength, how high the light reaches (m)].
+ */
+const FLOOD: Record<string, [number, number, number, number, number]> = {
+  redstone: [1.0, 0.8, 0.55, 1.5, 70],
+  redstone_dk: [1.0, 0.8, 0.55, 1.4, 70],
+  buffstone: [1.0, 0.82, 0.58, 1.3, 70],
+  pinkstone: [1.0, 0.8, 0.6, 1.3, 60],
+  pinkstone_dk: [1.0, 0.8, 0.6, 1.2, 60],
+  stone: [1.0, 0.82, 0.6, 1.0, 60],
+  sand: [1.0, 0.82, 0.6, 0.8, 40],
+  granite: [1.0, 0.8, 0.52, 1.3, 60],
+  palace: [1.0, 0.82, 0.58, 1.2, 40],
+  palace_dk: [1.0, 0.82, 0.58, 1.0, 40],
+  basilica: [1.0, 0.84, 0.62, 1.2, 60],
+  marble: [0.92, 0.95, 1.0, 1.1, 60],
+  white: [0.95, 0.96, 1.0, 0.9, 80],
+  gold: [1.0, 0.82, 0.5, 1.8, 1000],
+  dome_copper: [1.0, 0.85, 0.65, 0.7, 60],
+  saffron: [1.0, 0.8, 0.55, 0.8, 40],
+  teal: [0.9, 0.95, 1.0, 0.5, 60],
+  concrete: [0.88, 0.92, 1.0, 0.9, 220],
+  pylon: [0.88, 0.92, 1.0, 1.1, 220],
+  cable: [0.9, 0.94, 1.0, 1.4, 1000],
+};
+
+function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "") {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0 });
+  const [r, g, b, k, reach] = FLOOD[name] ?? [1.0, 0.82, 0.62, 0.12, 60];
+  const f = (v: number) => v.toFixed(3);
   return patch(m, atmo, key, (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
       // floodlights washing the walls up from the ground
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.82, 0.62) * 0.16 * exp(-vLocal.y / 60.0) * uNight;`,
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * uNight;`,
     );
   });
 }
@@ -187,8 +234,17 @@ function sailMaterial(atmo: Atmosphere) {
   });
 }
 
-function metalMaterial(atmo: Atmosphere, key: string) {
-  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.9 }), atmo, key, () => {});
+function metalMaterial(atmo: Atmosphere, key: string, spire = false) {
+  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.9 }), atmo, key, (shader) => {
+    // Burj Khalifa's steel: the spire lit white at night, brightest at the top.
+    if (spire)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(0.8, 0.88, 1.0) * 0.9 * smoothstep(640.0, 820.0, vLocal.y) * uNight;
+        diffuseColor.rgb *= 1.0 - uNight * 0.7;`,
+      );
+  });
 }
 
 function museumMaterial(atmo: Atmosphere) {
@@ -255,16 +311,16 @@ export async function loadLandmarkModels(
   const mats = new Map<string, THREE.Material>();
   const materialFor = (name: string, cool: boolean): THREE.Material => {
     const kind = KIND[name] ?? "matte";
-    const key = kind === "led" && cool ? "ledCool" : kind === "glass" ? `glass:${name}` : kind === "matte" ? `matte:${name}` : kind;
+    const key = kind === "led" && cool ? "ledCool" : kind === "glass" ? `glass:${name}` : kind === "matte" ? `matte:${name}` : kind === "metal" && name === "bk_steel" ? "bk_steel" : kind;
     let m = mats.get(key);
     if (!m) {
       if (kind === "glass") m = glassMaterial(atmo, name);
-      else if (kind === "metal") m = metalMaterial(atmo, "metal");
+      else if (kind === "metal") m = metalMaterial(atmo, name === "bk_steel" ? "bk_steel" : "metal", name === "bk_steel");
       else if (kind === "museum") m = museumMaterial(atmo);
       else if (kind === "sail") m = sailMaterial(atmo);
       else if (kind === "windows") m = windowsMaterial(atmo);
       else if (kind === "led") m = ledMaterial(atmo, cool);
-      else m = matteMaterial(atmo, `matte-${name}`, name === "white" || name === "marble" ? 0.5 : name === "teal" ? 0.45 : 0.75);
+      else m = matteMaterial(atmo, `matte-${name}`, name === "white" || name === "marble" ? 0.5 : name === "teal" ? 0.45 : 0.75, name);
       mats.set(key, m);
     }
     return m;
@@ -285,10 +341,18 @@ export async function loadLandmarkModels(
     holder.position.set(lm.x, groundAt(lm.x, lm.z), lm.z);
     holder.rotation.y = YAW[lm.name] ?? lm.yaw ?? 0;
     const cool = lm.name === "Ain Dubai";
+    // The models are stored small and scaled up; the night lighting needs real
+    // heights above the ground, so each vertex keeps its height in metres.
+    node.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
     node.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const geo = mesh.geometry;
+      const pos = geo.getAttribute("position");
+      const heights = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) heights[i] = v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).y;
+      geo.setAttribute("aHeight", new THREE.BufferAttribute(heights, 1));
       const uv = geo.getAttribute("uv");
       if (uv) {
         geo.setAttribute("aMetre", uv);
