@@ -75,6 +75,8 @@ export function nextGate(
   difficulty = 0,
   /** A landmark the course should drift toward, so a flight becomes a tour. */
   lure: { x: number; z: number } | null = null,
+  /** How hard the lure pulls: a gentle drift in free flight, a firm lead on a mission. */
+  pull = 0.45,
 ): Gate[] {
   const diff = Math.max(0, Math.min(1, difficulty));
   const [hx, hz] = city.data.half;
@@ -105,7 +107,7 @@ export function nextGate(
     const cityScore = (overCity(city, x, z) ? 0 : -3) + (lost ? towardHome(heading) * 1.5 : 0);
     // A tower just past the ring is a trap: the plane flies on while it turns.
     const trap = runOut(city, x, z, heading, y) ? 0 : -2;
-    const score = towerBonus + rand() * 0.3 - turnBias + Math.max(0, toward) * 0.45 + cityScore + trap;
+    const score = towerBonus + rand() * 0.3 - turnBias + Math.max(0, toward) * pull + cityScore + trap;
     if (!best || score > best.score) {
       best = {
         gate: {

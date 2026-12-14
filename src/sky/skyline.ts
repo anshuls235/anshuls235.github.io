@@ -248,3 +248,53 @@ export async function loadSkyline(
     },
   };
 }
+
+/**
+ * The height of the city's roofs anywhere on the map, from the same file: every
+ * building of 20 m or more, whatever is streamed in. The daily route is planned
+ * on this, so it comes out the same on every device, however much of the city
+ * that device happens to have loaded.
+ */
+export async function skylineRoofs(base: string, id: CityId, groundAt: (x: number, z: number) => number): Promise<((x: number, z: number, radius: number) => number) | null> {
+  const file = FILES[id];
+  if (!file) return null;
+  let buf: ArrayBuffer;
+  try {
+    const res = await fetch(`${base}assets/sky/${id}/${file}`);
+    if (!res.ok) return null;
+    buf = await res.arrayBuffer();
+  } catch {
+    return null;
+  }
+  const view = new DataView(buf);
+  if (view.getUint32(0, true) !== 0x31594b53) return null;
+  const count = view.getUint32(4, true);
+  const CELL = 32;
+  const key = (gx: number, gz: number) => (gx + 32768) * 65536 + (gz + 32768);
+  const tops = new Map<number, number>();
+  for (let i = 0; i < count; i++) {
+    const o = 8 + i * STRIDE;
+    const cx = view.getFloat32(o, true);
+    const cz = view.getFloat32(o + 4, true);
+    const w = view.getUint16(o + 12, true) / 10;
+    const d = view.getUint16(o + 14, true) / 10;
+    const top = groundAt(cx, cz) + view.getUint16(o + 16, true) / 10;
+    const r = Math.hypot(w, d) / 2;
+    for (let gx = Math.floor((cx - r) / CELL); gx <= Math.floor((cx + r) / CELL); gx++) {
+      for (let gz = Math.floor((cz - r) / CELL); gz <= Math.floor((cz + r) / CELL); gz++) {
+        const k = key(gx, gz);
+        if ((tops.get(k) ?? -Infinity) < top) tops.set(k, top);
+      }
+    }
+  }
+  return (x, z, radius) => {
+    let top = groundAt(x, z);
+    for (let gx = Math.floor((x - radius) / CELL); gx <= Math.floor((x + radius) / CELL); gx++) {
+      for (let gz = Math.floor((z - radius) / CELL); gz <= Math.floor((z + radius) / CELL); gz++) {
+        const t = tops.get(key(gx, gz));
+        if (t !== undefined && t > top) top = t;
+      }
+    }
+    return top;
+  };
+}

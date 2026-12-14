@@ -3,15 +3,17 @@
 // beat the clock by flying through an endless course of rings threaded between
 // the towers, and circle up through the climb rings over the thermals.
 import * as THREE from "three";
-import { createWorld, createGlider, cityWind, type Glider } from "./glider";
-import { prepareCity, type City, type CityId, type CityIndex } from "./citydata";
+import { createWorld, createGlider, cityWind, type Glider, type WindField } from "./glider";
+import { BREEZE, prepareCity, type City, type CityId, type CityIndex } from "./citydata";
 import { loadGround } from "./ground";
 import { buildWorld, createBursts, createContrails, paperPlane, printPlane, type BuiltWorld } from "./world3d";
 import { autopilot, assist, launchPoint, launchSpots, type LaunchSpot, type PilotState } from "./pilot";
 import { crossing, exitOf, nextGate, reachable, seeded, START_TIME, type Gate, type PickupKind } from "./course";
 import { createSound, type Sound } from "./sound";
 import { createMinimap, type MapState } from "./minimap";
-import { cityClock, liveWeather, skyFor, SKY_PICKS, type SkyPick, type SkyState, type Weather } from "./skytime";
+import { skylineRoofs } from "./skyline";
+import { breezeFrom, cityClock, compass, liveWeather, skyFor, SKY_PICKS, type SkyPick, type SkyState, type Weather } from "./skytime";
+import { atStop, DAILY_RINGS, dailySeed, decodeGhost, encodeGhost, formatDelta, formatTime, ghostAt, GHOST_HZ, MISS_PENALTY, missionsFor, missionStart, missionStops, ORB_CREDIT, parseShare, parTime, recordFrame, RUN_LIMIT, runKey, shareLink, utcDay, type Ghost, type Mission, type Place, type RunKind } from "./runs";
 
 export interface SkyOptions {
   base: string;
@@ -259,6 +261,99 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let rand = seeded(1);
   // A start the reader picked on the city map: kept for "Fly again" until the city changes.
   let chosenStart: { x: number; z: number; name: string } | null = null;
+
+  // Timed runs (runs.ts): the daily route, the same twelve rings for everyone in a
+  // city today, and landmark missions, short tours with photo stops. Both race a
+  // stopwatch and the player's own best run, which flies along as a ghost.
+  interface Run {
+    kind: RunKind;
+    key: string;
+    seed: number;
+    mission: Mission | null;
+    stops: Place[];
+    /** The next photo stop. */
+    stop: number;
+    /** Daily rings laid out so far, and rings dealt with (flown or missed). */
+    made: number;
+    done: number;
+    missed: number;
+    /** Seconds added (misses) or taken off (orbs, mission rings). */
+    penalty: number;
+    splits: number[];
+    frames: number[];
+    ghost: Ghost | null;
+    par: number;
+    finished: boolean;
+    /** Set at the finish: the best time before this run (0 if none), and whether this run beat it. */
+    before: number;
+    record: boolean;
+  }
+  const freeRun = (): Run => ({ kind: "free", key: "", seed: 0, mission: null, stops: [], stop: 0, made: 0, done: 0, missed: 0, penalty: 0, splits: [], frames: [], ghost: null, par: 0, finished: false, before: 0, record: false });
+  let run: Run = freeRun();
+  let runChoice: { kind: RunKind; mission?: string } = { kind: "free" };
+  const timed = () => run.kind !== "free";
+  /** A friend's time on today's route, from a shared link. */
+  const friend = parseShare(location.search, utcDay(), IDS);
+  let lastSkip = -10;
+  let autofly = false; // debug only: the autopilot flies the course
+  let warp = 1; // debug only: simulated seconds per real second
+  const saved = (key: string, value?: string) => {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch {
+      /* private mode or a full store: the run simply is not kept */
+    }
+    return null;
+  };
+  // The roofs the daily route is planned on: the whole city's, the same on every device.
+  let skyRoof: Promise<((x: number, z: number, radius: number) => number) | null> = Promise.resolve(null);
+  let skyRoofNow: ((x: number, z: number, radius: number) => number) | null = null;
+  /** The city as the course planner sees it: for the daily route, fixed roofs and the city's usual breeze. */
+  const courseCity = (c: City): City => {
+    if (run.kind !== "daily" || !skyRoofNow) return c;
+    const roofs = skyRoofNow;
+    const roofAt = (x: number, z: number, radius: number) => {
+      let top = roofs(x, z, radius);
+      for (const lm of c.landmarks) if (Math.hypot(x - lm.x, z - lm.z) <= radius + lm.radius) top = Math.max(top, c.groundAt(lm.x, lm.z) + lm.height);
+      return top;
+    };
+    return { ...c, roofAt, breeze: { ...BREEZE[c.data.id] } };
+  };
+  const placesOf = (c: City): Place[] => [...c.landmarks, ...(c.index.postcards ?? [])];
+  // The ghost: the same paper plane, see-through and tinted, flying the best run.
+  const ghostPlane = paperPlane();
+  ghostPlane.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+    m.transparent = true;
+    m.opacity = 0.55;
+    m.depthWrite = false;
+    m.color.set(0x7fdfd4);
+    m.emissive.set(0x2a8f86);
+    m.emissiveIntensity = 0.5;
+    mesh.material = m;
+    mesh.castShadow = false;
+  });
+  {
+    // A soft teal beacon that stays the same size on screen, so the ghost reads from far away too.
+    const dot = document.createElement("canvas");
+    dot.width = dot.height = 64;
+    const g = dot.getContext("2d")!;
+    const fill = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fill.addColorStop(0, "rgba(220,255,248,0.95)");
+    fill.addColorStop(0.35, "rgba(112,255,223,0.55)");
+    fill.addColorStop(1, "rgba(112,255,223,0)");
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 64, 64);
+    const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(dot), transparent: true, depthWrite: false, sizeAttenuation: false }));
+    beacon.scale.setScalar(0.06);
+    beacon.renderOrder = 2;
+    ghostPlane.add(beacon);
+  }
+  ghostPlane.visible = false;
+  scene.add(ghostPlane);
   const minimap = createMinimap(root, options.base, (spot) => {
     chosenStart = Number.isFinite(spot.x) ? spot : null;
     relaunch();
@@ -390,6 +485,18 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       labels.push({ name: lm.name, sprite });
     }
   }
+  function nearestLandmark(x: number, z: number) {
+    let best: { x: number; z: number } | null = null;
+    let bestD = 2600;
+    for (const lm of city?.landmarks ?? []) {
+      const d = Math.hypot(lm.x - x, lm.z - z);
+      if (d < bestD && d > 120) {
+        bestD = d;
+        best = lm;
+      }
+    }
+    return best;
+  }
   function nearestUnstamped(x: number, z: number) {
     if (!city) return null;
     let best: { x: number; z: number } | null = null;
@@ -405,12 +512,26 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     return best;
   }
 
+  /** The wind field: the city's usual breeze, or today's real wind under the live sky. */
+  let air: WindField = (_p, out) => out.set(0, 0, 0);
+  function applyWind() {
+    if (!city) return;
+    const live = pick === "live" ? breezeFrom(weather) : null;
+    Object.assign(city.breeze, live ?? BREEZE[city.data.id]);
+    air = cityWind(city.breeze, city.thermals, city.obstacles);
+  }
+  function windWords() {
+    if (!city) return "";
+    const kmh = Math.round(Math.hypot(city.breeze.x, city.breeze.z) * 3.6);
+    const from = (Math.atan2(-city.breeze.x, city.breeze.z) * 180) / Math.PI;
+    return `${kmh} km/h from the ${compass(from)}`;
+  }
   function buildPhysics() {
     if (!city) return;
     glider.destroy();
     world = createWorld();
     glider = createGlider(world);
-    const air = cityWind(city.breeze, city.thermals, city.obstacles);
+    applyWind();
     glider.setGround(city.groundAt);
     // An updraft orb is a burst of rising air around the plane, nothing more.
     glider.setWind((p, out) => {
@@ -491,9 +612,18 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   }
   function fillGates() {
     if (!city) return;
-    const difficulty = Math.min(1, ringsPassed / 18);
+    const daily = run.kind === "daily";
+    const planner = courseCity(city);
     while (gates.length < 3) {
-      for (const gate of nextGate(city, tail, rand, difficulty, nearestUnstamped(tail.x, tail.z))) {
+      if (daily && run.made >= DAILY_RINGS) break;
+      if (run.kind === "mission" && run.stop >= run.stops.length) break;
+      // The daily route leans toward the nearest 3D landmark (the same for everyone);
+      // a mission leads firmly to its next photo stop; free flight drifts to unstamped places.
+      const difficulty = Math.min(1, (daily ? run.made : ringsPassed) / 18);
+      const lure = run.kind === "mission" ? run.stops[run.stop] : daily ? nearestLandmark(tail.x, tail.z) : nearestUnstamped(tail.x, tail.z);
+      const next = nextGate(planner, tail, rand, difficulty, lure, run.kind === "mission" ? 2.5 : 0.45);
+      for (const gate of daily ? next.slice(0, DAILY_RINGS - run.made) : next) {
+        run.made++;
         const mesh = gateMesh(gate);
         scene.add(mesh);
         let orb: THREE.Group | null = null;
@@ -559,12 +689,66 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       streak = flightStreak = 0;
       bestStreak = stored(`sky-streak-${city.data.id}`);
       streakTarget = Math.max(3, bestStreak + 1);
-      rand = seeded(Math.floor(Math.random() * 1e9));
+      setupRun(city);
+      rand = seeded(run.kind === "daily" ? run.seed : Math.floor(Math.random() * 1e9));
+      if (timed()) clock = 0;
+      lastSkip = -10;
       tail = { x: start.x, y: start.y, z: start.z, heading: start.heading };
       tailFrom = { x: start.x, z: start.z };
       fillGates();
       countdown = COUNTDOWN;
-    } else countdown = 0;
+    } else {
+      countdown = 0;
+      run = freeRun();
+      root.dataset.run = "free";
+    }
+  }
+
+  function setupRun(c: City) {
+    const id = c.data.id;
+    run = freeRun();
+    if (runChoice.kind === "daily") {
+      const day = utcDay();
+      const key = runKey("daily", id, day);
+      run = { ...run, kind: "daily", key, seed: dailySeed(id, day), ghost: decodeGhost(saved(`sky-ghost-${key}`)) };
+    } else if (runChoice.kind === "mission") {
+      const mission = missionsFor(id).find((m) => m.id === runChoice.mission);
+      const stops = mission ? missionStops(mission, placesOf(c)) : null;
+      if (mission && stops) {
+        const key = runKey("mission", id, mission.id);
+        run = { ...run, kind: "mission", key, mission, stops, par: parTime(stops, missionStart(stops)), ghost: decodeGhost(saved(`sky-ghost-${key}`)) };
+      } else runChoice = { kind: "free" };
+    }
+    root.dataset.run = run.kind;
+  }
+
+  /** Best time on a timed run, in seconds (0 if none yet). */
+  const bestTime = (key: string) => stored(`sky-time-${key}`) / 10;
+
+  /** The run reached its end: keep the time and the ghost if it is a best. */
+  function finish() {
+    if (!city) return;
+    run.finished = true;
+    const time = flightTime + run.penalty;
+    clock = time;
+    recordFrame(run.frames, glider.body.position, glider.body.quaternion);
+    const best = bestTime(run.key);
+    run.before = best;
+    run.record = !best || time < best;
+    if (run.record) {
+      stored(`sky-time-${run.key}`, Math.round(time * 10));
+      saved(`sky-ghost-${run.key}`, encodeGhost({ time, splits: run.splits, frames: run.frames }));
+      // Yesterday's routes are gone: keep only today's ghosts.
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k?.startsWith("sky-ghost-daily-") && !k.endsWith(utcDay())) localStorage.removeItem(k);
+        }
+      } catch {
+        /* nothing to tidy */
+      }
+    }
+    crash(run.kind === "daily" ? "Course complete" : "Mission complete");
   }
 
   function crash(cause: string) {
@@ -572,6 +756,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     root.dataset.skyState = "landed";
     sound?.land();
     if (mode !== "play" || !city) return;
+    if (over) over.dataset.run = run.kind;
+    if (timed()) return timedOver(cause);
     const key = `sky-best-${city.data.id}`;
     const best = Math.max(stored(key), score());
     stored(key, best);
@@ -581,6 +767,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         if (el) el.textContent = text;
       };
       set("cause", cause);
+      set("title", "Flight over");
       set("score", String(score()));
       set("rings", `${ringsPassed} · ${flightStreak} clean`);
       set("distance", `${(distance / 1000).toFixed(1)} km`);
@@ -607,6 +794,57 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     say(`${cause}. Score ${score()}. Press R or Space to fly again.`);
   }
 
+  function timedOver(cause: string) {
+    if (!over || !city) return;
+    const set = (name: string, text: string, label?: string) => {
+      const el = over.querySelector(`[data-over="${name}"]`);
+      if (el) el.textContent = text;
+      if (label && el?.previousElementSibling) el.previousElementSibling.textContent = label;
+    };
+    const time = flightTime + run.penalty;
+    const best = bestTime(run.key);
+    const daily = run.kind === "daily";
+    let line = cause;
+    if (run.finished && run.record) line = run.before ? `${cause} · New best, ${formatDelta(time - run.before)}` : `${cause} · Your first time`;
+    else if (run.finished) line = `${cause} · ${formatDelta(time - run.before)} on your best`;
+    if (run.finished && daily && friend && friend.city === city.data.id) line += time < friend.seconds ? ` · You beat ${formatTime(friend.seconds)}` : ` · ${formatTime(friend.seconds)} still stands`;
+    set("cause", line);
+    set("title", run.finished ? (daily ? "Route flown" : "Tour done") : "Flight over");
+    set("run-time", run.finished ? formatTime(time) : "No finish", run.finished ? "Your time" : formatTime(time));
+    set("run-best", best ? formatTime(best) : "None yet", "Best");
+    if (daily) {
+      set("run-target", friend && friend.city === city.data.id ? formatTime(friend.seconds) : `${run.missed}`, friend && friend.city === city.data.id ? "To beat" : "Missed");
+      set("run-progress", `${run.done}/${DAILY_RINGS}`, "Rings");
+    } else {
+      set("run-target", formatTime(run.par), "Par");
+      set("run-progress", `${run.stop}/${run.stops.length}`, "Photos");
+    }
+    const stampsEl = over.querySelector<HTMLElement>('[data-over="stamps"]');
+    if (stampsEl) stampsEl.textContent = daily ? `${city.data.name} · ${utcDay()} · the same rings for everyone today` : `${run.mission?.title ?? ""}: ${run.stops.map((s) => s.name).join(" → ")}`;
+    over.dataset.finished = String(run.finished);
+    over.hidden = false;
+    over.querySelector<HTMLButtonElement>("[data-sky-relaunch]")?.focus();
+    say(`${line}. ${run.finished ? `Time ${formatTime(time)}.` : ""} Press R or Space to fly again.`);
+  }
+
+  async function shareTime() {
+    if (!city || run.kind !== "daily" || !run.finished) return;
+    const time = flightTime + run.penalty;
+    const link = shareLink(location.href, city.data.id, utcDay(), time);
+    const text = `I flew today's ${city.data.name} route in ${formatTime(time)}. Can you beat it?`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Paper plane: today's route", text, url: link });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text} ${link}`);
+      flash("Link copied");
+      say("Link copied. Send it to a friend.");
+    } catch {
+      /* the share sheet was closed */
+    }
+  }
+
   async function setCity(id: CityId) {
     current = id;
     root.dataset.city = id;
@@ -617,12 +855,18 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       if (current !== id) return;
       city = next;
       flightStart = null;
+      skyRoofNow = null;
+      skyRoof = skylineRoofs(options.base, id, next.groundAt).catch(() => null);
+      void skyRoof.then((f) => {
+        if (current === id) skyRoofNow = f;
+      });
       chosenStart = null;
       minimap.load(id);
       buildPhysics();
       // The live sky starts with the city's own weather when it comes quickly; otherwise clear, and it follows.
       weather = pick === "live" ? await Promise.race([liveWeather(id), new Promise<null>((r) => setTimeout(() => r(null), 1200))]) : null;
       if (current !== id) return;
+      applyWind();
       await buildScene();
       if (current !== id) return;
       if (pick === "live" && !weather) refreshSky();
@@ -633,6 +877,8 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       root.classList.remove("is-loading");
       root.classList.add("is-ready");
       say(`Flying over ${next.data.name}.`);
+      syncDailyButton();
+      if (missionsEl && !missionsEl.hidden) showMissions(true);
       render();
       start();
     } catch {
@@ -716,11 +962,33 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       return;
     }
     if (mode === "attract") autopilot(glider, city, pilotState);
-    else readInput();
+    else {
+      if (autofly) {
+        // Debug only: a stick that aims at the next ring (or photo stop), boosting when below its line.
+        const p = glider.body.position;
+        const g = gates[0]?.gate;
+        const stop = run.kind === "mission" ? run.stops[run.stop] : undefined;
+        const safe = (x: number, z: number) => city!.roofAt(x, z, 260) + 70;
+        const off = stop ? Math.hypot(stop.x - p.x, stop.z - p.z) || 1 : 1;
+        const to = stop ? { x: stop.x + ((stop.z - p.z) / off) * (stop.radius + 70), z: stop.z - ((stop.x - p.x) / off) * (stop.radius + 70), y: Math.max(city.groundAt(stop.x, stop.z) + stop.height + 150, safe(p.x + glider.body.velocity.x * 4, p.z + glider.body.velocity.z * 4)) } : g ? { x: g.x, y: g.kind === "climb" ? g.y + 40 : g.y, z: g.z } : null;
+        stick.active = !!to;
+        if (to) {
+          const dist = Math.hypot(to.x - p.x, to.z - p.z);
+          const err = Math.atan2(Math.sin(Math.atan2(to.x - p.x, -(to.z - p.z)) - Math.atan2(glider.body.velocity.x, -glider.body.velocity.z)), Math.cos(Math.atan2(to.x - p.x, -(to.z - p.z)) - Math.atan2(glider.body.velocity.x, -glider.body.velocity.z)));
+          const want = Math.atan2(to.y - p.y, Math.max(30, dist));
+          stick.x = clamp(err * 1.8, -1, 1);
+          stick.y = -clamp((want + 0.06) * 5, -1, 1);
+          boostHeld = want > -0.05 && dist > 40;
+        }
+      }
+      readInput();
+    }
     prev.set(glider.body.position.x, glider.body.position.y, glider.body.position.z);
     world.step(dt);
     flightTime += dt;
     const p = glider.body.position;
+    // The ghost of this run, ten frames a second, kept if it turns out a best.
+    if (mode === "play" && timed()) while (run.frames.length / 7 <= flightTime * GHOST_HZ) recordFrame(run.frames, p, glider.body.quaternion);
     distance += Math.hypot(p.x - prev.x, p.z - prev.z);
     // Collisions: the nose and both wing tips against real footprints, then the ground.
     syncPlane();
@@ -752,14 +1020,29 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
           addToPassport(city.data.id, lm.name);
           const pts = 250 * multiplier();
           ringPoints += pts;
-          clock += 4;
+          if (!timed()) clock += 4;
           boost = Math.min(1, boost + 0.25);
           sound?.ring(true);
           bursts.emit(plane.position, tmpN.set(0, 1, 0), 6, 0xffd25a, 120);
           kick = 1;
-          flash(`✉ Postcard: ${lm.name}  +${pts}  +4s`, "postcard");
+          if (run.kind !== "mission") flash(timed() ? `✉ Postcard: ${lm.name}` : `✉ Postcard: ${lm.name}  +${pts}  +4s`, "postcard");
           say(`Postcard stamped: ${lm.name}.`);
         }
+      }
+      // A mission's photo stop: close by the place, not high above it.
+      const stop = run.kind === "mission" ? run.stops[run.stop] : undefined;
+      if (stop && atStop(stop, p.x, p.z, p.y - city.groundAt(stop.x, stop.z))) {
+        run.splits.push(flightTime);
+        run.stop++;
+        const ghostSplit = run.ghost?.splits[run.stop - 1];
+        sound?.ring(true);
+        bursts.emit(plane.position, tmpN.set(0, 1, 0), 8, 0xffffff, 140);
+        kick = 1;
+        flash(`📷 ${stop.name}  ${formatTime(flightTime + run.penalty)}${ghostSplit !== undefined ? `  ${formatDelta(flightTime - ghostSplit)}` : ""}`, "postcard");
+        say(`Photo stop: ${stop.name}.`);
+        if (run.stop >= run.stops.length) return finish();
+        // Rings now lead to the next stop.
+        restartCourse();
       }
       if (skimCooldown <= 0 && p.y > city.groundAt(p.x, p.z) + 12 && city.roofAt(p.x, p.z, 14) > p.y + 4) {
         skimCooldown = 2.5;
@@ -770,10 +1053,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         flash(`Close shave! +${pts}`);
       }
     }
-    clock -= dt;
-    if (clock <= 0) {
-      clock = 0;
-      return crash("Out of time");
+    if (timed()) {
+      clock = flightTime + run.penalty;
+      if (flightTime > RUN_LIMIT) return crash("Out of time");
+    } else {
+      clock -= dt;
+      if (clock <= 0) {
+        clock = 0;
+        return crash("Out of time");
+      }
     }
     const head = gates[0];
     if (!head) return;
@@ -790,6 +1078,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       } else if (pick.kind === "lift") {
         gust = 3.5;
         flash("Updraft!");
+      } else if (timed()) {
+        run.penalty -= ORB_CREDIT;
+        flash(`−${ORB_CREDIT}s`);
       } else {
         clock += 5;
         flash("+5s");
@@ -817,7 +1108,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       combo++;
       comboTimer = COMBO_WINDOW;
       const extra = (perfect ? 2 : 0) + (fast ? 3 : 0);
-      clock += head.gate.bonus + extra;
+      if (!timed()) clock += head.gate.bonus + extra;
       ringPoints += (100 + (perfect ? 50 : 0) + (fast ? 200 : 0)) * multiplier();
       boost = Math.min(1, boost + (perfect ? 0.3 : 0.15));
       // A lift ring is a gift of height: a strong updraft for six seconds (~40 m).
@@ -826,12 +1117,52 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       bursts.emit(head.mesh.position, tmpN.set(head.gate.nx, head.gate.ny, head.gate.nz), head.gate.radius, perfect || fast ? 0xffd25a : head.gate.kind === "climb" || head.gate.kind === "lift" ? 0x7cf0b8 : 0xff6a30, perfect || fast ? 140 : 90);
       kick = perfect ? 1 : 0.6;
       const label = head.gate.kind === "lift" ? "Updraft! " : head.gate.kind === "speed" ? (fast ? `Speed ${Math.round(kmh)} km/h! ` : `Too slow (${SPEED_RING_KMH}+ km/h) `) : perfect ? "Perfect! " : "";
-      if (cleanBonus) say(`${streak} rings without a miss. Clean run bonus, 150 points.`);
-      flash(`${cleanBonus ? `${streak} clean! +150 pts  ` : ""}${label}+${head.gate.bonus + extra}s${multiplier() > 1 ? `  ×${multiplier()}` : ""}`);
+      if (run.kind === "daily") {
+        run.done++;
+        run.splits.push(flightTime);
+        const ghostSplit = run.ghost?.splits[run.done - 1];
+        flash(`${label}Ring ${run.done}/${DAILY_RINGS}${ghostSplit !== undefined ? `  ${formatDelta(flightTime + run.penalty - ghostSplit)}` : ""}`);
+      } else if (run.kind === "mission") {
+        run.penalty -= 1;
+        flash(`${label}−1s`);
+      } else {
+        if (cleanBonus) say(`${streak} rings without a miss. Clean run bonus, 150 points.`);
+        flash(`${cleanBonus ? `${streak} clean! +150 pts  ` : ""}${label}+${head.gate.bonus + extra}s${multiplier() > 1 ? `  ×${multiplier()}` : ""}`);
+      }
       dropGate(head);
       gates.shift();
       fillGates();
       lowTime = 0;
+      if (run.kind === "daily" && run.done >= DAILY_RINGS) return finish();
+    } else if (run.kind === "daily" && (result === "missed" || (strayed && elapsed - lastSkip > 5))) {
+      // The daily route never changes: a missed ring costs time and the course goes on.
+      sound?.miss();
+      streak = 0;
+      combo = 0;
+      lastSkip = elapsed;
+      run.done++;
+      run.missed++;
+      run.penalty += MISS_PENALTY;
+      run.splits.push(flightTime);
+      flash(`${result === "missed" ? "Missed" : "Lost the ring"}  +${MISS_PENALTY}s`, "bad");
+      dropGate(head);
+      gates.shift();
+      fillGates();
+      lowTime = 0;
+      if (run.done >= DAILY_RINGS) return finish();
+    } else if (run.kind === "daily" && tooLow) {
+      // Sunk below the daily route: it never changes, so a rescue updraft lifts the
+      // plane back toward it, for a few seconds on the clock.
+      run.penalty += 3;
+      gust = Math.max(gust, 6);
+      lowTime = -3; // give the lift time to work before asking again
+      sound?.pickup("lift");
+      flash("Rescue updraft  +3s", "bad");
+    } else if (run.kind === "mission" && (result === "missed" || strayed || tooLow)) {
+      // A mission's rings only show the way: a fresh line from here to the stop.
+      if (result === "missed") flash("Missed the ring", "bad");
+      lowTime = 0;
+      restartCourse();
     } else if (result === "missed" || strayed || tooLow) {
       sound?.miss();
       streak = 0;
@@ -940,12 +1271,14 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const screen = new THREE.Vector3();
   function updatePointer() {
     const head = gates[0];
-    if (!pointer || !head || mode !== "play" || crashed) {
+    const stop = run.kind === "mission" ? run.stops[run.stop] : undefined;
+    if (!pointer || (!head && !stop) || mode !== "play" || crashed) {
       if (pointer) pointer.hidden = true;
       return;
     }
     pointer.hidden = false;
-    screen.set(head.gate.x, head.gate.y, head.gate.z).project(camera);
+    const target = stop && city ? { x: stop.x, y: city.groundAt(stop.x, stop.z) + Math.min(stop.height, 160) * 0.6, z: stop.z } : head!.gate;
+    screen.set(target.x, target.y, target.z).project(camera);
     const behind = screen.z > 1;
     let x = screen.x;
     let y = screen.y;
@@ -966,9 +1299,14 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     pointer.style.transform = `translate(${((x + 1) / 2) * w}px, ${((1 - y) / 2) * h}px)`;
     pointer.style.setProperty("--angle", `${angle}rad`);
     const p = glider.body.position;
-    const metres = Math.hypot(head.gate.x - p.x, head.gate.y - p.y, head.gate.z - p.z);
-    if (pointerDistance) pointerDistance.textContent = head.gate.kind === "climb" ? `Climb to ${Math.round(head.gate.y)} m` : `${Math.round(metres)} m`;
-    pointer.dataset.kind = head.gate.kind;
+    const metres = Math.hypot(target.x - p.x, target.y - p.y, target.z - p.z);
+    if (stop) {
+      if (pointerDistance) pointerDistance.textContent = `📷 ${stop.name} · ${metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`}`;
+      pointer.dataset.kind = "photo";
+      return;
+    }
+    if (pointerDistance) pointerDistance.textContent = head!.gate.kind === "climb" ? `Climb to ${Math.round(head!.gate.y)} m` : `${Math.round(metres)} m`;
+    pointer.dataset.kind = head!.gate.kind;
   }
 
   function updateHud() {
@@ -977,10 +1315,13 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       const el = hud.get(name);
       if (el && el.textContent !== text) el.textContent = text;
     };
-    set("time", `${Math.ceil(clock)}`);
+    set("time", timed() ? formatTime(clock) : `${Math.ceil(clock)}`);
     set("score", `${score()}`);
-    set("rings", `${ringsPassed}`);
-    const clean = flightStreak >= streakTarget ? `Best ${flightStreak} clean` : `Clean ${streak}/${streakTarget}`;
+    const ringsLabel = hud.get("rings")?.previousElementSibling;
+    const ringsWord = run.kind === "mission" ? "Photos" : "Rings";
+    if (ringsLabel && ringsLabel.textContent !== ringsWord) ringsLabel.textContent = ringsWord;
+    set("rings", run.kind === "daily" ? `${run.done}/${DAILY_RINGS}` : run.kind === "mission" ? `${run.stop}/${run.stops.length}` : `${ringsPassed}`);
+    const clean = run.kind === "daily" ? `${run.missed} missed` : run.kind === "mission" ? "taken" : flightStreak >= streakTarget ? `Best ${flightStreak} clean` : `Clean ${streak}/${streakTarget}`;
     if (streakUnit && streakUnit.textContent !== clean) streakUnit.textContent = clean;
     const holding = countdown > 0;
     set("speed", `${holding ? 72 : Math.round(t.airspeed * 3.6)}`);
@@ -990,7 +1331,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     set("vario", `${t.vario >= 0 ? "+" : "−"}${Math.abs(t.vario).toFixed(1)}`);
     root.classList.toggle("is-rising", t.vario - t.airVy > 1 && !crashed && countdown <= 0);
     root.classList.toggle("is-stalling", t.stalled && !crashed);
-    root.classList.toggle("is-hurry", mode === "play" && clock < 10 && !crashed);
+    root.classList.toggle("is-hurry", mode === "play" && !timed() && clock < 10 && !crashed);
     root.classList.toggle("is-boosting", boosting && !crashed);
     root.classList.toggle("is-gusting", gust > 0 && !crashed);
     const charge = boost.toFixed(3);
@@ -1001,6 +1342,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (coach && coach.classList.contains("is-shown") && elapsed > coachUntil) coach.classList.remove("is-shown");
     // Hints for a first flight.
     if (mode === "play" && countdown <= 0 && !crashed) {
+      if (flightTime > 9 && flightTime < 14 && pick === "live" && breezeFrom(weather) && city) hint("wind", `Today's real wind over ${city.data.name}: ${windWords()}. Headwinds slow you, tailwinds carry you.`);
+      if (run.kind === "daily" && flightTime > 0.3 && flightTime < 6) hint("daily", `Today's route: ${DAILY_RINGS} rings, the same for everyone. A missed ring adds ${MISS_PENALTY} seconds.${run.ghost ? " The see-through plane is your best run." : ""}`, 5.5);
+      if (run.kind === "mission" && flightTime > 0.3 && flightTime < 6) hint(`mission-${run.mission?.id}`, `Photo stops: ${run.stops.map((s) => s.name).join(" → ")}. Fly close past each one.`, 6);
       if (flightTime > 0.3 && flightTime < 6) hint("steer", touchFirst ? "Drag anywhere to steer. Follow the arrow to the next ring." : "Steer with the arrow keys or the mouse. Follow the arrow to the next ring.");
       else if (flightTime > 7 && ringsPassed >= 1) hint("boost", touchFirst ? "Hold the Boost button for a burst of speed." : "Hold Space for a burst of speed. The bar under the clock shows what is left.");
       if (flightTime > 6 && gates[0]?.gate.kind === "speed") hint("speed", "Gold ring: cross it above 110 km/h. Boost into it!");
@@ -1008,6 +1352,19 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       if (flightTime > 6 && gates[0]?.gate.kind === "climb") hint("climb", "Mint ring: circle inside the rising air to climb, then fly through.");
     }
     set("combo", `×${multiplier()}`);
+    if (city) {
+      // The wind against the nose: up is a tailwind, down a headwind.
+      const b = city.breeze;
+      const kmh = Math.round(Math.hypot(b.x, b.z) * 3.6);
+      const v = glider.body.velocity;
+      const rel = Math.atan2(b.x, -b.z) - Math.atan2(v.x, -v.z);
+      const octant = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
+      set("wind", kmh < 1 ? "Calm" : `${"↑↗→↘↓↙←↖"[octant]} ${kmh}`);
+      const side = octant === 0 || octant === 1 || octant === 7 ? "tailwind" : octant >= 3 && octant <= 5 ? "headwind" : "crosswind";
+      const unit = hud.get("wind")?.nextElementSibling;
+      const label = kmh < 1 ? "" : `km/h ${side}`;
+      if (unit && unit.textContent !== label) unit.textContent = label;
+    }
     if (count) {
       const n = Math.ceil(countdown);
       const text = countdown > 0 ? String(n) : countdown > -0.6 && mode === "play" && flightTime < 0.8 ? "Fly!" : "";
@@ -1053,7 +1410,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       return;
     }
     last = now;
-    acc += Math.min(raw, 0.05);
+    acc += Math.min(raw, 0.05) * warp;
     while (acc >= STEP) {
       prevPos.set(glider.body.position.x, glider.body.position.y, glider.body.position.z);
       prevQuat.set(glider.body.quaternion.x, glider.body.quaternion.y, glider.body.quaternion.z, glider.body.quaternion.w);
@@ -1070,6 +1427,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       plane.quaternion.copy(prevQuat.slerp(plane.quaternion, t));
     }
     if (!crashed && countdown <= 0) updateTrails();
+    ghostPlane.visible = mode === "play" && timed() && !!run.ghost && !crashed && ghostAt(run.ghost, countdown > 0 ? 0 : flightTime + acc, ghostPlane.position, ghostPlane.quaternion);
     updateCamera(false, Math.min(raw, 0.1));
     // Debug views stream around the near part of the frame, as play does around the plane.
     if (pin) built?.updateStream(pin.pos.x + (pin.look.x - pin.pos.x) * 0.3, pin.pos.z + (pin.look.z - pin.pos.z) * 0.3);
@@ -1171,9 +1529,22 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     const last = stored(lastKey) - 1;
     let pick = Math.floor(Math.random() * starts.length);
     if (pick === last && starts.length > 1) pick = (pick + 1 + Math.floor(Math.random() * (starts.length - 1))) % starts.length;
-    if (!chosenStart) stored(lastKey, pick + 1);
-    const start = { ...starts[pick] };
-    if (chosenStart) {
+    // A timed run starts where it always does: the day's spot, or the mission's run-in.
+    setupRun(city);
+    if (run.kind === "daily") {
+      const roofs = await skyRoof;
+      if (ticket !== preparing) return;
+      skyRoofNow = roofs;
+    }
+    const free = run.kind === "free";
+    if (free && !chosenStart) stored(lastKey, pick + 1);
+    const start = { ...starts[run.kind === "daily" ? run.seed % starts.length : pick] };
+    if (run.kind === "mission") {
+      const m = missionStart(run.stops);
+      const above = starts[0].y - city.groundAt(starts[0].x, starts[0].z);
+      Object.assign(start, { x: m.x, z: m.z, heading: m.heading, y: above + city.groundAt(m.x, m.z), name: run.mission?.title });
+    }
+    if (free && chosenStart) {
       // The reader's own spot: face the nearest landmark or postcard worth flying to.
       const { x, z, name } = chosenStart;
       const targets = [...city.landmarks, ...(city.index.postcards ?? [])].filter((p) => Math.hypot(p.x - x, p.z - z) > 700);
@@ -1185,7 +1556,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     await world.prepare(start.x, start.z, show);
     if (ticket !== preparing || world !== built) return;
     // Tiles there are loaded now: start well clear of the nearby roofs.
-    start.y = Math.max(start.y, city.roofAt(start.x, start.z, 300) + 70);
+    start.y = Math.max(start.y, courseCity(city).roofAt(start.x, start.z, 300) + 70);
     flightStart = start;
     launch();
     show(1);
@@ -1265,6 +1636,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       boostHeld = false;
       updateHud();
       say("");
+      syncDailyButton();
     }
     requestAnimationFrame(resize);
     start();
@@ -1363,13 +1735,12 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
         say(skyWords());
       }
     }
-    if (target.hasAttribute("data-sky-play")) {
-      // Show the progress bar first, then do the heavy switch once it has painted.
-      root.classList.add("is-preparing");
-      progressBar?.style.setProperty("--progress", "0.04");
-      if (progressLabel && city) progressLabel.textContent = `Preparing ${city.data.name}…`;
-      requestAnimationFrame(() => setTimeout(() => setMode("play"), 0));
-    }
+    if (target.hasAttribute("data-sky-play")) begin({ kind: "free" });
+    if (target.dataset.skyRun) begin({ kind: target.dataset.skyRun === "daily" ? "daily" : "free" });
+    if (target.dataset.skyMission) begin({ kind: "mission", mission: target.dataset.skyMission });
+    if (target.hasAttribute("data-sky-missions-open")) showMissions(true);
+    if (target.hasAttribute("data-sky-missions-close")) showMissions(false);
+    if (target.hasAttribute("data-sky-share")) void shareTime();
     if (target.hasAttribute("data-sky-exit")) setMode("attract");
     if (target.hasAttribute("data-sky-relaunch")) relaunch();
     if (target.hasAttribute("data-sky-sound")) toggleSound();
@@ -1380,6 +1751,62 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       say(assisted ? "Assist on: up climbs, down dives, let go to level out." : "Assist off: the stick moves the elevons directly.");
     }
   };
+  /** Start a flight of this kind: from the page, behind the progress bar; in play, straight away. */
+  function begin(choice: { kind: RunKind; mission?: string }) {
+    runChoice = choice;
+    showMissions(false);
+    if (mode === "play") {
+      relaunch();
+      return;
+    }
+    // Show the progress bar first, then do the heavy switch once it has painted.
+    root.classList.add("is-preparing");
+    progressBar?.style.setProperty("--progress", "0.04");
+    if (progressLabel && city) progressLabel.textContent = `Preparing ${city.data.name}…`;
+    requestAnimationFrame(() => setTimeout(() => setMode("play"), 0));
+  }
+
+  const missionsEl = q("[data-sky-missions]");
+  function showMissions(open: boolean) {
+    if (!missionsEl) return;
+    missionsEl.hidden = !open;
+    if (!open || !city) return;
+    const list = missionsEl.querySelector("[data-sky-mission-list]");
+    if (!list) return;
+    list.replaceChildren(
+      ...missionsFor(city.data.id).map((m) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.skyMission = m.id;
+        const stops = missionStops(m, placesOf(city!));
+        const best = bestTime(runKey("mission", city!.data.id, m.id));
+        const title = document.createElement("strong");
+        title.textContent = m.title;
+        const route = document.createElement("span");
+        route.className = "mono";
+        route.textContent = m.stops.join(" → ");
+        const time = document.createElement("span");
+        time.className = "mono sky-mission-time";
+        time.textContent = best ? `Best ${formatTime(best)}` : stops ? `Par ${formatTime(parTime(stops, missionStart(stops)))}` : "";
+        b.append(title, route, time);
+        b.disabled = !stops;
+        return b;
+      }),
+    );
+    missionsEl.querySelector<HTMLButtonElement>("[data-sky-mission]")?.focus();
+  }
+
+  /** The daily-route button: a friend's time to beat, or your own best today. */
+  function syncDailyButton() {
+    const tag = root.querySelector<HTMLElement>("[data-sky-beat]");
+    if (!tag) return;
+    const id = city?.data.id ?? current;
+    const mine = bestTime(runKey("daily", id, utcDay()));
+    const text = friend && friend.city === id ? `Beat ${formatTime(friend.seconds)}` : mine ? `Best ${formatTime(mine)}` : "";
+    tag.textContent = text;
+    tag.hidden = !text;
+  }
+
   const liveLabel = () => {
     const id = city?.data.id ?? current;
     const temp = weather && Number.isFinite(weather.tempC) ? ` · ${Math.round(weather.tempC)}°` : "";
@@ -1458,6 +1885,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     applySky();
   }
   function applySky() {
+    applyWind();
     sky = skyFor(pick, city?.data.id ?? current, pick === "live" ? weather : null);
     night = sky.night;
     theme();
@@ -1520,6 +1948,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
           countdown = 0;
           glider.launch(px, py + 400, pz, 0, 0);
         },
+        run: () => ({ ...run, frames: run.frames.length, ghost: run.ghost ? { time: run.ghost.time, frames: run.ghost.frames.length / 7 } : null, flightTime, clock, crashed: !!crashed, gates: gates.map((g) => ({ x: Math.round(g.gate.x), y: Math.round(g.gate.y), z: Math.round(g.gate.z), kind: g.gate.kind })) }),
+        begin: (kind: RunKind, mission?: string) => begin({ kind, mission }),
+        autofly: (on: boolean) => {
+          autofly = on;
+        },
+        ghost: () => ({ visible: ghostPlane.visible, at: ghostPlane.position.toArray().map(Math.round), plane: plane.position.toArray().map(Math.round), has: !!run.ghost, timed: timed(), mode }),
+        warp: (n: number) => {
+          warp = Math.max(1, Math.min(40, n));
+        },
         unpin: () => {
           pin = null;
           plane.visible = true;
@@ -1533,6 +1970,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     });
   }
 
+  if (friend) current = friend.city;
   void setCity(current);
 
   return {

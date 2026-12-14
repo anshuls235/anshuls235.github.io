@@ -859,7 +859,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   geo.setAttribute("meta", new THREE.BufferAttribute(meta, 3));
   geo.setIndex(index);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40000);
-  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 } };
+  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: new THREE.Vector2(hx * 2 + 9000, hz * 2 + 9000) } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -870,12 +870,17 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       attribute vec3 meta;
       uniform float uCover;
       uniform float uGrey;
+      uniform vec2 uDrift;
+      uniform vec2 uSpan;
       varying vec2 vUv;
       varying vec3 vWP;
       varying float vFade;
       varying float vCrown;
       void main() {
-        vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
+        // The cloud deck drifts with the wind and wraps round the map; the caps over thermals stay put.
+        vec3 at = position;
+        if (meta.z >= 0.0) at.xz = mod(at.xz + uDrift + uSpan * 0.5, uSpan) - uSpan * 0.5;
+        vec4 mv = viewMatrix * modelMatrix * vec4(at, 1.0);
         // Clouds beyond today's cover shrink away; under a grey sky they spread out.
         float out_ = meta.z < 0.0 ? 1.0 : 1.0 - smoothstep(uCover - 0.05, uCover, meta.z);
         float size = meta.x * out_ * (1.0 + 0.5 * uGrey);
@@ -928,6 +933,11 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   const tmp = new THREE.Color();
   return {
     mesh,
+    /** Carries the cloud deck downwind (a little faster than life, so it reads). */
+    drift(dt: number) {
+      uniforms.uDrift.value.x = (uniforms.uDrift.value.x + city.breeze.x * dt * 2) % uniforms.uSpan.value.x;
+      uniforms.uDrift.value.y = (uniforms.uDrift.value.y + city.breeze.z * dt * 2) % uniforms.uSpan.value.y;
+    },
     /** cover 0…1, low: sun near the horizon 0…1. */
     setSky(cover: number, low: number, isNight: boolean) {
       uniforms.uCover.value = 0.35 + 0.66 * cover;
@@ -1057,6 +1067,8 @@ function thermalTracers(city: City, atmo: Atmosphere) {
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false; // Positions are displaced to their city's columns in the shader.
   points.visible = false;
+  // The columns lean with the wind of the moment (live wind can change it).
+  points.onBeforeRender = () => mat.uniforms.uBreeze.value.set(city.breeze.x, city.breeze.z);
   return { points, dispose() { geo.dispose(); mat.dispose(); } };
 }
 
@@ -1892,6 +1904,7 @@ export async function buildWorld(
       lastMove = now;
       traffic?.update(dt, cam.position.x, cam.position.y, cam.position.z);
       boats?.update(dt, cam.position.x, cam.position.z);
+      clouds.drift(dt);
       if (night) {
         // Even on phones the city needs a single-sample target: the canvas used
         // for direct daylight rendering has MSAA. Only the final quad touches it.

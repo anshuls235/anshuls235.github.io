@@ -244,7 +244,7 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, 
       half: index.half,
       attribution: index.attribution,
     },
-    breeze: BREEZE[index.id],
+    breeze: { ...BREEZE[index.id] }, // live wind may replace it, so each city keeps its own copy
     thermals: index.thermals.map((t) => ({ ...t, base: groundAt(t.x, t.z) })),
     obstacles,
     landmarks: index.landmarks,

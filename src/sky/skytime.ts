@@ -16,6 +16,9 @@ export interface Weather {
   rain: number;
   tempC: number;
   label: string;
+  /** Wind at 10 m: speed in km/h and the compass bearing it blows from (0 north, 90 east). */
+  windKmh?: number;
+  windFrom?: number;
 }
 
 export interface SkyState {
@@ -113,7 +116,7 @@ export function liveWeather(city: CityId): Promise<Weather | null> {
   const running = inflight.get(city);
   if (running) return running;
   const { lat, lon } = CITY_PLACE[city];
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,cloud_cover,visibility,precipitation&timezone=auto`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,cloud_cover,visibility,precipitation,wind_speed_10m,wind_direction_10m&timezone=auto`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   const job = fetch(url, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" })
@@ -129,6 +132,8 @@ export function liveWeather(city: CityId): Promise<Weather | null> {
         rain: Math.max(0, c.precipitation ?? 0),
         tempC: c.temperature_2m ?? NaN,
         label: describe(c.weather_code, cloud),
+        windKmh: Number.isFinite(c.wind_speed_10m) ? c.wind_speed_10m : undefined,
+        windFrom: Number.isFinite(c.wind_direction_10m) ? c.wind_direction_10m : undefined,
       };
       return weather;
     })
@@ -141,4 +146,22 @@ export function liveWeather(city: CityId): Promise<Weather | null> {
     });
   inflight.set(city, job);
   return job;
+}
+
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+/** "NW" for a wind from 315°. */
+export function compass(from: number) {
+  return POINTS[Math.round((((from % 360) + 360) % 360) / 45) % 8];
+}
+
+/**
+ * The breeze the plane flies in, from today's real wind: the 10 m reading picks
+ * up a little with height, and stays within what a paper plane can fly against.
+ * North is -z and east is +x in the game, and the wind blows away from where it comes from.
+ */
+export function breezeFrom(weather: Weather | null): { x: number; z: number } | null {
+  if (!weather || !Number.isFinite(weather.windKmh) || !Number.isFinite(weather.windFrom)) return null;
+  const speed = Math.min(9, (weather.windKmh! / 3.6) * 1.25);
+  const to = ((weather.windFrom! + 180) * Math.PI) / 180;
+  return { x: Math.sin(to) * speed, z: -Math.cos(to) * speed };
 }
