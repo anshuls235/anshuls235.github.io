@@ -36,6 +36,8 @@ export interface City {
   /** The land's height here (0 where the city has no ground grid). */
   groundAt(x: number, z: number): number;
   ground: GroundGrid | null;
+  /** The city's bridge network file (bridges.bin), when it has one. */
+  bridges: ArrayBuffer | null;
   hits(x: number, y: number, z: number): boolean;
   /** The highest roof within reach, as a world height (never below the ground here). */
   roofAt(x: number, z: number, radius: number): number;
@@ -73,7 +75,7 @@ const CELL = 50;
 // Pack signed 16-bit integer grid coords into a single 32-bit SMI (zero string GC!)
 const packKey = (a: number, b: number) => (((a + 16384) & 0x7fff) << 15) | ((b + 16384) & 0x7fff);
 
-export function prepareCity(index: CityIndex, ground: GroundGrid | null = null): City {
+export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, bridges: ArrayBuffer | null = null): City {
   const groundAt = (x: number, z: number) => sampleGround(ground, x, z);
   const lmBase = index.landmarks.map((lm) => groundAt(lm.x, lm.z));
   // The autopilot's legs were planned over flat ground: lift each by the highest land under it.
@@ -255,6 +257,7 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null):
     hasTile,
     groundAt,
     ground,
+    bridges,
     hits,
     roofAt,
     isWater,

@@ -4,7 +4,7 @@
 // per tile (eliminating road/park/water Z-fighting and cutting draw calls & triangles by >60%).
 import { TILE_ROADS_TAGGED, type CityId, type DecodedTile, type TileRoad } from "./tileformat";
 import { groundAt, groundUnder, type GroundGrid } from "./ground";
-import { buildBridges } from "./bridges";
+import { buildBridges, type BridgeNetIndex } from "./bridges";
 
 export type TileLod = 0 | 1 | 2;
 
@@ -1027,6 +1027,7 @@ export function buildTileGeometry(
   sea: SeaMaskInfo | null = null,
   quality = 2,
   ground: GroundGrid | null = null,
+  bridgeNet: BridgeNetIndex | null = null,
 ): BuiltTileData {
   const out: BuiltTileData = { tx: tile.tx, tz: tile.tz, lod };
   const wet = waterTest(tile, sea);
@@ -1065,7 +1066,7 @@ export function buildTileGeometry(
   }
 
   // ---------- Road bridges: 3D decks over the water and the streets below ----------
-  const bridges = buildBridges(tile, cityId, lod, tileSize, wet, ground);
+  const bridges = buildBridges(tile, cityId, lod, tileSize, wet, ground, bridgeNet);
   if (bridges) out.bridges = { pos: bridges.pos, color: bridges.color, glow: bridges.glow };
 
   // ---------- Street lamps: both kerbs of main roads, one side of side streets ----------

@@ -4,6 +4,9 @@
 // older tiles fall back to the spans where a road crosses water in the map data.
 import { groundAt, type GroundGrid } from "./ground";
 import { TILE_ROADS_TAGGED, type CityId, type DecodedTile, type TileRoad } from "./tileformat";
+import { bridgeRuns, decodeBridgeNet, deckHeight, type BridgeNet } from "./bridgenet";
+
+export { deckHeight };
 
 export interface BridgeBuffers {
   pos: Float32Array;
@@ -26,12 +29,6 @@ const PALETTE: Record<CityId, { side: Rgb; top: Rgb; under: Rgb; pier: Rgb }> = 
 };
 const ASPHALT: Rgb = lin(0x3b3d42);
 const DASH: Rgb = lin(0xe6dfc8);
-
-/** Deck height above the ground for a bridge on an OSM layer, or for an untagged water crossing. */
-export function deckHeight(level: number, kind: number): number {
-  if (level > 0) return 8.5 + 6 * (Math.min(6, level) - 1);
-  return kind === 2 ? 9.5 : kind === 1 ? 8 : 6;
-}
 
 interface Piece {
   pts: number[];
@@ -175,27 +172,53 @@ export function bridgePieces(
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** Builds the deck, parapets, piers and lane marks of every piece, plus its lamps. */
 const ZERO4 = [0, 0, 0, 0];
 const ONE4 = [1, 1, 1, 1];
 
-export function buildBridges(
-  tile: DecodedTile,
-  cityId: CityId,
-  lod: number,
-  tileSize: number,
-  wet: (x: number, z: number) => boolean,
-  ground: GroundGrid | null,
-): BridgeBuffers | null {
-  const pieces = bridgePieces(tile, tileSize, wet, lod);
-  if (!pieces.length) return null;
+/** One stretch of deck, point by point, ready to draw. */
+interface Strip {
+  /** Flat [x, z, ...]. */
+  s: number[];
+  /** Road surface height (world). */
+  y: number[];
+  /** Height of the road surface above the ground. */
+  lift: number[];
+  /** Half width to the outer face. */
+  hw: number[];
+  /** Distance along the whole bridge (so piers, lamps and marks line up across tiles). */
+  dist: number[];
+  /** Mitred sideways normals. */
+  nx: number[];
+  nz: number[];
+  kind: number;
+  capStart: boolean;
+  capEnd: boolean;
+}
+
+/** Mitred sideways normals at each point of a flat [x, z] line, so bends close without gaps. */
+function mitres(s: number[], prev?: [number, number], next?: [number, number]) {
+  const n = s.length >> 1;
+  const nx = new Array<number>(n), nz = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    let ax = 0, az = 0;
+    const back = i > 0 ? [s[i * 2 - 2], s[i * 2 - 1]] : prev;
+    const fwd = i < n - 1 ? [s[i * 2 + 2], s[i * 2 + 3]] : next;
+    if (back) { const dx = s[i * 2] - back[0], dz = s[i * 2 + 1] - back[1], l = Math.hypot(dx, dz) || 1; ax += -dz / l; az += dx / l; }
+    if (fwd) { const dx = fwd[0] - s[i * 2], dz = fwd[1] - s[i * 2 + 1], l = Math.hypot(dx, dz) || 1; ax += -dz / l; az += dx / l; }
+    const l = Math.hypot(ax, az) || 1;
+    nx[i] = ax / l;
+    nz[i] = az / l;
+  }
+  return { nx, nz };
+}
+
+/** Accumulates the triangles, colours, glow and lamps of a tile's decks. */
+function stripBuilder(cityId: CityId, lod: number, ground: GroundGrid | null) {
   const pal = PALETTE[cityId];
   const pos: number[] = [];
   const col: number[] = [];
-  const lamps: number[] = [];
-  // Night glow per vertex: 0 on concrete, up to 1 on the lamp-lit road surface.
   const glow: number[] = [];
-
+  const lamps: number[] = [];
   // One triangle pair, wound so its face points along `out`.
   const quad = (a: number[], b: number[], c: number[], d: number[], out: number[], c3: Rgb, gl: number[] = ZERO4) => {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
@@ -210,7 +233,217 @@ export function buildBridges(
       glow.push(gl[gi[k]]);
     }
   };
+  const wall = 0.95;
+  const full = lod === 0;
 
+  const emit = (st: Strip) => {
+    const { s, y, lift, hw, dist, nx, nz } = st;
+    const n = s.length >> 1;
+    if (n < 2) return;
+    const thick = st.kind === 2 ? 1.5 : 1.15;
+    const inset = 0.4;
+    // Parapets drop low where the deck lands on the road.
+    const rail = lift.map((h) => wall * (0.3 + 0.7 * Math.min(1, h / 2)));
+    const P = (i: number, side: number, off: number, dy: number) => [s[i * 2] + nx[i] * off * side, y[i] + (dy === wall ? rail[i] : dy), s[i * 2 + 1] + nz[i] * off * side];
+    // Pools of lamplight along the deck, brightest under each lamp (lamps sit at spacing/2 + k*spacing).
+    const spacing = st.kind === 2 ? 30 : 36;
+    const pool = (i: number) => 0.35 + 0.65 * (0.5 + 0.5 * Math.cos((2 * Math.PI * (dist[i] - spacing * 0.5)) / spacing));
+    const up = [0, 1, 0], down = [0, -1, 0];
+    for (let i = 0; i < n - 1; i++) {
+      const j = i + 1;
+      if (Math.abs(dist[j] - dist[i]) < 1e-3) continue;
+      const hi = hw[i], hj = hw[j];
+      const W = (k: number, side: number, off: number, dy: number) => P(k, side, (k === i ? hi : hj) + off, dy);
+      // Road surface between the parapets.
+      const gI = pool(i), gJ = pool(j);
+      quad(W(i, 1, -inset, 0), W(i, -1, -inset, 0), W(j, -1, -inset, 0), W(j, 1, -inset, 0), up, ASPHALT, [gI, gI, gJ, gJ]);
+      if (lod === 2) {
+        for (const side of [1, -1]) quad(W(i, side, 0, -thick), W(j, side, 0, -thick), W(j, side, 0, wall), W(i, side, 0, wall), [nx[i] * side, 0, nz[i] * side], pal.side);
+        continue;
+      }
+      // Underside.
+      quad(W(i, 1, 0, -thick), W(j, 1, 0, -thick), W(j, -1, 0, -thick), W(i, -1, 0, -thick), down, pal.under);
+      for (const side of [1, -1]) {
+        const out = [nx[i] * side, 0, nz[i] * side];
+        const inn = [-out[0], 0, -out[2]];
+        // Outer face of the slab and parapet in one.
+        quad(W(i, side, 0, -thick), W(j, side, 0, -thick), W(j, side, 0, wall), W(i, side, 0, wall), out, pal.side);
+        // Parapet top and its inner face.
+        quad(W(i, side, 0, wall), W(j, side, 0, wall), W(j, side, -inset, wall), W(i, side, -inset, wall), up, pal.top);
+        if (full) quad(W(i, side, -inset, wall), W(j, side, -inset, wall), W(j, side, -inset, 0), W(i, side, -inset, 0), inn, pal.side);
+      }
+    }
+    // Closed ends where the deck stops at a joint, so no slab shows hollow.
+    for (const [i, k, cap] of [[0, 1, st.capStart], [n - 1, n - 2, st.capEnd]] as const) {
+      if (!cap) continue;
+      const ox = s[i * 2] - s[k * 2], oz = s[i * 2 + 1] - s[k * 2 + 1];
+      quad(P(i, 1, hw[i], -thick), P(i, -1, hw[i], -thick), P(i, -1, hw[i], wall), P(i, 1, hw[i], wall), [ox, 0, oz], pal.side);
+    }
+
+    const d0 = dist[0], d1 = dist[n - 1];
+    // Every `step` metres of the whole bridge that falls in this strip: [segment, t].
+    const along = (first: number, step: number, cb: (i: number, t: number, d: number) => void) => {
+      let d = first + Math.max(0, Math.ceil((d0 - first) / step)) * step;
+      let i = 0;
+      for (; d < d1; d += step) {
+        while (i < n - 2 && dist[i + 1] <= d) i++;
+        const t = (d - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]);
+        cb(i, Math.max(0, Math.min(1, t)), d);
+      }
+    };
+    const lerp = (a: number[], i: number, t: number) => a[i] + (a[i + 1] - a[i]) * t;
+
+    // Piers every ~34 m wherever the deck stands clear, down to the ground or the water bed.
+    along(17, 34, (i, t) => {
+      const h = lerp(lift, i, t);
+      if (h < 3.2) return;
+      const px = s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t;
+      const cz = s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t;
+      const top = lerp(y, i, t) - thick;
+      const bottom = Math.min(groundAt(ground, px, cz), top - h) - 1.5;
+      const ax = nx[i], az = nz[i];
+      const lx = az, lz = -ax; // along the road
+      const across = Math.max(2.4, (lerp(hw, i, t) - 0.6) * 1.1);
+      const alongW = st.kind === 2 ? 1.6 : 1.2;
+      const c = (sa: number, sb: number, yy: number) => [px + ax * across * sa + lx * alongW * sb, yy, cz + az * across * sa + lz * alongW * sb];
+      quad(c(1, -1, bottom), c(1, 1, bottom), c(1, 1, top), c(1, -1, top), [ax, 0, az], pal.pier);
+      quad(c(-1, -1, bottom), c(-1, 1, bottom), c(-1, 1, top), c(-1, -1, top), [-ax, 0, -az], pal.pier);
+      quad(c(-1, 1, bottom), c(1, 1, bottom), c(1, 1, top), c(-1, 1, top), [lx, 0, lz], pal.pier);
+      quad(c(-1, -1, bottom), c(1, -1, bottom), c(1, -1, top), c(-1, -1, top), [-lx, 0, -lz], pal.pier);
+    });
+
+    // Lane marks on the near decks of main roads.
+    if (full && st.kind === 2) {
+      along(4, 15, (i, t0, d) => {
+        const t1 = Math.min(1, (d + 6 - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]));
+        const at = (t: number, side: number) => [
+          s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t + nx[i] * 0.18 * side,
+          lerp(y, i, t) + 0.05,
+          s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t + nz[i] * 0.18 * side,
+        ];
+        quad(at(t0, 1), at(t0, -1), at(t1, -1), at(t1, 1), [0, 1, 0], DASH, ONE4);
+      });
+    }
+
+    // Lamps on both parapets, raised to the deck.
+    if (lod < 2) {
+      along(spacing * 0.5, spacing, (i, t) => {
+        const cx = s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t;
+        const cz = s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t;
+        const top = lerp(y, i, t);
+        const w = lerp(hw, i, t);
+        for (const side of st.kind > 0 ? [1, -1] : [1]) {
+          const x = cx + nx[i] * w * side, z = cz + nz[i] * w * side;
+          lamps.push(x, z, st.kind, Math.max(0, top - groundAt(ground, x, z) - 2));
+        }
+      });
+    }
+  };
+  const done = (): BridgeBuffers | null =>
+    pos.length ? { pos: new Float32Array(pos), color: new Float32Array(col), glow: new Float32Array(glow), lamps } : null;
+  return { emit, done };
+}
+
+/** Road surface height: the ground smoothed along the deck where it stands clear, the ground itself where it lands. */
+const surface = (g: number, base: number, lift: number) => g + (base - g) * Math.min(1, lift / 2.5) + lift;
+
+/** A tile's share of the city's bridge network (see bridgenet.ts), drawn from the shared heights. */
+export interface BridgeNetIndex {
+  net: BridgeNet;
+  /** Per tile key "tx,tz": [line, first point, last point] * N. */
+  runs: Map<string, number[]>;
+  /** Distance of each stored point along its line. */
+  dist: Float32Array;
+}
+
+export function indexBridgeNet(net: BridgeNet, runs: Map<string, number[]>): BridgeNetIndex {
+  const dist = new Float32Array(net.x.length);
+  for (let li = 0; li + 1 < net.start.length; li++) {
+    for (let i = net.start[li] + 1; i < net.start[li + 1]; i++) dist[i] = dist[i - 1] + Math.hypot(net.x[i] - net.x[i - 1], net.z[i] - net.z[i - 1]);
+  }
+  return { net, runs, dist };
+}
+
+/** The city's bridge network from its bridges.bin, indexed by tile. */
+export function loadBridgeNet(buffer: ArrayBuffer | null | undefined, tileSize: number): BridgeNetIndex | null {
+  const net = buffer ? decodeBridgeNet(buffer) : null;
+  return net ? indexBridgeNet(net, bridgeRuns(net, tileSize)) : null;
+}
+
+function buildFromNet(idx: BridgeNetIndex, tile: DecodedTile, cityId: CityId, lod: number, ground: GroundGrid | null): BridgeBuffers | null {
+  const list = idx.runs.get(tile.tx + "," + tile.tz);
+  if (!list) return null;
+  const { net, dist } = idx;
+  const b = stripBuilder(cityId, lod, ground);
+  const step = lod === 0 ? 8 : 16;
+  // A point `d` metres along line `li`, clamped to the line.
+  const pointAt = (li: number, d: number): [number, number] => {
+    const a = net.start[li], e = net.start[li + 1] - 1;
+    if (d <= 0) return [net.x[a], net.z[a]];
+    if (d >= dist[e]) return [net.x[e], net.z[e]];
+    let lo = a, hi = e;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (dist[m] <= d) lo = m;
+      else hi = m;
+    }
+    const t = (d - dist[lo]) / Math.max(1e-6, dist[hi] - dist[lo]);
+    return [net.x[lo] + (net.x[hi] - net.x[lo]) * t, net.z[lo] + (net.z[hi] - net.z[lo]) * t];
+  };
+  for (let r = 0; r < list.length; r += 3) {
+    const li = list[r], i0 = list[r + 1], i1 = list[r + 2];
+    const a = net.start[li], e = net.start[li + 1] - 1;
+    const s: number[] = [], lift: number[] = [], hw: number[] = [], dd: number[] = [];
+    for (let i = i0; i < i1; i++) {
+      const len = dist[i + 1] - dist[i];
+      const k = Math.max(1, Math.ceil(len / step));
+      for (let q = i === i0 ? 0 : 1; q <= k; q++) {
+        const t = q / k;
+        s.push(net.x[i] + (net.x[i + 1] - net.x[i]) * t, net.z[i] + (net.z[i + 1] - net.z[i]) * t);
+        lift.push(Math.max(0.08, net.lift[i] + (net.lift[i + 1] - net.lift[i]) * t));
+        hw.push(net.hw[i] + (net.hw[i + 1] - net.hw[i]) * t + 0.6);
+        dd.push(dist[i] + len * t);
+      }
+    }
+    if (s.length < 4) continue;
+    const prev: [number, number] | undefined = i0 > a ? [net.x[i0 - 1], net.z[i0 - 1]] : undefined;
+    const next: [number, number] | undefined = i1 < e ? [net.x[i1 + 1], net.z[i1 + 1]] : undefined;
+    const { nx, nz } = mitres(s, prev, next);
+    const n = s.length >> 1;
+    const y = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      const g = groundAt(ground, s[i * 2], s[i * 2 + 1]);
+      let base = g;
+      if (ground && lift[i] > 0.01) {
+        // The ground averaged over 40 m either way, sampled at fixed points so both tiles agree.
+        let sum = 0;
+        for (let q = -4; q <= 4; q++) {
+          const [px, pz] = pointAt(li, dd[i] + q * 10);
+          sum += groundAt(ground, px, pz);
+        }
+        base = sum / 9;
+      }
+      y[i] = surface(g, base, lift[i]);
+    }
+    b.emit({ s, y, lift, hw, dist: dd, nx, nz, kind: net.kind[li], capStart: i0 === a && (net.caps[li] & 1) > 0, capEnd: i1 === e && (net.caps[li] & 2) > 0 });
+  }
+  return b.done();
+}
+
+/** Builds the deck, parapets, piers and lane marks of a tile's bridges, plus their lamps. */
+export function buildBridges(
+  tile: DecodedTile,
+  cityId: CityId,
+  lod: number,
+  tileSize: number,
+  wet: (x: number, z: number) => boolean,
+  ground: GroundGrid | null,
+  net: BridgeNetIndex | null = null,
+): BridgeBuffers | null {
+  if (net && tile.flags & TILE_ROADS_TAGGED) return buildFromNet(net, tile, cityId, lod, ground);
+  const pieces = bridgePieces(tile, tileSize, wet, lod);
+  if (!pieces.length) return null;
+  const b = stripBuilder(cityId, lod, ground);
   for (const pc of pieces) {
     const s = resample(pc.pts, lod === 0 ? 8 : 16);
     const n = s.length >> 1;
@@ -222,129 +455,23 @@ export function buildBridges(
     // Ground under the deck, averaged over 40 m either way so the slab runs smooth over the terrain.
     const g = new Array<number>(n);
     for (let i = 0; i < n; i++) g[i] = groundAt(ground, s[i * 2], s[i * 2 + 1]);
-    const base = new Array<number>(n);
+    const ramp = Math.max(6, Math.min(pc.ramp, L * 0.45));
+    const y = new Array<number>(n);
+    const lift = new Array<number>(n);
     for (let i = 0; i < n; i++) {
       let sum = 0, cnt = 0;
       for (let j = i; j >= 0 && dist[i] - dist[j] <= 40; j--) { sum += g[j]; cnt++; }
       for (let j = i + 1; j < n && dist[j] - dist[i] <= 40; j++) { sum += g[j]; cnt++; }
-      base[i] = sum / cnt;
-    }
-    const ramp = Math.max(6, Math.min(pc.ramp, L * 0.45));
-    const y = new Array<number>(n);
-    const lift = new Array<number>(n);
-    const rail = new Array<number>(n);
-    const wall = 0.95;
-    for (let i = 0; i < n; i++) {
+      const base = sum / cnt;
       let f = 1;
       if (pc.freeStart) f = Math.min(f, smooth(dist[i] / ramp));
       if (pc.freeEnd) f = Math.min(f, smooth((L - dist[i]) / ramp));
       // A free end lands flush on the road: on the ground itself, parapets dropping low.
       lift[i] = 0.08 + (pc.height - 0.08) * f;
-      y[i] = g[i] + (base[i] - g[i]) * f + lift[i];
-      rail[i] = wall * (0.3 + 0.7 * Math.min(1, f * 4));
+      y[i] = g[i] + (base - g[i]) * f + lift[i];
     }
-    // Mitred sideways normals at each point, so bends close without gaps.
-    const nx = new Array<number>(n), nz = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      let ax = 0, az = 0;
-      if (i > 0) { const dx = s[i * 2] - s[i * 2 - 2], dz = s[i * 2 + 1] - s[i * 2 - 1], l = Math.hypot(dx, dz) || 1; ax += -dz / l; az += dx / l; }
-      if (i < n - 1) { const dx = s[i * 2 + 2] - s[i * 2], dz = s[i * 2 + 3] - s[i * 2 + 1], l = Math.hypot(dx, dz) || 1; ax += -dz / l; az += dx / l; }
-      const l = Math.hypot(ax, az) || 1;
-      nx[i] = ax / l;
-      nz[i] = az / l;
-    }
-    const hw = pc.halfW + 0.6;
-    const thick = pc.kind === 2 ? 1.5 : 1.15;
-    const inset = 0.4;
-    const full = lod === 0;
-    const P = (i: number, side: number, off: number, dy: number) => [s[i * 2] + nx[i] * off * side, y[i] + (dy === wall ? rail[i] : dy), s[i * 2 + 1] + nz[i] * off * side];
-    // Pools of lamplight along the deck, brightest under each lamp (lamps sit at spacing/2 + k*spacing).
-    const spacing = pc.kind === 2 ? 30 : 36;
-    const pool = (i: number) => 0.35 + 0.65 * (0.5 + 0.5 * Math.cos((2 * Math.PI * (dist[i] - spacing * 0.5)) / spacing));
-    for (let i = 0; i < n - 1; i++) {
-      const j = i + 1;
-      const up = [0, 1, 0], down = [0, -1, 0];
-      // Road surface between the parapets.
-      const gI = pool(i), gJ = pool(j);
-      quad(P(i, 1, hw - inset, 0), P(i, -1, hw - inset, 0), P(j, -1, hw - inset, 0), P(j, 1, hw - inset, 0), up, ASPHALT, [gI, gI, gJ, gJ]);
-      if (lod === 2) {
-        for (const side of [1, -1]) quad(P(i, side, hw, -thick), P(j, side, hw, -thick), P(j, side, hw, wall), P(i, side, hw, wall), [nx[i] * side, 0, nz[i] * side], pal.side);
-        continue;
-      }
-      // Underside.
-      quad(P(i, 1, hw, -thick), P(j, 1, hw, -thick), P(j, -1, hw, -thick), P(i, -1, hw, -thick), down, pal.under);
-      for (const side of [1, -1]) {
-        const out = [nx[i] * side, 0, nz[i] * side];
-        const inn = [-out[0], 0, -out[2]];
-        // Outer face of the slab and parapet in one.
-        quad(P(i, side, hw, -thick), P(j, side, hw, -thick), P(j, side, hw, wall), P(i, side, hw, wall), out, pal.side);
-        // Parapet top and its inner face.
-        quad(P(i, side, hw, wall), P(j, side, hw, wall), P(j, side, hw - inset, wall), P(i, side, hw - inset, wall), up, pal.top);
-        if (full) quad(P(i, side, hw - inset, wall), P(j, side, hw - inset, wall), P(j, side, hw - inset, 0), P(i, side, hw - inset, 0), inn, pal.side);
-      }
-    }
-    // Closed ends where the deck stops in the air at a joint, so no slab shows hollow.
-    for (const [i, k, free] of [[0, 1, pc.freeStart], [n - 1, n - 2, pc.freeEnd]] as const) {
-      if (free) continue;
-      const ox = s[i * 2] - s[k * 2], oz = s[i * 2 + 1] - s[k * 2 + 1];
-      quad(P(i, 1, hw, -thick), P(i, -1, hw, -thick), P(i, -1, hw, wall), P(i, 1, hw, wall), [ox, 0, oz], pal.side);
-    }
-
-    // Piers every ~34 m wherever the deck stands clear, down to the ground or the water bed.
-    const pierStep = 34;
-    for (let d = pierStep * 0.5; d < L; d += pierStep) {
-      let i = 0;
-      while (i < n - 2 && dist[i + 1] < d) i++;
-      const t = (d - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]);
-      const h = lift[i] + (lift[i + 1] - lift[i]) * t;
-      if (h < 3.2) continue;
-      const cx = s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t;
-      const cz = s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t;
-      const top = y[i] + (y[i + 1] - y[i]) * t - thick;
-      const bottom = Math.min(groundAt(ground, cx, cz), top - h) - 1.5;
-      const ax = nx[i], az = nz[i];
-      const lx = az, lz = -ax; // along the road
-      const across = Math.max(2.4, pc.halfW * 1.1);
-      const along = pc.kind === 2 ? 1.6 : 1.2;
-      const c = (sa: number, sb: number, yy: number) => [cx + ax * across * sa + lx * along * sb, yy, cz + az * across * sa + lz * along * sb];
-      quad(c(1, -1, bottom), c(1, 1, bottom), c(1, 1, top), c(1, -1, top), [ax, 0, az], pal.pier);
-      quad(c(-1, -1, bottom), c(-1, 1, bottom), c(-1, 1, top), c(-1, -1, top), [-ax, 0, -az], pal.pier);
-      quad(c(-1, 1, bottom), c(1, 1, bottom), c(1, 1, top), c(-1, 1, top), [lx, 0, lz], pal.pier);
-      quad(c(-1, -1, bottom), c(1, -1, bottom), c(1, -1, top), c(-1, -1, top), [-lx, 0, -lz], pal.pier);
-    }
-
-    // Lane marks on the near decks of main roads.
-    if (full && pc.kind === 2) {
-      for (let d = 4; d + 6 < L; d += 15) {
-        let i = 0;
-        while (i < n - 2 && dist[i + 1] < d) i++;
-        const t0 = (d - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]);
-        const t1 = Math.min(1, (d + 6 - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]));
-        const at = (t: number, side: number) => [
-          s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t + nx[i] * 0.18 * side,
-          y[i] + (y[i + 1] - y[i]) * t + 0.05,
-          s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t + nz[i] * 0.18 * side,
-        ];
-        quad(at(t0, 1), at(t0, -1), at(t1, -1), at(t1, 1), [0, 1, 0], DASH, ONE4);
-      }
-    }
-
-    // Lamps on both parapets, raised to the deck.
-    if (lod < 2) {
-      for (let d = spacing * 0.5; d < L; d += spacing) {
-        let i = 0;
-        while (i < n - 2 && dist[i + 1] < d) i++;
-        const t = (d - dist[i]) / Math.max(1e-6, dist[i + 1] - dist[i]);
-        const cx = s[i * 2] + (s[i * 2 + 2] - s[i * 2]) * t;
-        const cz = s[i * 2 + 1] + (s[i * 2 + 3] - s[i * 2 + 1]) * t;
-        const top = y[i] + (y[i + 1] - y[i]) * t;
-        for (const side of pc.kind > 0 ? [1, -1] : [1]) {
-          const x = cx + nx[i] * hw * side, z = cz + nz[i] * hw * side;
-          lamps.push(x, z, pc.kind, Math.max(0, top - groundAt(ground, x, z) - 2));
-        }
-      }
-    }
+    const { nx, nz } = mitres(s);
+    b.emit({ s, y, lift, hw: new Array(n).fill(pc.halfW + 0.6), dist, nx, nz, kind: pc.kind, capStart: !pc.freeStart, capEnd: !pc.freeEnd });
   }
-  if (!pos.length) return null;
-  return { pos: new Float32Array(pos), color: new Float32Array(col), glow: new Float32Array(glow), lamps };
+  return b.done();
 }

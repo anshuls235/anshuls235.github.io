@@ -4,6 +4,7 @@ import { decodeTile, TILE_SIZE, type CityId, type DecodedTile } from "./tileform
 import { paintFacades, paintRipples } from "./facade-paint";
 import { buildTileGeometry, type BuiltTileData, type SeaMaskInfo, type TileLod } from "./tile-geom";
 import type { GroundGrid } from "./ground";
+import { loadBridgeNet, type BridgeNetIndex } from "./bridges";
 
 export type WorkerMessageIn =
   | { kind: "facade"; id: number }
@@ -12,6 +13,8 @@ export type WorkerMessageIn =
       cityId: CityId;
       sea: SeaMaskInfo | null;
       ground?: GroundGrid | null;
+      bridges?: ArrayBuffer | null;
+      tileSize?: number;
     }
   | {
       kind: "build";
@@ -34,6 +37,7 @@ export interface WorkerResponse {
 
 const seaByCity = new Map<CityId, SeaMaskInfo | null>();
 const groundByCity = new Map<CityId, GroundGrid | null>();
+const bridgesByCity = new Map<CityId, BridgeNetIndex | null>();
 
 function collectTransferables(d: BuiltTileData): Transferable[] {
   const list: Transferable[] = [];
@@ -62,12 +66,13 @@ self.onmessage = (event: MessageEvent<WorkerMessageIn>) => {
   if (msg.kind === "sea") {
     seaByCity.set(msg.cityId, msg.sea);
     groundByCity.set(msg.cityId, msg.ground ?? null);
+    bridgesByCity.set(msg.cityId, loadBridgeNet(msg.bridges, msg.tileSize ?? TILE_SIZE));
     return;
   }
   const { id, cityId, lod, quality, tileSize, needCollision, buffer } = msg;
   const ts = tileSize ?? TILE_SIZE;
   const tile = decodeTile(buffer, ts);
-  const data = buildTileGeometry(tile, cityId, lod, ts, seaByCity.get(cityId) ?? null, quality ?? 2, groundByCity.get(cityId) ?? null);
+  const data = buildTileGeometry(tile, cityId, lod, ts, seaByCity.get(cityId) ?? null, quality ?? 2, groundByCity.get(cityId) ?? null, bridgesByCity.get(cityId) ?? null);
   const transfer = collectTransferables(data);
   const resp: WorkerResponse = { id, data };
   if (needCollision) resp.collision = tile;

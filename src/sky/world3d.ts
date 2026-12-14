@@ -21,6 +21,7 @@ import { launchPoint } from "./pilot";
 import type { City, CityId, CityLandmark } from "./citydata";
 import { decodeTile, TILE_SIZE } from "./tileformat";
 import { buildTileGeometry, type BuiltTileData, type TileLod } from "./tile-geom";
+import { loadBridgeNet, type BridgeNetIndex } from "./bridges";
 import { paintFacades, paintRipples } from "./facade-paint";
 import { loadLandmarkModels } from "./landmarks";
 import { loadSkyline } from "./skyline";
@@ -1508,10 +1509,13 @@ export async function buildWorld(
       cityId: id,
       sea: city.sea ? { half: city.data.half, cell: city.sea.cell, cols: city.sea.cols, rows: city.sea.rows, mask: city.sea.mask } : null,
       ground: city.ground,
+      bridges: city.bridges,
+      tileSize,
     };
     workerInstance.postMessage(seaMsg);
   }
 
+  let localBridges: BridgeNetIndex | null | undefined;
   function buildInWorker(buffer: ArrayBuffer, lod: TileLod, needCollision: boolean): Promise<WorkerResponse> {
     const worker = getSharedWorker();
     if (worker) {
@@ -1525,7 +1529,8 @@ export async function buildWorld(
     }
     const decoded = decodeTile(buffer, tileSize);
     const sea = city.sea ? { half: city.data.half, cell: city.sea.cell, cols: city.sea.cols, rows: city.sea.rows, mask: city.sea.mask } : null;
-    const data = buildTileGeometry(decoded, id, lod, tileSize, sea, quality, city.ground);
+    localBridges ??= loadBridgeNet(city.bridges, tileSize);
+    const data = buildTileGeometry(decoded, id, lod, tileSize, sea, quality, city.ground, localBridges);
     return Promise.resolve({ id: 0, data, collision: needCollision ? decoded : undefined });
   }
 

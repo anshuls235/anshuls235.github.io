@@ -88,9 +88,15 @@ function loadCity(base: string, id: CityId) {
   if (!cities.has(id))
     cities.set(
       id,
-      Promise.all([fetch(`${base}assets/sky/${id}/index.json`), loadGround(base, id)]).then(async ([response, ground]) => {
+      Promise.all([
+        fetch(`${base}assets/sky/${id}/index.json`),
+        loadGround(base, id),
+        fetch(`${base}assets/sky/${id}/bridges.bin`)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .catch(() => null),
+      ]).then(async ([response, ground, bridges]) => {
         if (!response.ok) throw new Error(`City ${id} unavailable`);
-        return prepareCity((await response.json()) as CityIndex, ground);
+        return prepareCity((await response.json()) as CityIndex, ground, bridges);
       }),
     );
   const pending = cities.get(id)!;

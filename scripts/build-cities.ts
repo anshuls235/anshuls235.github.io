@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { buildBridgeFile } from "./build-bridges";
 import { pickPostcards, type PostcardPick } from "./postcards";
 import {
   TILE_SIZE,
@@ -1107,6 +1108,8 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
     `${landmarks.length} landmarks, ${index.postcards?.length ?? 0} postcards, index ${(indexGz / 1024).toFixed(1)} KB gz, ` +
     `tiles ${(totalRaw / 1024).toFixed(0)} KB raw / ${(totalGz / 1024).toFixed(0)} KB gz (avg ${(totalGz / Math.max(1, tileKeys.length) / 1024).toFixed(1)} KB gz, max ${(maxTileGz / 1024).toFixed(1)} KB gz)`,
   );
+  // The bridges, stitched across the new tiles into one network.
+  buildBridgeFile(spec.id);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

@@ -8,6 +8,8 @@ import { decodeTile, encodeTile, TILE_SIZE, type TileInput } from "../src/sky/ti
 import { buildTileGeometry } from "../src/sky/tile-geom";
 import { autopilot, assist, launchPoint, launchSpots } from "../src/sky/pilot";
 import { groundFrom, type GroundMeta } from "../src/sky/ground";
+import { decodeBridgeNet, encodeBridgeNet, stitchBridges, type BridgeTileIn } from "../src/sky/bridgenet";
+import { loadBridgeNet } from "../src/sky/bridges";
 
 function ground(id: CityId) {
   const meta = JSON.parse(readFileSync(`public/assets/sky/${id}/ground.json`, "utf8")) as GroundMeta;
@@ -369,4 +371,73 @@ test("bridges stand as decks on their layer, tunnels leave the ground, and water
   assert.ok(o.bridges);
   const xs = o.bridges.pos.filter((_, i) => i % 3 === 0);
   assert.ok(Math.min(...xs) > 300 && Math.max(...xs) < 700, "deck spans the lake and lands just beyond it");
+});
+
+test("the bridge network joins decks across tile edges, ramps flyovers up their approach streets and keeps culverts low", () => {
+  // A flyover from x = 700 to 1300 crossing the edge between tiles 0 and 1 at x = 1000, over a
+  // street at x = 1150, with approach streets at both ends. Each tile holds its own clipped
+  // piece with the 8 m margin, as the built tiles do.
+  const clip = (pts: number[], x0: number, x1: number) => {
+    const out: number[] = [];
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const a = Math.max(x0, Math.min(pts[i], pts[i + 2])), b = Math.min(x1, Math.max(pts[i], pts[i + 2]));
+      if (a < b) out.push(a, pts[i + 1], b, pts[i + 3]);
+    }
+    return out;
+  };
+  const deck = [700, 500, 1300, 500];
+  const road = (deckN: number, pts: number[]) => ({ width: 14, kind: 2, deck: deckN, points: pts });
+  const tiles: BridgeTileIn[] = [0, 1].map((tx) => {
+    const x0 = tx * 1000 - 8, x1 = tx * 1000 + 1008;
+    return {
+      tx,
+      tz: 0,
+      roads: [
+        road(1, clip(deck, x0, x1)),
+        road(0, clip([300, 500, 700, 500], x0, x1)),
+        road(0, clip([1300, 500, 1700, 500], x0, x1)),
+        { width: 10, kind: 1, deck: 0, points: [1150, 200, 1150, 800] },
+        // A culvert over a drain: a 12 m bridge with nothing under it.
+        { width: 8, kind: 0, deck: 1, points: [tx * 1000 + 400, 900, tx * 1000 + 412, 900] },
+        { width: 8, kind: 0, deck: 0, points: [tx * 1000 + 300, 900, tx * 1000 + 400, 900] },
+        { width: 8, kind: 0, deck: 0, points: [tx * 1000 + 412, 900, tx * 1000 + 500, 900] },
+      ].filter((r) => r.points.length >= 4),
+    };
+  });
+  const net = decodeBridgeNet(encodeBridgeNet(stitchBridges(tiles, 1000)).buffer as ArrayBuffer)!;
+  assert.ok(net);
+  const liftAt = (x: number, z: number) => {
+    let best = Infinity, h = NaN;
+    for (let li = 0; li + 1 < net.start.length; li++)
+      for (let i = net.start[li]; i + 1 < net.start[li + 1]; i++) {
+        const ax = net.x[i], bx = net.x[i + 1];
+        if (Math.abs(net.z[i] - z) > 1 || x < Math.min(ax, bx) - 0.01 || x > Math.max(ax, bx) + 0.01) continue;
+        const t = bx === ax ? 0 : (x - ax) / (bx - ax);
+        const d = Math.abs(net.z[i] + (net.z[i + 1] - net.z[i]) * t - z);
+        if (d < best) { best = d; h = net.lift[i] + (net.lift[i + 1] - net.lift[i]) * t; }
+      }
+    return h;
+  };
+  assert.ok(Math.abs(liftAt(1150, 500) - 8.5) < 0.3, `full height over the street (${liftAt(1150, 500)})`);
+  assert.ok(liftAt(1000, 500) > 8, "no dip at the tile edge");
+  assert.ok(liftAt(700, 500) > 5, "the deck end stands up: its approach street climbs to it");
+  let far0 = Infinity, far1 = Infinity;
+  for (let i = 0; i < net.x.length; i++) if (Math.abs(net.z[i] - 500) < 1) { far0 = Math.min(far0, net.x[i]); far1 = Math.min(far1, -net.x[i]); }
+  assert.ok(liftAt(far0, 500) < 0.3 && liftAt(-far1, 500) < 0.3, "the ramps come down to the street");
+  for (let i = 1; i < net.x.length; i++) {
+    const d = Math.hypot(net.x[i] - net.x[i - 1], net.z[i] - net.z[i - 1]);
+    if (d > 0.5 && Math.abs(net.z[i] - net.z[i - 1]) < 1) assert.ok(Math.abs(net.lift[i] - net.lift[i - 1]) / d < 0.09, "no step steeper than the grade");
+  }
+  assert.ok(liftAt(406, 900) < 1, `a culvert stays near the road (${liftAt(406, 900)})`);
+
+  // Both tiles draw their share from the same heights: the deck surface meets at the edge.
+  const idx = loadBridgeNet(encodeBridgeNet(stitchBridges(tiles, 1000)).buffer as ArrayBuffer, 1000)!;
+  const tops = [0, 1].map((tx) => {
+    const t = decodeTile(encodeTile({ tx, tz: 0, buildings: [], roads: tiles[tx].roads.map((r) => ({ ...r, points: Array.from(r.points) })), rails: [], water: [], islands: [], green: [], sand: [], flags: 1 }).buffer as ArrayBuffer);
+    const b = buildTileGeometry(t, "dubai", 0, TILE_SIZE, null, 2, null, idx).bridges!;
+    let top = -Infinity;
+    for (let i = 0; i < b.pos.length; i += 3) if (Math.abs(b.pos[i] - 1000) < 0.01 && Math.abs(b.pos[i + 2] - 500) < 8) top = Math.max(top, b.pos[i + 1]);
+    return top;
+  });
+  assert.ok(Number.isFinite(tops[0]) && Math.abs(tops[0] - tops[1]) < 0.01, `deck meets at the tile edge (${tops})`);
 });
