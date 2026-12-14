@@ -441,3 +441,39 @@ test("the bridge network joins decks across tile edges, ramps flyovers up their 
   });
   assert.ok(Number.isFinite(tops[0]) && Math.abs(tops[0] - tops[1]) < 0.01, `deck meets at the tile edge (${tops})`);
 });
+
+import { buildLanes, packLanes, unpackLanes, LANE_METRO } from "../src/sky/lanes";
+import { TILE_ROADS_TAGGED } from "../src/sky/tileformat";
+
+test("traffic lanes follow Dubai's streets, flyover decks and the raised metro, and survive the trip from the worker", () => {
+  const index = JSON.parse(readFileSync("public/assets/sky/dubai/index.json", "utf8")) as CityIndex;
+  const g = ground("dubai");
+  const nb = readFileSync("public/assets/sky/dubai/bridges.bin");
+  const net = loadBridgeNet(nb.buffer.slice(nb.byteOffset, nb.byteOffset + nb.byteLength), index.tileSize);
+  const buf = readFileSync("public/assets/sky/dubai/t_-8_7.bin");
+  const tile = decodeTile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), index.tileSize);
+  const lanes = buildLanes(tile, g, net && tile.flags & TILE_ROADS_TAGGED ? net : null, true);
+  assert.ok(lanes.length > 20, `expected many lanes, got ${lanes.length}`);
+  const S = index.tileSize;
+  let raised = 0, metro = 0;
+  for (const l of lanes) {
+    for (let i = 0; i < l.x.length; i++) {
+      assert.ok(Number.isFinite(l.y[i]));
+      assert.ok(l.x[i] > tile.tx * S - 60 && l.x[i] < (tile.tx + 1) * S + 60, "lane stays near its tile");
+      assert.ok(l.z[i] > tile.tz * S - 60 && l.z[i] < (tile.tz + 1) * S + 60, "lane stays near its tile");
+    }
+    if (l.type < 10 && Math.max(...l.y) - Math.min(...l.y) > 4) raised++;
+    if (l.type === LANE_METRO) metro++;
+    if (l.type < 10) for (let i = 1; i < l.x.length; i++) assert.ok(Math.hypot(l.x[i] - l.x[i - 1], l.z[i] - l.z[i - 1]) < 12, "streets are sampled finely enough to drive");
+  }
+  assert.ok(raised > 0, "some lanes climb a flyover");
+  assert.ok(metro > 0, "the metro line is a lane");
+  const back = unpackLanes(packLanes(lanes)!);
+  assert.equal(back.length, lanes.length);
+  for (let k = 0; k < lanes.length; k++) {
+    assert.equal(back[k].type, lanes[k].type);
+    assert.deepEqual(Array.from(back[k].x), Array.from(lanes[k].x));
+    assert.deepEqual(Array.from(back[k].y), Array.from(lanes[k].y));
+  }
+  assert.equal(packLanes([]), undefined);
+});

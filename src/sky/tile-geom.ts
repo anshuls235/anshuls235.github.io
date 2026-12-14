@@ -2,6 +2,7 @@
 // Runs inside the Web Worker: builds merged building walls/roofs, instanced tree spots,
 // elevated metro viaducts, and paints a crisp 512x512 OffscreenCanvas ground + night-light map
 // per tile (eliminating road/park/water Z-fighting and cutting draw calls & triangles by >60%).
+import { buildLanes, packLanes } from "./lanes";
 import { TILE_ROADS_TAGGED, type CityId, type DecodedTile, type TileRoad } from "./tileformat";
 import { groundAt, groundUnder, type GroundGrid } from "./ground";
 import { buildBridges, type BridgeNetIndex } from "./bridges";
@@ -59,6 +60,8 @@ export interface BuiltTileData {
   trees?: Float32Array;
   /** Street lamps along the roads, packed [x, z, kind, lift] * N, lit at night (lift raises a lamp onto a bridge). */
   lights?: Float32Array;
+  /** Where traffic and trains run (see lanes.ts), packed. */
+  lanes?: Float32Array;
 }
 
 // City palettes in sRGB, turned linear for the GPU. Glass towers take their wall
@@ -1030,6 +1033,7 @@ export function buildTileGeometry(
   bridgeNet: BridgeNetIndex | null = null,
 ): BuiltTileData {
   const out: BuiltTileData = { tx: tile.tx, tz: tile.tz, lod };
+  out.lanes = packLanes(buildLanes(tile, ground, bridgeNet && tile.flags & TILE_ROADS_TAGGED ? bridgeNet : null, lod < 2));
   const wet = waterTest(tile, sea);
   const roads = tile.roads.filter((r) => onGround(tile, r));
 

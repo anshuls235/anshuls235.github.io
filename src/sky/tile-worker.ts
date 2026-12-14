@@ -52,6 +52,7 @@ function collectTransferables(d: BuiltTileData): Transferable[] {
   if (d.water) list.push(d.water.buffer);
   if (d.trees) list.push(d.trees.buffer);
   if (d.lights) list.push(d.lights.buffer);
+  if (d.lanes) list.push(d.lanes.buffer);
   return list;
 }
 

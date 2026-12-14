@@ -22,6 +22,9 @@ import type { City, CityId, CityLandmark } from "./citydata";
 import { decodeTile, TILE_SIZE } from "./tileformat";
 import { buildTileGeometry, type BuiltTileData, type TileLod } from "./tile-geom";
 import { loadBridgeNet, type BridgeNetIndex } from "./bridges";
+import { createTraffic } from "./traffic";
+import { createBoats } from "./boats";
+import { unpackLanes } from "./lanes";
 import { paintFacades, paintRipples } from "./facade-paint";
 import { loadLandmarkModels } from "./landmarks";
 import { loadSkyline } from "./skyline";
@@ -804,49 +807,6 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
   };
 }
 
-/** Instanced luxury yachts in Dubai's Marina & Gulf waters (65 yachts in 1 single draw call!). */
-function createDubaiYachts(city: City, atmo: Atmosphere) {
-  const hull = mergeGeometries([
-    new THREE.BoxGeometry(5.5, 2.2, 20).translate(0, 1.1, 0).toNonIndexed(),
-    new THREE.BoxGeometry(4.2, 2.4, 8.5).translate(0, 3.2, -1.5).toNonIndexed(),
-  ])!;
-  const mat = withAtmosphere(new THREE.MeshStandardMaterial({ color: 0xfafaf6, roughness: 0.3, metalness: 0.15 }), atmo, "yachts");
-  const spots: [number, number, number, number][] = [];
-  const rand = seeded(77);
-  const [hx, hz] = city.data.half;
-  for (let i = 0; i < 6000 && spots.length < 65; i++) {
-    // Cluster 60% near JBR / Marina / Palm coast, 40% across Gulf
-    const nearMarina = i < 3600;
-    const x = nearMarina ? -hx + rand() * 4500 : (rand() - 0.5) * hx * 1.8;
-    const z = nearMarina ? hz - rand() * 5500 : (rand() - 0.5) * hz * 1.8;
-    if (!city.isWater(x, z) || !city.isWater(x + 18, z) || !city.isWater(x - 18, z) || !city.isWater(x, z + 18)) continue;
-    spots.push([x, z, 0.8 + rand() * 0.7, rand() * Math.PI * 2]);
-  }
-  const inst = new THREE.InstancedMesh(hull, mat, Math.max(1, spots.length));
-  inst.count = spots.length;
-  const m = new THREE.Matrix4();
-  const p = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  spots.forEach(([x, z, sc, yaw], idx) => {
-    p.set(x, 0.1, z);
-    q.setFromAxisAngle(up, yaw);
-    s.set(sc, sc, sc);
-    m.compose(p, q, s);
-    inst.setMatrixAt(idx, m);
-  });
-  inst.instanceMatrix.needsUpdate = true;
-  return {
-    mesh: inst,
-    dispose() {
-      hull.dispose();
-      mat.dispose();
-      inst.dispose();
-    },
-  };
-}
-
 /** Single-draw-call cumulus clouds capping thermals (replaces 80 individual Sprites with 1 Points!). */
 let cloudAtlas: Promise<THREE.Texture> | null = null;
 /**
@@ -1391,10 +1351,15 @@ export async function buildWorld(
     o.castShadow = true;
     o.receiveShadow = true;
   });
-  if (id === "dubai" && quality > 0) {
-    const yachts = keep(createDubaiYachts(city, atmo));
-    group.add(yachts.mesh);
-  }
+  // The city moving: traffic and trains on the real roads and lines, boats on the water.
+  // ?skytraffic=0 leaves it still, for comparison.
+  const still = typeof location !== "undefined" && new URLSearchParams(location.search).get("skytraffic") === "0";
+  const traffic = still ? null : keep(createTraffic(id, atmo, quality));
+  if (traffic) group.add(traffic.group);
+  const boats = still ? null : keep(createBoats(city, atmo, quality));
+  if (boats) group.add(boats.group);
+  let lastMove = -1;
+  if (typeof location !== "undefined" && location.search.includes("skydebug")) Object.assign(window, { skyTraffic: traffic, skyBoats: boats });
   const clouds = keep(createClouds(city, atmo, await cloudTexture()));
   group.add(clouds.mesh);
   const rain = keep(createRain());
@@ -1493,6 +1458,7 @@ export async function buildWorld(
     baseGround.setNight(isNight);
     treeProto.setNight(isNight);
     lampMat.visible = isNight;
+    traffic?.setNight(isNight);
     bridgeMat.emissiveIntensity = isNight ? 0.55 : 0;
     renderer.toneMappingExposure = isNight ? 0.85 : 0.5 + 0.1 * low + 0.08 * grey;
   }
@@ -1769,6 +1735,7 @@ export async function buildWorld(
     if (prev) disposeTile(prev);
     const next = assembleTileGroup(data);
     activeTiles.set(key, next);
+    if (traffic && (data.lanes || !traffic.hasFullTile(key))) traffic.addTile(key, data.lanes ? unpackLanes(data.lanes) : null, data.lod < 2);
     tileGroup.add(next.group);
     skyline?.setTile(data.tx, data.tz, true);
     if (next.groundMat) tileGroundMask.set(data.tx, data.tz, true);
@@ -1833,6 +1800,7 @@ export async function buildWorld(
         disposeTile(tile);
         activeTiles.delete(key);
         city.removeTile(tile.tx, tile.tz);
+        traffic?.removeTile(key);
       }
     }
     let queued = 0;
@@ -1899,6 +1867,7 @@ export async function buildWorld(
       if (nextQ !== quality) lastStreamX = Infinity;
       quality = nextQ;
       setEdge();
+      traffic?.setQuality(nextQ);
     },
     ensureAround,
     updateStream,
@@ -1918,6 +1887,11 @@ export async function buildWorld(
     render(scene, camera) {
       const cam = camera as THREE.PerspectiveCamera;
       rain.follow(cam, atmo.uTime.value);
+      const now = atmo.uTime.value;
+      const dt = lastMove < 0 ? 0 : Math.max(0, now - lastMove);
+      lastMove = now;
+      traffic?.update(dt, cam.position.x, cam.position.y, cam.position.z);
+      boats?.update(dt, cam.position.x, cam.position.z);
       if (night) {
         // Even on phones the city needs a single-sample target: the canvas used
         // for direct daylight rendering has MSAA. Only the final quad touches it.

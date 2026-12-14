@@ -370,12 +370,26 @@ export function loadBridgeNet(buffer: ArrayBuffer | null | undefined, tileSize: 
   return net ? indexBridgeNet(net, bridgeRuns(net, tileSize)) : null;
 }
 
-function buildFromNet(idx: BridgeNetIndex, tile: DecodedTile, cityId: CityId, lod: number, ground: GroundGrid | null): BridgeBuffers | null {
+/** One tile's stretch of a network line, sampled every `step` metres, with its deck surface heights. */
+export interface NetDeckRun {
+  li: number;
+  s: number[];
+  y: number[];
+  lift: number[];
+  hw: number[];
+  dist: number[];
+  prev?: [number, number];
+  next?: [number, number];
+  capStart: boolean;
+  capEnd: boolean;
+}
+
+/** The tile's runs of the bridge network, with the road surface height at every sample. */
+export function netDeckRuns(idx: BridgeNetIndex, tile: DecodedTile, ground: GroundGrid | null, step: number): NetDeckRun[] {
   const list = idx.runs.get(tile.tx + "," + tile.tz);
-  if (!list) return null;
+  if (!list) return [];
   const { net, dist } = idx;
-  const b = stripBuilder(cityId, lod, ground);
-  const step = lod === 0 ? 8 : 16;
+  const out: NetDeckRun[] = [];
   // A point `d` metres along line `li`, clamped to the line.
   const pointAt = (li: number, d: number): [number, number] => {
     const a = net.start[li], e = net.start[li + 1] - 1;
@@ -406,9 +420,6 @@ function buildFromNet(idx: BridgeNetIndex, tile: DecodedTile, cityId: CityId, lo
       }
     }
     if (s.length < 4) continue;
-    const prev: [number, number] | undefined = i0 > a ? [net.x[i0 - 1], net.z[i0 - 1]] : undefined;
-    const next: [number, number] | undefined = i1 < e ? [net.x[i1 + 1], net.z[i1 + 1]] : undefined;
-    const { nx, nz } = mitres(s, prev, next);
     const n = s.length >> 1;
     const y = new Array<number>(n);
     for (let i = 0; i < n; i++) {
@@ -425,7 +436,29 @@ function buildFromNet(idx: BridgeNetIndex, tile: DecodedTile, cityId: CityId, lo
       }
       y[i] = surface(g, base, lift[i]);
     }
-    b.emit({ s, y, lift, hw, dist: dd, nx, nz, kind: net.kind[li], capStart: i0 === a && (net.caps[li] & 1) > 0, capEnd: i1 === e && (net.caps[li] & 2) > 0 });
+    out.push({
+      li,
+      s,
+      y,
+      lift,
+      hw,
+      dist: dd,
+      prev: i0 > a ? [net.x[i0 - 1], net.z[i0 - 1]] : undefined,
+      next: i1 < e ? [net.x[i1 + 1], net.z[i1 + 1]] : undefined,
+      capStart: i0 === a && (net.caps[li] & 1) > 0,
+      capEnd: i1 === e && (net.caps[li] & 2) > 0,
+    });
+  }
+  return out;
+}
+
+function buildFromNet(idx: BridgeNetIndex, tile: DecodedTile, cityId: CityId, lod: number, ground: GroundGrid | null): BridgeBuffers | null {
+  const runs = netDeckRuns(idx, tile, ground, lod === 0 ? 8 : 16);
+  if (!runs.length) return null;
+  const b = stripBuilder(cityId, lod, ground);
+  for (const run of runs) {
+    const { nx, nz } = mitres(run.s, run.prev, run.next);
+    b.emit({ s: run.s, y: run.y, lift: run.lift, hw: run.hw, dist: run.dist, nx, nz, kind: idx.net.kind[run.li], capStart: run.capStart, capEnd: run.capEnd });
   }
   return b.done();
 }
