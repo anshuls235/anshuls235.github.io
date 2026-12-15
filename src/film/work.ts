@@ -300,10 +300,14 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   g.font = `500 10px "JetBrains Mono", monospace`;
   const items = KINDS.map(([name, n, col]) => ({ s: `${name.toUpperCase()} ${n}`, col }));
   const textW = items.reduce((a, it) => a + g.measureText(it.s).width + 12, 0);
-  const room = w - pad - lx; let gap = 26;
-  if (textW + gap * (items.length - 1) > room) { lx = pad; gap = Math.max(10, (w - pad * 2 - textW) / (items.length - 1)); }
-  for (const it of items) { g.fillStyle = it.col; g.fillRect(lx, ly - 8, 8, 8); g.fillStyle = C.bone2; g.fillText(it.s, lx + 12, ly); lx += g.measureText(it.s).width + 12 + gap; }
-  g.globalAlpha = mt; g.fillStyle = C.teal; g.textAlign = "right"; g.fillText("974 MATCHED · 92%", narrow ? w - pad : crmX + crmW, narrow ? ly - 20 : gy + Math.ceil(974 / crmCols) * cell + 26); g.textAlign = "left"; g.globalAlpha = 1;
+  const room = w - pad - lx; let gap = 26, rows = 1;
+  if (textW + gap * (items.length - 1) > room) { lx = pad; gap = (w - pad * 2 - textW) / (items.length - 1); if (gap < 10) { rows = 2; gap = 18; } }
+  const x0 = lx;
+  items.forEach((it, i) => {
+    const y = rows === 2 && i < 2 ? ly - 16 : ly; if (rows === 2 && i === 2) lx = x0;
+    g.fillStyle = it.col; g.fillRect(lx, y - 8, 8, 8); g.fillStyle = C.bone2; g.fillText(it.s, lx + 12, y); lx += g.measureText(it.s).width + 12 + gap;
+  });
+  g.globalAlpha = mt; g.fillStyle = C.teal; g.textAlign = "right"; g.fillText("974 MATCHED · 92%", narrow ? w - pad : crmX + crmW, narrow ? ly - 20 - (rows - 1) * 16 : gy + Math.ceil(974 / crmCols) * cell + 26); g.textAlign = "left"; g.globalAlpha = 1;
 }
 
 function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) { if (w <= 0 || h <= 0) { g.beginPath(); return; } g.beginPath(); g.roundRect(x, y, w, h, Math.max(0, Math.min(r, h / 2, w / 2))); }
