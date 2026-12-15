@@ -1,53 +1,67 @@
-// 02 The cabin: a scroll-scrubbed motion graphic. The airliner draws itself as
-// the section arrives, then the stage pins and every skill's seat lights in
-// turn, cabin by cabin, while a band of cabin light moves aft. The matching
-// seat in the list lights with it. Native scroll drives it all, frames are
-// drawn only when the page moves, and reduced motion (or no script) gets the
-// whole cabin lit in the page flow from static styles.
+// 02 The cabin: a scroll-scrubbed dissection of an airliner. The rendered
+// aircraft fades in as the section arrives, then the stage pins: the skin
+// peels away nose to tail to show the airframe, the airframe peels away to
+// show the fitted cabin, and then every skill's seat lights in turn, cabin by
+// cabin. The matching seat in the list lights with it. Native scroll drives it
+// all, frames are drawn only when the page moves, and reduced motion (or no
+// script) gets the fitted cabin with every seat lit, in the page flow.
 import { progressOf } from "./scroll";
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const ss = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const START = 0.03, END = 0.9; // the stretch of pinned scroll the seats light across
+const PEEL1: [number, number] = [0.02, 0.15]; // skin off
+const PEEL2: [number, number] = [0.17, 0.29]; // airframe off
+const START = 0.31, END = 0.92; // the stretch of pinned scroll the seats light across
 
 export function bindCabin(section: HTMLElement, still: () => boolean) {
   if (still()) return () => {};
-  const lines = [...section.querySelectorAll<SVGPathElement>(".plane-ln path")];
-  const fill = section.querySelector<SVGGElement>(".plane-fill");
-  const sweep = section.querySelector<SVGRectElement>(".sweep");
-  const zones = [...section.querySelectorAll<SVGGElement>(".cabin-plane .zone")];
+  const cut = section.querySelector<HTMLElement>(".cut");
+  const zones = [...section.querySelectorAll<HTMLElement>(".cut-seats .zone")];
   const lists = [...section.querySelectorAll<HTMLElement>(".zone-list")];
   const huds = [...section.querySelectorAll<HTMLElement>(".cabin-hud li")];
-  if (!fill || !sweep || !zones.length) return () => {};
-  const seats = zones.map((z) => [...z.querySelectorAll<SVGRectElement>(".seat")]);
+  const notes = [...section.querySelectorAll<HTMLElement>(".cut-notes li")];
+  if (!cut || !zones.length) return () => {};
+  const seats = zones.map((z) => [...z.querySelectorAll<HTMLElement>(".seat")]);
   const chips = lists.map((l) => [...l.querySelectorAll<HTMLElement>("li")]);
   const bars = huds.map((h) => h.querySelector<HTMLElement>("i"));
-  const span = zones.map((z) => { const a = z.querySelector(".aisle")!; return [+a.getAttribute("x")!, +a.getAttribute("width")!]; });
   const total = seats.reduce((n, s) => n + s.length, 0);
   section.classList.add("is-live");
 
   const lit = seats.map((s) => s.map(() => false));
-  let raf = 0, lastDraw = -1, lastT = -1, lastActive = -1, lastNew: Element | null = null;
+  let raf = 0, lastShow = -1, lastPeel = "", lastT = -1, lastActive = -1, lastNew: Element | null = null, lastStage = "";
 
   const frame = () => {
     raf = 0;
     const r = section.getBoundingClientRect();
     if (r.bottom < -innerHeight || r.top > innerHeight * 1.5) return;
-    // The outline draws while the section rises into view.
-    const draw = ss(0.95, 0.12, r.top / innerHeight);
-    if (Math.abs(draw - lastDraw) > 0.001) {
-      lastDraw = draw;
-      for (const p of lines) p.style.strokeDashoffset = (1 - draw).toFixed(4);
-      fill.style.opacity = ss(0.55, 1, draw).toFixed(3);
+    // The aircraft fades in while the section rises into view.
+    const show = ss(0.9, 0.2, r.top / innerHeight);
+    if (Math.abs(show - lastShow) > 0.002) { lastShow = show; cut.style.setProperty("--show", show.toFixed(3)); }
+    const p = progressOf(section);
+    const p1 = ss(PEEL1[0], PEEL1[1], p), p2 = ss(PEEL2[0], PEEL2[1], p);
+    const peel = `${p1.toFixed(4)} ${p2.toFixed(4)}`;
+    if (peel !== lastPeel) {
+      lastPeel = peel;
+      cut.style.setProperty("--p1", p1.toFixed(4));
+      cut.style.setProperty("--p2", p2.toFixed(4));
+      const moving = p1 > 0 && p1 < 1 ? p1 : p2 > 0 && p2 < 1 ? p2 : -1;
+      cut.style.setProperty("--scan", Math.max(0, moving).toFixed(4));
+      cut.style.setProperty("--scan-on", moving < 0 ? "0" : "1");
     }
-    const t = clamp((progressOf(section) - START) / (END - START)) * total;
+    // Notes name the parts while each layer is on show.
+    const stage = p2 > 0.85 ? "cabin" : p1 > 0.85 && p2 < 0.15 ? "frame" : "";
+    if (stage !== lastStage) {
+      lastStage = stage;
+      for (const n of notes) n.toggleAttribute("data-on", n.dataset.layer === stage);
+    }
+    const t = clamp((p - START) / (END - START)) * total;
     if (t === lastT) return;
     lastT = t;
     let before = 0, active = zones.length - 1, found = false, newest: Element | null = null;
     for (let i = 0; i < zones.length; i++) {
       const n = seats[i].length;
       const on = Math.min(n, Math.max(0, Math.floor(t - before + 0.001)));
-      if (t < before + n && active === zones.length - 1 && i < zones.length - 1 && !found) { active = i; found = true; }
+      if (t < before + n && i < zones.length - 1 && !found) { active = i; found = true; }
       for (let j = 0; j < n; j++) {
         const v = j < on;
         if (v !== lit[i][j]) { lit[i][j] = v; seats[i][j].classList.toggle("on", v); chips[i]?.[j]?.classList.toggle("on", v); }
@@ -70,12 +84,6 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
       newest?.classList.add("is-new");
       lastNew = newest;
     }
-    // The band of cabin light rides just ahead of the newest lit seat.
-    let k = 0; for (let i = 0; i < active; i++) k += seats[i].length;
-    const local = clamp((t - k) / Math.max(1, seats[active].length));
-    const [x0, w] = span[active];
-    const x = t >= total ? 1100 : t <= 0 ? -60 : x0 + local * w;
-    sweep.setAttribute("transform", `translate(${(x + 30).toFixed(1)} 0)`);
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
   addEventListener("scroll", schedule, { passive: true });

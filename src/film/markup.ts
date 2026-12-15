@@ -7,6 +7,8 @@ import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
 import { spreads } from "./passport-pages";
 import { toPlaces, type Place } from "./countries";
+import cutWide from "./cut/seats-wide.json";
+import cutTall from "./cut/seats-tall.json";
 
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "");
 /** The key under the intro, with the full list for screen readers. */
@@ -110,43 +112,50 @@ function departures(content: Content, base: string) {
 }
 
 /* ---------- 02 The cabin: every skill has a seat ---------- */
-// A top-down airliner drawn in SVG. Each skill gets a real seat (row and
-// letter), cabins follow the skill categories, and the same seat number sits
-// beside the skill in the list, so the drawing and the words always agree.
-const PLANE = {
-  body: "M60 170C60 146 92 132 140 132H860C905 132 950 152 978 166V174C950 188 905 208 860 208H140C92 208 60 194 60 170Z",
-  wings: "M430 132L612 20H648L582 132M430 208L612 320H648L582 208",
-  engines: "M483 88a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8a8 8 0 0 1-8 8h-48a8 8 0 0 1-8-8ZM483 252a8 8 0 0 1 8-8h48a8 8 0 0 1 8 8a8 8 0 0 1-8 8h-48a8 8 0 0 1-8-8Z",
-  tail: "M850 132L925 72H948L915 132M850 208L925 268H948L915 208",
-  deck: "M84 158L104 151V161L86 165ZM84 182L104 189V179L86 175Z",
-};
-function cabin(content: Content) {
+// An A320-family airliner built and rendered in Blender
+// (scripts/blender/cutaway.py) in three layers: the aircraft whole, the
+// airframe with its skin cut away, and the cabin fitted out. Scrolling peels
+// one layer off the next, nose to tail, then every skill lights a real seat.
+// Seat positions come from the same render, so a lit seat is the seat named
+// beside the skill in the list. Six abreast, 30 rows; cabins follow the skill
+// categories and are spread down the aircraft with empty rows between them.
+const ROWS = 30, ABREAST = "ABCDEF";
+type SeatMap = Record<string, [number, number]>;
+const seatMap = (v: { seats: { row: number; seat: string; at: number[] }[] }): SeatMap =>
+  Object.fromEntries(v.seats.map((s) => [`${s.row}${s.seat}`, [s.at[0], s.at[1]] as [number, number]]));
+const WIDE = seatMap(cutWide), TALL = seatMap(cutTall);
+const NOTES: { at: keyof typeof cutWide.marks; layer: "frame" | "cabin"; text: string }[] = [
+  { at: "frames", layer: "frame", text: "Frames every 53 cm" },
+  { at: "wing", layer: "frame", text: "Wing box: spars and ribs" },
+  { at: "engine", layer: "frame", text: "Fan behind the cowl" },
+  { at: "deck", layer: "cabin", text: "Flight deck" },
+];
+const pos = (w: number[], t: number[]) => `--wx:${w[0]};--wy:${w[1]};--tx:${t[0]};--ty:${t[1]}`;
+const layer = (name: string, base: string) => `<picture class="cut-layer" data-layer="${name}">
+          <source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/cut/tall-${name}-720.webp 720w, ${base}assets/film/cut/tall-${name}.webp 1080w" sizes="(max-aspect-ratio: 9/10) 80vw, 100vw">
+          <img src="${base}assets/film/cut/wide-${name}.webp" srcset="${base}assets/film/cut/wide-${name}-1280.webp 1280w, ${base}assets/film/cut/wide-${name}.webp 1920w" sizes="min(100vw, 1320px)" width="1920" height="1000" alt="" loading="lazy" decoding="async">
+        </picture>`;
+function cabin(content: Content, base: string) {
   const order: string[] = [];
   for (const s of [...content.skills].sort((a, b) => a.sort_order - b.sort_order)) if (!order.includes(s.category)) order.push(s.category);
   const zones = order.map((cat) => ({ cat, skills: content.skills.filter((s) => s.category === cat).sort((a, b) => a.sort_order - b.sort_order) }));
-  const rowsTotal = zones.reduce((n, z) => n + Math.ceil(z.skills.length / 4), 0);
-  const gap = 20, x0 = 168, x1 = 836;
-  const pitch = (x1 - x0 - gap * (zones.length - 1)) / Math.max(1, rowsTotal);
-  const SEAT_Y = [139, 154, 173, 188];
-  let row = 1, x = x0;
-  const svgZones: string[] = [], lists: string[] = [], walls: string[] = [];
+  const need = zones.reduce((n, z) => n + Math.ceil(z.skills.length / ABREAST.length), 0);
+  const gap = Math.max(0, Math.floor((ROWS - need) / (zones.length + 1)));
+  let row = 1 + gap;
+  const dots: string[] = [], lists: string[] = [];
   zones.forEach((z, i) => {
-    const rows = Math.ceil(z.skills.length / 4);
-    const zx = x;
-    const seats = z.skills.map((_, k) => {
-      const r = Math.floor(k / 4), sx = (zx + r * pitch + (pitch - 15) / 2).toFixed(1);
-      return `<rect class="seat" x="${sx}" y="${SEAT_Y[k % 4]}" width="15" height="13" rx="3"/>`;
-    });
-    const w = rows * pitch;
-    svgZones.push(`<g class="zone" data-zone="${i}"><rect class="aisle" x="${zx.toFixed(1)}" y="168.5" width="${w.toFixed(1)}" height="3" rx="1.5"/>${seats.join("")}</g>`);
-    if (i) walls.push(`M${(zx - gap / 2).toFixed(1)} 137V203`);
-    const label = `Rows ${pad(row)} to ${pad(row + rows - 1)}`;
+    const rows = Math.ceil(z.skills.length / ABREAST.length);
+    const seatOf = (k: number) => `${Math.min(ROWS, row + Math.floor(k / ABREAST.length))}${ABREAST[k % ABREAST.length]}`;
+    dots.push(`<span class="zone" data-zone="${i}">${z.skills
+      .map((_, k) => { const id = seatOf(k); return `<i class="seat" style="${pos(WIDE[id] ?? [0, 0], TALL[id] ?? [0, 0])}"></i>`; })
+      .join("")}</span>`);
+    const label = `Rows ${pad(row)} to ${pad(Math.min(ROWS, row + rows - 1))}`;
     lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills
-      .map((s, k) => `<li><span class="seat-no" aria-hidden="true">${pad(row + Math.floor(k / 4))}${"ABCD"[k % 4]}</span>${e(s.name)}</li>`)
+      .map((s, k) => { const id = seatOf(k); return `<li><span class="seat-no" aria-hidden="true">${id.length < 3 ? "0" : ""}${id}</span>${e(s.name)}</li>`; })
       .join("")}</ul></section>`);
-    row += rows;
-    x += w + gap;
+    row += rows + gap;
   });
+  const notes = NOTES.map((n) => `<li data-layer="${n.layer}" style="${pos(cutWide.marks[n.at], cutTall.marks[n.at])}"><span>${e(n.text)}</span></li>`).join("");
   const hud = zones.map((z, i) => `<li data-zone="${i}"><span class="hud-bar"><i></i></span><span class="hud-name">${e(z.cat)}</span></li>`).join("");
   return `<section id="cabin" class="cabin" aria-labelledby="cabin-h">
     <div class="cabin-stage">
@@ -155,15 +164,14 @@ function cabin(content: Content) {
         <h2 id="cabin-h">The cabin: <em>${content.skills.length} tools, each with a seat.</em></h2>
         <p class="cabin-intro">Seated by how they work together. Every lit seat is a skill I use in production.</p>
       </header>
-      <div class="cabin-plane" aria-hidden="true"><svg viewBox="0 0 1000 340" preserveAspectRatio="xMidYMid meet">
-        <defs><linearGradient id="cabin-sweep" x1="0" x2="1"><stop offset="0" stop-color="#70ffdf" stop-opacity="0"/><stop offset=".55" stop-color="#70ffdf" stop-opacity=".28"/><stop offset="1" stop-color="#70ffdf" stop-opacity="0"/></linearGradient><linearGradient id="cabin-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14262d"/><stop offset=".5" stop-color="#1b323a"/><stop offset="1" stop-color="#11222a"/></linearGradient><clipPath id="cabin-clip"><path d="${PLANE.body}"/></clipPath></defs>
-        <g class="plane-fill"><path d="${PLANE.wings}"/><path d="${PLANE.tail}"/><path d="${PLANE.engines}"/><path d="${PLANE.body}"/></g>
-        <g class="plane-ln"><path pathLength="1" d="${PLANE.wings}"/><path pathLength="1" d="${PLANE.tail}"/><path pathLength="1" d="${PLANE.engines}"/><path pathLength="1" d="${PLANE.body}"/><path pathLength="1" d="${PLANE.deck}"/><path pathLength="1" class="walls" d="${walls.join("")}"/></g>
-        <g clip-path="url(#cabin-clip)"><rect class="sweep" x="-200" y="120" width="220" height="100" fill="url(#cabin-sweep)"/></g>
-        <path class="plane-win" d="M150 135.5H850M150 204.5H850"/>
-        ${svgZones.join("")}
-        <circle class="nav-light star" cx="636" cy="22" r="3"/><circle class="nav-light port" cx="636" cy="318" r="3"/><circle class="nav-light tail" cx="978" cy="170" r="2.5"/>
-      </svg></div>
+      <div class="cabin-plane" aria-hidden="true"><div class="cut">
+        ${layer("cabin", base)}
+        ${layer("frame", base)}
+        ${layer("skin", base)}
+        <span class="cut-scan"></span>
+        <div class="cut-seats">${dots.join("")}</div>
+        <ul class="cut-notes">${notes}</ul>
+      </div></div>
       <ol class="cabin-hud" aria-hidden="true">${hud}</ol>
       <div class="cabin-lists">${lists.join("")}</div>
     </div>
@@ -428,7 +436,7 @@ export function renderFilm(content: Content, base = "/") {
   if (!p) return '<main id="main"><section class="empty-page"><h1>More to come.</h1><p>This portfolio is being updated. Please check back soon.</p></section></main>';
   return `<main id="main">
   ${departures(content, base)}
-  ${cabin(content)}
+  ${cabin(content, base)}
   ${work(content)}
   ${arrivals(content, base)}
   ${passport(content, base)}
@@ -438,7 +446,7 @@ export function renderFilm(content: Content, base = "/") {
   <footer class="site-footer">
     <p class="footer-name">${e(p.name)}</p>
     <p>© ${new Date().getUTCFullYear()} · ${e(p.title)} · ${e(p.location)}</p>
-    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data © OpenStreetMap contributors. The aircraft, passport, cabin and project art are drawn in code for this site and are illustrations, not photographs.</p>
+    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data © OpenStreetMap contributors. The cabin cutaway and the bags on the belt are 3D models built and rendered in Blender for this site; the aircraft in flight, passport and project art are drawn in code. All are illustrations, not photographs.</p>
     <p class="footer-links"><a href="${base}privacy.html">Privacy &amp; analytics</a><a href="#departures">Back to the start ↑</a></p>
   </footer>`;
 }

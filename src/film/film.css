@@ -160,22 +160,21 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .cabin-stage { max-width: 1280px; margin: 0 auto; padding: clamp(100px, 16vh, 180px) var(--gut); }
 .cabin-head { max-width: 780px; margin-bottom: clamp(24px, 4vh, 48px); }
 .cabin-intro { color: var(--bone-2); margin: 0; }
-.cabin-plane { position: relative; max-width: 1120px; margin: 0 auto clamp(20px, 4vh, 40px); }
-.cabin-plane svg { display: block; width: 100%; height: auto; overflow: visible; }
-.plane-fill path { fill: #0f1c21; }
-.plane-fill path:last-child { fill: url(#cabin-skin); }
-.plane-ln path { fill: none; stroke: rgb(233 228 216 / 42%); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 1; }
-.plane-win { fill: none; stroke: rgb(233 228 216 / 30%); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 0 9; }
-.nav-light { filter: drop-shadow(0 0 4px currentColor); }
-.nav-light.port { fill: #ff6b5e; color: #ff6b5e; }
-.nav-light.star { fill: #6bffb0; color: #6bffb0; }
-.nav-light.tail { fill: #fff; color: #fff; }
-.cabin-plane::before { content: ""; position: absolute; inset: 10% 6%; background: radial-gradient(50% 50% at 50% 52%, rgb(112 255 223 / 7%), transparent 70%); pointer-events: none; }
-.plane-ln path:nth-child(4) { stroke: rgb(112 255 223 / 55%); }
-.plane-ln .walls { stroke: rgb(233 228 216 / 22%); }
-.sweep { mix-blend-mode: screen; }
-.seat { fill: var(--teal); fill-opacity: .8; stroke: rgb(112 255 223 / 70%); stroke-width: 1; vector-effect: non-scaling-stroke; transition: fill .35s, fill-opacity .35s, stroke .35s; }
-.aisle { fill: rgb(112 255 223 / 30%); transition: fill .4s; }
+.cabin-plane { position: relative; max-width: 1180px; margin: 0 auto clamp(20px, 4vh, 40px); }
+/* The cutaway: three renders stacked in one box, with the seats and notes
+   placed in the same box by their position in the render (0 to 1). */
+.cut { --ar: 1.92; --x: var(--wx); --y: var(--wy); position: relative; width: 100%; aspect-ratio: var(--ar); margin: 0 auto; }
+.cut-layer, .cut-layer img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cut-layer img { object-fit: contain; }
+.cut-layer:not([data-layer="cabin"]), .cut-scan, .cut-notes { display: none; }
+.cut-seats, .cut-notes { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
+.cut .seat, .cut-notes li { --x: var(--wx); --y: var(--wy); position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); }
+.cut .seat { width: clamp(6px, .62%, 10px); aspect-ratio: 1; border-radius: 50%; translate: -50% -50%; background: var(--teal); box-shadow: 0 0 0 1.5px rgb(9 14 18 / 70%), 0 0 10px 2px rgb(112 255 223 / 70%); transition: background-color .35s, box-shadow .35s, opacity .35s, scale .35s; }
+@media (max-aspect-ratio: 9/10) {
+  .cut { --ar: .6923; }
+  .cut .seat, .cut-notes li { --x: var(--tx); --y: var(--ty); }
+  .cut .seat { width: clamp(6px, 1.5%, 9px); }
+}
 .cabin-hud { display: none; }
 .cabin-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .zone-list { padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 14px; background: rgb(9 14 18 / 40%); }
@@ -193,15 +192,22 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .js:not(.still) .cabin-head h2 { font-size: clamp(30px, 3.6vw, 56px); margin: 0; max-width: 18ch; }
 .js:not(.still) .cabin-intro { max-width: 34ch; font-size: 14.5px; }
 .js:not(.still) .cabin-plane { grid-area: plane; margin: 0; max-width: none; min-height: 0; display: grid; place-items: center; }
-.js:not(.still) .cabin-plane svg { width: 100%; height: 100%; max-height: 100%; }
-.js:not(.still) .seat { fill: #1a2c32; fill-opacity: 1; stroke: rgb(233 228 216 / 22%); }
-.js:not(.still) .seat.on { fill: #c9c4b6; stroke: rgb(233 228 216 / 60%); }
-.js:not(.still) .zone.is-active .seat.on { fill: var(--teal); stroke: var(--teal); }
-.js:not(.still) .zone .seat.is-new { fill: #fff; stroke: #fff; }
-.js:not(.still) .aisle { fill: transparent; }
-.js:not(.still) .zone.is-active .aisle { fill: rgb(112 255 223 / 55%); }
-.js:not(.still) .zone.is-done .aisle { fill: rgb(233 228 216 / 22%); }
-.js:not(.still) .cabin:not(.is-live) .sweep { display: none; }
+.js:not(.still) .cabin-plane { container-type: size; }
+.js:not(.still) .cut { width: min(100cqw, 100cqh * var(--ar)); }
+.cabin.is-live .cut-layer:not([data-layer="cabin"]), .cabin.is-live .cut-scan, .cabin.is-live .cut-notes { display: block; }
+.cabin.is-live .cut { opacity: var(--show, 0); }
+.cabin.is-live .cut-layer[data-layer="skin"] { clip-path: inset(0 0 0 calc(var(--p1, 0) * 100%)); }
+.cabin.is-live .cut-layer[data-layer="frame"] { clip-path: inset(0 0 0 calc(var(--p2, 0) * 100%)); }
+.cut-scan { position: absolute; top: 4%; bottom: 4%; left: calc(var(--scan, 0) * 100%); width: 2px; translate: -1px 0; background: linear-gradient(180deg, transparent, var(--teal) 20%, var(--teal) 80%, transparent); box-shadow: 0 0 18px 3px rgb(112 255 223 / 45%); opacity: var(--scan-on, 0); pointer-events: none; }
+.cut-notes li { opacity: 0; transition: opacity .5s; }
+.cut-notes li[data-on] { opacity: 1; }
+.cut-notes span { position: absolute; left: 0; bottom: 10px; translate: -50% 0; white-space: nowrap; font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--bone); padding: 6px 9px; border-radius: 99px; background: rgb(9 14 18 / 78%); border: 1px solid var(--teal-line); }
+.cut-notes li::before { content: ""; position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 3px rgb(112 255 223 / 22%); }
+.cut-notes li::after { content: ""; position: absolute; left: -.5px; bottom: 4px; width: 1px; height: 6px; background: var(--teal-line); }
+.cabin.is-live .cut .seat { opacity: 0; scale: .4; }
+.cabin.is-live .cut .seat.on { opacity: 1; scale: 1; background: #c9c4b6; box-shadow: 0 0 0 1.5px rgb(9 14 18 / 70%), 0 0 6px 1px rgb(233 228 216 / 35%); }
+.cabin.is-live .zone.is-active .seat.on { background: var(--teal); box-shadow: 0 0 0 1.5px rgb(9 14 18 / 70%), 0 0 12px 3px rgb(112 255 223 / 75%); }
+.cabin.is-live .zone .seat.is-new { background: #fff; scale: 1.5; box-shadow: 0 0 0 1.5px rgb(9 14 18 / 70%), 0 0 16px 5px rgb(255 255 255 / 70%); }
 .js:not(.still) .cabin-hud { grid-area: hud; display: grid; align-content: end; gap: 10px; list-style: none; margin: 0; padding: 0; }
 .cabin-hud li { display: grid; gap: 6px; }
 .hud-bar { display: block; height: 3px; border-radius: 2px; background: rgb(233 228 216 / 12%); overflow: hidden; }
@@ -220,16 +226,17 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .js:not(.still) .zone-list li.on .seat-no { background: var(--teal); color: var(--ink); }
 @media (max-aspect-ratio: 9/10) {
   .js:not(.still) .cabin { height: 460svh; }
-  .js:not(.still) .cabin-stage { grid-template-columns: minmax(96px, 34%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "head head" "plane lists" "hud hud"; column-gap: 14px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .js:not(.still) .cabin-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "head" "plane" "lists" "hud"; row-gap: 10px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .js:not(.still) .cabin-head h2 { font-size: clamp(28px, 8vw, 40px); }
   .js:not(.still) .cabin-intro { font-size: 13.5px; }
-  .js:not(.still) .cabin-plane { container-type: size; }
-  .js:not(.still) .cabin-plane svg { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none; max-height: none; transform: translate(-50%, -50%) rotate(90deg); }
-  .js:not(.still) .cabin-lists { align-items: center; }
-  .js:not(.still) .zone-list h3 { font-size: 24px; }
+  .js:not(.still) .cabin-lists { align-items: start; min-height: 5.4em; }
+  .js:not(.still) .zone-list h3 { font-size: 22px; margin-bottom: 8px; }
   .js:not(.still) .zone-list li { font-size: 12px; padding: 4px 8px 4px 4px; }
   .js:not(.still) .cabin-hud { grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .js:not(.still) .hud-name { font-size: 8.5px; letter-spacing: .04em; }
+  .cabin.is-live .cut-layer[data-layer="skin"] { clip-path: inset(calc(var(--p1, 0) * 100%) 0 0 0); }
+  .cabin.is-live .cut-layer[data-layer="frame"] { clip-path: inset(calc(var(--p2, 0) * 100%) 0 0 0); }
+  .cut-scan { top: calc(var(--scan, 0) * 100%); bottom: auto; left: 4%; right: 4%; width: auto; height: 2px; translate: 0 -1px; background: linear-gradient(90deg, transparent, var(--teal) 20%, var(--teal) 80%, transparent); }
 }
 @media (max-width: 760px) { .cabin-plane { margin-inline: -8px; } }
 
