@@ -23,7 +23,7 @@ from bpy_extras.object_utils import world_to_camera_view
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/cut"
 VIEWS = (sys.argv[2] if len(sys.argv) > 2 else "both")
-VIEWS = ["wide", "tall"] if VIEWS == "both" else [VIEWS]
+VIEWS = ["wide", "tall", "phone"] if VIEWS == "both" else VIEWS.split(",")
 SAMPLES = int(sys.argv[sys.argv.index("--samples") + 1]) if "--samples" in sys.argv else 128
 LAYERS = sys.argv[sys.argv.index("--layers") + 1].split(",") if "--layers" in sys.argv else ["skin", "frame", "cabin"]
 SCALE = float(sys.argv[sys.argv.index("--scale") + 1]) if "--scale" in sys.argv else 1.0
@@ -667,6 +667,9 @@ def holds(cc):
 VIEWS_CFG = {
     "wide": ((1920, 1000), (-0.62, 0.66, 0.42), (0, 0, 1), 55, True),
     "tall": ((1080, 1560), (-0.55, 0.62, 0.56), (-0.97, 0, 0.25), 50, True),
+    # phones: looking down from above the starboard side, nose up, so the
+    # fuselage runs the full height and the page can pan along it
+    "phone": ((1440, 3840), (0.0, 0.42, 1.0), (-1, 0, 0), 135, False),
 }
 # points that must stay in the picture: nose, tail, fin tip, wing tips, engines
 HULL = [(0, 0, 0), (L, 0, 0.6), (37.3, 0, 7.6), (34.9, 0, 7.6), (35.8, 6.3, 1.3), (35.8, -6.3, 1.3),
@@ -677,6 +680,11 @@ HULL = [(0, 0, 0), (L, 0, 0.6), (37.3, 0, 7.6), (34.9, 0, 7.6), (35.8, 6.3, 1.3)
 # on a phone the fuselage fills the height and the wing tips run off the sides
 HULL_TALL = [(0, 0, 0), (0.6, 0, -1.9), (L, 0, 0.6), (37.3, 0, 7.6), (34.9, 0, 7.6), (35.8, 6.3, 1.3), (35.8, -6.3, 1.3),
              (12, 2.0, 0), (12, -2.0, 0), (25, 2.0, 0), (25, -2.0, 0), (20, 0, -2.2), (20, 0, 2.1)]
+
+
+# phones: just the fuselage and fin, nose to tail; the wings run off the sides
+HULL_PHONE = [(0, 0, 0), (0.6, 0, -1.9), (L, 0, 0.6), (37.3, 0, 7.6), (35.8, 0, 1.3),
+              (8, 2.3, 0), (8, -2.3, 0), (30, 2.3, 0), (30, -2.3, 0)]
 
 
 def set_camera(view, margin=0.035):
@@ -693,7 +701,9 @@ def set_camera(view, margin=0.035):
     right = f.cross(Vector(up)).normalized(); upv = right.cross(f).normalized()
     rot = Matrix((right, upv, -f)).transposed().to_4x4()
     tgt = Vector((18.5, 0, 0.5))
-    hull = HULL_TALL if view == "tall" else HULL
+    hull = {"tall": HULL_TALL, "phone": HULL_PHONE}.get(view, HULL)
+    if view == "phone":
+        margin = 0.012
     # move the camera and the aim until the hull fills the frame with a margin
     for _ in range(40):
         dist = 60.0

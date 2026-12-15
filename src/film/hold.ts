@@ -11,6 +11,10 @@ import { body, LIMIT, settled, step, type Body } from "./sway";
 // when the belt moves, when a mouse brushes it or when it is dragged and
 // tossed, and it knocks its neighbours. A frame loop runs only while a tag is
 // moving. Reduced motion skips all of it.
+//
+// Each bag wears a small tag with its number and name. Tapping one brings the
+// whole tag up close in a dialog, grown out of the small one, and from there
+// "Unpack this bag" opens the project.
 export function bindHold(section: HTMLElement, still: () => boolean) {
   const rack = section.querySelector<HTMLElement>(".hold-rack");
   if (!rack || typeof rack.animate !== "function") return () => {};
@@ -62,7 +66,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
 
   // Arrow keys walk the tags once one has focus; Home and End jump to the ends.
   on(rack, "keydown", (ev) => {
-    const tags = [...rack.querySelectorAll<HTMLElement>(".tag")];
+    const tags = [...rack.querySelectorAll<HTMLElement>(".tag-mini")];
     const at = tags.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     const to = ev.key === "ArrowRight" ? at + 1 : ev.key === "ArrowLeft" ? at - 1 : ev.key === "Home" ? 0 : ev.key === "End" ? tags.length - 1 : -1;
@@ -207,6 +211,52 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
     ev.stopPropagation();
   }, { capture: true });
 
+  /* ---- A tag up close ---- */
+  const zoom = section.querySelector<HTMLDialogElement>(".tag-zoom");
+  const zoomBody = zoom?.querySelector<HTMLElement>(".tag-zoom-body");
+  let from: HTMLElement | null = null;
+  const openTag = (mini: HTMLElement) => {
+    const full = mini.closest(".tag-slot")?.querySelector<HTMLElement>(".tag-full");
+    if (!zoom || !zoomBody || !full || typeof zoom.showModal !== "function") return;
+    from = mini;
+    const card = full.cloneNode(true) as HTMLElement;
+    const title = card.querySelector("h3");
+    if (title) { title.id = "tag-zoom-title"; zoom.setAttribute("aria-labelledby", title.id); }
+    zoomBody.replaceChildren(card);
+    zoom.showModal();
+    card.querySelector<HTMLElement>(".tag-more")?.focus({ preventScroll: true });
+    if (still()) return;
+    // Grow the tag out of the small one on the bag.
+    const a = mini.getBoundingClientRect(), b = card.getBoundingClientRect();
+    if (!b.width) return;
+    card.style.transformOrigin = "0 0";
+    anims.push(card.animate(
+      [
+        { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}) rotate(-2deg)`, opacity: 0.4 },
+        { transform: "translate(0, 0) scale(1.015) rotate(.6deg)", opacity: 1, offset: 0.7 },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration: 560, easing: "cubic-bezier(.2,.75,.25,1)" },
+    ));
+  };
+  on(rack, "click", (ev) => {
+    const mini = (ev.target as Element).closest<HTMLElement>(".tag-mini");
+    if (mini) openTag(mini);
+  });
+  if (zoom) {
+    on(zoom, "click", (ev) => {
+      const t = ev.target as Element;
+      if (t.closest(".tag-zoom-close")) return zoom.close();
+      // Unpacking the bag hands over to the project dialog.
+      if (t.closest("[data-project]")) { from = null; return zoom.close(); }
+      if (t === zoom) {
+        const r = zoom.getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) zoom.close();
+      }
+    });
+    on(zoom, "close", () => { from?.focus({ preventScroll: true }); from = null; zoomBody?.replaceChildren(); });
+  }
+
   /* ---- Tags drop onto their handles ---- */
   const inView = () => {
     const box = rack.getBoundingClientRect();
@@ -241,6 +291,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
   }
 
   return () => {
+    if (zoom?.open) zoom.close();
     cancelAnimationFrame(raf);
     rest();
     io?.disconnect();

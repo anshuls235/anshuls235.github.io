@@ -47,12 +47,6 @@ html .work { height: auto; }
 html .belt-stage { position: relative; height: auto; display: block; overflow: visible; padding: clamp(90px, 14vh, 150px) 0 20px; }
 html .belt-head { margin-bottom: 28px; }
 html .belt-track { display: grid; gap: clamp(40px, 8vh, 80px); transform: none !important; }
-html .case { padding-block: 0; }
-html .case-art { height: min(460px, 70vw); min-height: 260px; }
-html .case h3 { display: block; }
-html .case-sum { display: block; }
-html .case-tech { display: flex; }
-html .case-tag, html .case-caveat { display: flex; }
-html .case-caveat { display: block; }
-html .belt, html .belt-nav, html .belt-count { display: none; }
+html .case { padding: 0 var(--gut); height: min(80svh, 760px); }
+html .belt-top, html .belt-nav, html .belt-count { display: none; }
 

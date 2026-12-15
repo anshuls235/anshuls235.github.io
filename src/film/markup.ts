@@ -112,7 +112,8 @@ function departures(content: Content, base: string) {
 /* ---------- 02 The cabin: every skill has a seat ---------- */
 // An A320-family airliner built and rendered in Blender
 // (scripts/blender/cutaway.py) in three layers: the aircraft whole, the
-// airframe with its skin cut away, and the cabin fitted out. Scrolling peels
+// airframe with its skin cut away, and the cabin fitted out. Wide screens get
+// it side-on; phones get it from above, nose up, and the page pans along it. Scrolling peels
 // one layer off the next, nose to tail, then every skill lights a real seat.
 // Seat positions come from the same render (src/film/cut/places.css, made by
 // scripts/places-css.mjs), so a lit seat is the seat named
@@ -126,7 +127,7 @@ const NOTES: { at: "frames" | "wing" | "engine" | "deck"; layer: "frame" | "cabi
   { at: "deck", layer: "cabin", text: "Flight deck" },
 ];
 const layer = (name: string, base: string) => `<picture class="cut-layer" data-layer="${name}">
-          <source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/cut/tall-${name}-720.webp 720w, ${base}assets/film/cut/tall-${name}.webp 1080w" sizes="(max-aspect-ratio: 9/10) 80vw, 100vw">
+          <source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/cut/phone-${name}-720.webp 720w, ${base}assets/film/cut/phone-${name}-1080.webp 1080w, ${base}assets/film/cut/phone-${name}.webp 1440w" sizes="(max-aspect-ratio: 9/10) 165vw, 100vw">
           <img src="${base}assets/film/cut/wide-${name}.webp" srcset="${base}assets/film/cut/wide-${name}-1280.webp 1280w, ${base}assets/film/cut/wide-${name}.webp 1920w" sizes="min(100vw, 1320px)" width="1920" height="1000" alt="" loading="lazy" decoding="async">
         </picture>`;
 function cabin(content: Content, base: string) {
@@ -141,7 +142,7 @@ function cabin(content: Content, base: string) {
     const rows = Math.ceil(z.skills.length / ABREAST.length);
     const seatOf = (k: number) => `${Math.min(ROWS, row + Math.floor(k / ABREAST.length))}${ABREAST[k % ABREAST.length]}`;
     dots.push(`<span class="zone" data-zone="${i}">${z.skills
-      .map((_, k) => { const id = seatOf(k); return `<i class="seat" data-s="${id}"></i>`; })
+      .map((sk, k) => { const id = seatOf(k); return `<i class="seat" data-s="${id}" data-name="${e(sk.name)}"></i>`; })
       .join("")}</span>`);
     const label = `Rows ${pad(row)} to ${pad(Math.min(ROWS, row + rows - 1))}`;
     lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills
@@ -158,14 +159,15 @@ function cabin(content: Content, base: string) {
         <h2 id="cabin-h">The cabin: <em>${content.skills.length} tools, each with a seat.</em></h2>
         <p class="cabin-intro">Seated by how they work together. Every lit seat is a skill I use in production.</p>
       </header>
-      <div class="cabin-plane" aria-hidden="true"><div class="cut">
+      <div class="cabin-plane" aria-hidden="true"><div class="cut"><div class="cut-pan">
         ${layer("cabin", base)}
         ${layer("frame", base)}
         ${layer("skin", base)}
         <span class="cut-scan"></span>
         <div class="cut-seats">${dots.join("")}</div>
         <ul class="cut-notes">${notes}</ul>
-      </div></div>
+        <span class="cut-call"></span>
+      </div></div></div>
       <ol class="cabin-hud" aria-hidden="true">${hud}</ol>
       <div class="cabin-lists">${lists.join("")}</div>
     </div>
@@ -227,18 +229,34 @@ function bagTag(p: Project, i: number, base: string) {
   const num = String(h % 1e6).padStart(6, "0");
   const when = p.start_date ? month(p.start_date) : "";
   const tools = p.technologies.slice(0, 3).join(", ");
-  return `<li class="tag-slot" data-rank="${i}" data-bag="${bag.kind}">${bag.img}<div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
+  // The bag carries a small tag with just its number and name; tapping it
+  // brings the whole tag up close, and from there the bag can be unpacked.
+  return `<li class="tag-slot" data-rank="${i}" data-bag="${bag.kind}">${bag.img}<div class="tag-swing"><button type="button" class="tag tag-mini" data-tag="${i}" data-cat="${c.k}" aria-haspopup="dialog" aria-label="Bag ${i + 1}: ${e(p.title)}. Read the tag">
       <span class="tag-hole" aria-hidden="true"></span>
-      <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
-      <span class="tag-title">${e(p.title)}</span>
+      <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><svg class="tag-glyph" viewBox="0 0 24 24">${c.icon}</svg></span>
+      <span class="tag-title" aria-hidden="true">${e(p.title)}</span>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
+    </button></div>
+    <div class="tag tag-full" data-cat="${c.k}" data-for="${i}">
+      <span class="tag-hole" aria-hidden="true"></span>
+      <span class="tag-band"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
+      <h3 class="tag-title">${e(p.title)}</h3>
       <span class="tag-fields"><span class="tag-field"><span class="tag-k">Built at</span><span class="tag-v">${e(org)}${when ? `, ${e(when)}` : ""}</span></span><span class="tag-field"><span class="tag-k">Packed with</span><span class="tag-v">${e(tools)}</span></span></span>
       <span class="tag-sum">${e(p.summary)}</span>
       <span class="tag-foot" aria-hidden="true"><svg class="tag-icon" viewBox="0 0 24 24">${c.icon}</svg><span class="tag-bar">${barcode(h)}<span class="tag-num">Tag ${num.slice(0, 3)} ${num.slice(3)}</span></span></span>
-      <span class="tag-more" aria-hidden="true">Unpack this bag →</span>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
-    </button></div></li>`;
+      <button type="button" class="tag-more" data-project="${e(p.slug)}">Unpack this bag <span aria-hidden="true">→</span></button>${p.featured ? '\n      <span class="tag-sticker" aria-hidden="true">Priority</span>' : ""}
+    </div></li>`;
 }
 
 /* ---------- 03 What I built: the belt, then the rest of the hold ---------- */
+// Each flagship case study arrives on the belt as a hard-shell suitcase,
+// modelled and rendered in Blender (scripts/blender/opencase.py), that opens
+// to show the story in the lid and its picture packed in the base. Phones get
+// a version that lies wide and opens upward.
+const SHELLS = ["alu", "teal", "graphite"] as const;
+const shell = (k: string, part: "base" | "lid" | "in", base: string) => `<picture class="bag-${part}">
+              <source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/cases/${k}-phone-${part}.webp">
+              <img src="${base}assets/film/cases/${k}-desk-${part}.webp" alt="" loading="lazy" decoding="async">
+            </picture>`;
 function work(content: Content, base: string) {
   const bySlug = new Map(content.projects.map((p) => [p.slug, p]));
   const cases = CASES.filter((c) => bySlug.has(c.slug));
@@ -250,24 +268,34 @@ function work(content: Content, base: string) {
         <p class="eyebrow" id="work-h">03 · What I built</p>
         <p class="belt-sign"><span>Baggage claim</span> <b>DXB</b> <span class="belt-count" aria-live="polite">1 of ${cases.length}</span></p>
       </header>
+      <div class="belt-top" aria-hidden="true"><i></i></div>
       <div class="belt-track">${cases
         .map((c, i) => {
           const p = bySlug.get(c.slug)!;
-          return `<article class="case" data-i="${i}" data-slug="${e(c.slug)}" aria-labelledby="case-${i}">
-          <div class="case-copy">
-            <p class="case-tag"><span>${e(p.organization)}</span><span>${e(p.category)}</span></p>
-            <p class="case-result"><strong>${e(c.result)}</strong> ${e(c.resultLine)}</p>
-            <h3 id="case-${i}">${e(p.title)}</h3>
-            <p class="case-sum">${e((p.problem ?? p.summary).split(". ")[0].replace(/\.$/, ""))}.</p>
-            <p class="case-caveat">${e(c.caveat)}</p>
-            <ul class="case-tech">${p.technologies.slice(0, 5).map((t) => `<li>${e(t)}</li>`).join("")}</ul>
-            <button type="button" class="case-open" data-project="${e(p.slug)}">Read the case study <span aria-hidden="true">→</span></button>
+          const k = SHELLS[i % SHELLS.length];
+          return `<article class="case" data-i="${i}" data-slug="${e(c.slug)}" data-shell="${k}" aria-labelledby="case-${i}">
+          <div class="bag">
+            ${shell(k, "base", base)}
+            <figure class="case-art"><canvas aria-hidden="true"></canvas><figcaption>${e(c.label)}</figcaption></figure>
+            <div class="lid">
+              ${shell(k, "lid", base)}
+              <div class="lid-in">
+                ${shell(k, "in", base)}
+                <div class="case-copy">
+                  <p class="case-tag"><span>${e(p.organization)}</span><span>${e(p.category)}</span></p>
+                  <p class="case-result"><strong>${e(c.result)}</strong> ${e(c.resultLine)}</p>
+                  <h3 id="case-${i}">${e(p.title)}</h3>
+                  <p class="case-sum">${e((p.problem ?? p.summary).split(". ")[0].replace(/\.$/, ""))}.</p>
+                  <p class="case-caveat">${e(c.caveat)}</p>
+                  <ul class="case-tech">${p.technologies.slice(0, 5).map((t) => `<li>${e(t)}</li>`).join("")}</ul>
+                  <button type="button" class="case-open" data-project="${e(p.slug)}">Read the case study <span aria-hidden="true">→</span></button>
+                </div>
+              </div>
+            </div>
           </div>
-          <figure class="case-art"><canvas aria-hidden="true"></canvas><figcaption>${e(c.label)}</figcaption></figure>
         </article>`;
         })
         .join("")}</div>
-      <div class="belt" aria-hidden="true"><div class="belt-slats"></div></div>
       <nav class="belt-nav" aria-label="Case studies">
         <button type="button" data-step="-1" aria-label="Previous case study">←</button>
         ${cases.map((c, i) => `<button type="button" class="belt-dot" data-go="${i}" aria-label="Case ${i + 1}: ${e(bySlug.get(c.slug)!.title)}"></button>`).join("")}
@@ -278,7 +306,7 @@ function work(content: Content, base: string) {
   const n = rest.length;
   const hold = n
     ? `<section id="hold" class="hold" aria-labelledby="hold-h">
-      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${n} more projects, <em>newest first.</em></h2><p class="hold-intro">They come round the belt one bag at a time. Give one a push, or open it for the story behind it.</p></header>
+      <header class="hold-head"><p class="eyebrow">03 · Also in the hold</p><h2 id="hold-h">${n} more projects, <em>newest first.</em></h2><p class="hold-intro">They come round the belt one bag at a time. Tap a tag to read it up close, then unpack the bag for the story behind it.</p></header>
       <div class="carousel">
         <div class="carousel-bar">
           <p class="carousel-count" aria-hidden="true"><b data-count>Bag 1</b> of ${n}</p>
@@ -289,6 +317,10 @@ function work(content: Content, base: string) {
         </div>
         <ul class="hold-rack at-start" aria-label="Projects, newest first">${rest.map((p, i) => bagTag(p, i, base)).join("")}</ul>
       </div>
+      <dialog class="tag-zoom" aria-label="Bag tag">
+        <button type="button" class="tag-zoom-close" aria-label="Put the tag back">×</button>
+        <div class="tag-zoom-body"></div>
+      </dialog>
     </section>`
     : "";
   return belt + hold;

@@ -5,6 +5,9 @@
 // cabin. The matching seat in the list lights with it. Native scroll drives it
 // all, frames are drawn only when the page moves, and reduced motion (or no
 // script) gets the fitted cabin with every seat lit, in the page flow.
+// On phones the aircraft is drawn nose up and bigger than the screen: the skin
+// peels nose to tail, the airframe tail to nose, and then the view follows
+// each seat as it lights, with the skill's name beside it.
 import { progressOf } from "./scroll";
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -20,7 +23,10 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
   const lists = [...section.querySelectorAll<HTMLElement>(".zone-list")];
   const huds = [...section.querySelectorAll<HTMLElement>(".cabin-hud li")];
   const notes = [...section.querySelectorAll<HTMLElement>(".cut-notes li")];
-  if (!cut || !zones.length) return () => {};
+  const pan = section.querySelector<HTMLElement>(".cut-pan");
+  const call = section.querySelector<HTMLElement>(".cut-call");
+  const tall = matchMedia("(max-aspect-ratio: 9/10)");
+  if (!cut || !pan || !zones.length) return () => {};
   const seats = zones.map((z) => [...z.querySelectorAll<HTMLElement>(".seat")]);
   const chips = lists.map((l) => [...l.querySelectorAll<HTMLElement>("li")]);
   const bars = huds.map((h) => h.querySelector<HTMLElement>("i"));
@@ -28,7 +34,29 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
   section.classList.add("is-live");
 
   const lit = seats.map((s) => s.map(() => false));
-  let raf = 0, lastShow = -1, lastPeel = "", lastT = -1, lastActive = -1, lastNew: Element | null = null, lastStage = "";
+  let raf = 0, lastShow = -1, lastPeel = "", lastT = -1, lastActive = -1, lastNew: HTMLElement | null = null, lastStage = "", lastPan = "";
+
+  // Where the view should be on a phone, 0 (nose) to 1 (tail).
+  const yOf = (seat: HTMLElement) => seat.offsetTop / Math.max(1, pan.offsetHeight);
+  const follow = (focus: number) => {
+    let v = "";
+    if (tall.matches) {
+      const hv = cut.clientHeight, hp = pan.offsetHeight;
+      v = `${Math.round(Math.min(0, Math.max(hv - hp, hv * 0.46 - focus * hp)))}px`;
+    }
+    if (v !== lastPan) { lastPan = v; if (v) pan.style.setProperty("--pan", v); else pan.style.removeProperty("--pan"); }
+  };
+  const name = (seat: HTMLElement | null) => {
+    if (!call) return;
+    call.classList.toggle("on", !!seat);
+    if (!seat) return;
+    const b = document.createElement("b");
+    b.textContent = seat.dataset.s ?? "";
+    call.replaceChildren(b, seat.dataset.name ?? "");
+    const x = tall.matches ? 0.53 : seat.offsetLeft / Math.max(1, pan.offsetWidth);
+    call.style.setProperty("--cx", x.toFixed(4));
+    call.style.setProperty("--cy", yOf(seat).toFixed(4));
+  };
 
   const frame = () => {
     raf = 0;
@@ -44,7 +72,9 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
       lastPeel = peel;
       cut.style.setProperty("--p1", p1.toFixed(4));
       cut.style.setProperty("--p2", p2.toFixed(4));
-      const moving = p1 > 0 && p1 < 1 ? p1 : p2 > 0 && p2 < 1 ? p2 : -1;
+      // On a phone the airframe comes off from the tail, back toward the nose.
+      const back = tall.matches ? 1 - p2 : p2;
+      const moving = p1 > 0 && p1 < 1 ? p1 : p2 > 0 && p2 < 1 ? back : -1;
       cut.style.setProperty("--scan", Math.max(0, moving).toFixed(4));
       cut.style.setProperty("--scan-on", moving < 0 ? "0" : "1");
     }
@@ -54,10 +84,12 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
       lastStage = stage;
       for (const n of notes) n.toggleAttribute("data-on", n.dataset.layer === stage);
     }
+    if (p2 < 1) follow(p1 < 1 ? p1 : 1 - p2);
+    else follow(yOf(lastNew ?? seats[0][0]));
     const t = clamp((p - START) / (END - START)) * total;
     if (t === lastT) return;
     lastT = t;
-    let before = 0, active = zones.length - 1, found = false, newest: Element | null = null;
+    let before = 0, active = zones.length - 1, found = false, newest: HTMLElement | null = null;
     for (let i = 0; i < zones.length; i++) {
       const n = seats[i].length;
       const on = Math.min(n, Math.max(0, Math.floor(t - before + 0.001)));
@@ -83,16 +115,23 @@ export function bindCabin(section: HTMLElement, still: () => boolean) {
       lastNew?.classList.remove("is-new");
       newest?.classList.add("is-new");
       lastNew = newest;
+      name(newest);
+      if (p2 >= 1) follow(yOf(newest ?? seats[0][0]));
     }
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  // A turn of the phone swaps the render, so the view and the name start over.
+  const turn = () => { lastPeel = ""; lastPan = ""; name(lastNew); schedule(); };
   addEventListener("scroll", schedule, { passive: true });
   addEventListener("resize", schedule);
+  tall.addEventListener("change", turn);
   frame();
   return () => {
     cancelAnimationFrame(raf);
     removeEventListener("scroll", schedule);
     removeEventListener("resize", schedule);
+    tall.removeEventListener("change", turn);
+    pan.style.removeProperty("--pan");
     section.classList.remove("is-live");
   };
 }

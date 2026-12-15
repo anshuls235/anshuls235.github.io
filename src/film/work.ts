@@ -1,7 +1,9 @@
 // 03 What I built: a baggage-claim belt that delivers three flagship case
-// studies. Each case leads with its verified result and carries its own art,
-// drawn in code from the real counts. Native scroll drives everything; the
-// belt never traps the page, and the buttons jump between cases.
+// studies, each as a suitcase. It rolls in, stops, and its lid turns over to
+// show the verified result on the lining while the art, drawn in code from
+// the real counts, plays in the base. Then it closes and rolls on. Native
+// scroll drives everything; the belt never traps the page, and the buttons
+// jump between cases.
 import { goTo, progressOf, yAt } from "./scroll";
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -18,7 +20,7 @@ const ART: Record<string, Art> = {
 /** Binds the belt that markup.ts rendered. Returns a function that unbinds it. */
 export function bindWork(section: HTMLElement, still: () => boolean) {
   const track = section.querySelector<HTMLElement>(".belt-track")!;
-  const slats = section.querySelector<HTMLElement>(".belt-slats")!;
+  const slats = section.querySelector<HTMLElement>(".belt-top i")!;
   const count = section.querySelector<HTMLElement>(".belt-count")!;
   const dots = [...section.querySelectorAll<HTMLButtonElement>(".belt-dot")];
   const cases = [...section.querySelectorAll<HTMLElement>(".case")];
@@ -26,8 +28,16 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
   const canvases = cases.map((c) => c.querySelector("canvas")!);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const sizes = canvases.map(() => ({ w: 1, h: 1 }));
+  const bags = cases.map((c) => c.querySelector<HTMLElement>(".bag")!);
   const N = cases.length;
   if (!N) return () => {};
+  // One case's slot of scroll, k to k+1: it rolls in around k, opens, plays
+  // its art, and closes again before the next one rolls in.
+  const OPEN = [0.12, 0.28], PLAY = [0.28, 0.72], CLOSE = [0.8, 0.9], FIRST = [0.03, 0.18, 0.66];
+  const openOf = (k: number, s: number) =>
+    (k === 0 ? ss(FIRST[0], FIRST[1], s) : ss(k + OPEN[0], k + OPEN[1], s)) * (k < N - 1 ? 1 - ss(k + CLOSE[0], k + CLOSE[1], s) : 1);
+  const artOf = (k: number, s: number) => (k === 0 ? ss(FIRST[1], FIRST[2], s) : ss(k + PLAY[0], k + PLAY[1], s));
+  const lastOpen = cases.map(() => -1);
   let last = -1, current = -1, raf = 0;
   const draw = (i: number, t: number) => {
     const g = canvases[i].getContext("2d")!; const { w, h } = sizes[i];
@@ -37,28 +47,37 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
   const frame = (force = false) => {
     raf = 0;
     if (still()) {
-      // Reduced motion: every case stands in the page with its finished art.
+      // Reduced motion: every case stands open in the page with its finished art.
       track.style.transform = ""; slats.style.transform = "";
-      cases.forEach((c, i) => { c.removeAttribute("inert"); draw(i, 1); });
+      cases.forEach((c, i) => { c.removeAttribute("inert"); c.setAttribute("data-open", ""); bags[i].style.removeProperty("--open"); bags[i].style.removeProperty("--up"); draw(i, 1); });
       return;
     }
     const P = progressOf(section); if (P === last && !force) return; last = P;
     // Each case gets a slot of scroll: arrive, hold while the art plays, leave.
     const s = P * N;
     let x = 0;
-    for (let i = 1; i < N; i++) x += ss(i - 0.16, i + 0.16, s);
+    for (let i = 1; i < N; i++) x += ss(i - 0.1, i + 0.1, s);
     track.style.transform = `translate3d(${(-x * 100).toFixed(3)}%, 0, 0)`;
-    // The belt is a rendered strip that repeats every tile (its height is .64
-    // of a tile); it runs on in step with the cases.
-    const tile = slats.offsetHeight / 0.64 || 64;
-    slats.style.transform = `translate3d(${(-((x * 2368) % tile)).toFixed(1)}px, 0, 0)`;
+    // The belt is one rendered tile (500 by 1030 pixels) that repeats; it
+    // runs on in step with the cases.
+    const tile = (slats.offsetHeight * 500) / 1030 || 64;
+    slats.style.transform = `translate3d(${(-((x * track.offsetWidth) % tile)).toFixed(1)}px, 0, 0)`;
+    cases.forEach((c, i) => {
+      if (Math.abs(i - x) > 1.05 && lastOpen[i] === 0) return;
+      const o = Math.abs(i - x) > 1.05 ? 0 : openOf(i, s);
+      if (Math.abs(o - lastOpen[i]) < 0.0005) return;
+      lastOpen[i] = o;
+      bags[i].style.setProperty("--open", o.toFixed(4));
+      bags[i].style.setProperty("--up", Math.sin(o * Math.PI).toFixed(4));
+      c.toggleAttribute("data-open", o > 0.55);
+    });
     const idx = Math.min(N - 1, Math.round(x));
     if (idx !== current) {
       current = idx; count.textContent = `${idx + 1} of ${N}`;
       dots.forEach((d, i) => d.setAttribute("aria-current", i === idx ? "true" : "false"));
       cases.forEach((c, i) => c.toggleAttribute("inert", i !== idx));
     }
-    canvases.forEach((_, i) => { if (Math.abs(i - x) <= 1.05) draw(i, ss(i - 0.05, i + 0.75, s)); });
+    canvases.forEach((_, i) => { if (Math.abs(i - x) <= 1.05) draw(i, artOf(i, s)); });
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => frame()); };
   const ro = new ResizeObserver(() => {
@@ -66,11 +85,11 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
     frame(true);
   });
   canvases.forEach((c) => ro.observe(c));
-  // Jump to the moment a case's art has finished playing.
+  // Jump to the moment a case is open and its art has finished playing.
   const go = (i: number) => {
     i = Math.max(0, Math.min(N - 1, i));
     if (still()) return cases[i].scrollIntoView();
-    goTo(yAt(section, (i + 0.62) / N));
+    goTo(yAt(section, (i + 0.76) / N));
   };
   const onClick = (event: Event) => {
     const b = (event.target as Element).closest<HTMLButtonElement>("[data-step],[data-go]");

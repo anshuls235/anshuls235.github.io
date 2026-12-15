@@ -46,14 +46,8 @@
 .still .belt-stage { position: relative; height: auto; display: block; overflow: visible; padding: clamp(90px, 14vh, 150px) 0 20px; }
 .still .belt-head { margin-bottom: 28px; }
 .still .belt-track { display: grid; gap: clamp(40px, 8vh, 80px); transform: none !important; }
-.still .case { padding-block: 0; }
-.still .case-art { height: min(460px, 70vw); min-height: 260px; }
-.still .case h3 { display: block; }
-.still .case-sum { display: block; }
-.still .case-tech { display: flex; }
-.still .case-tag, .still .case-caveat { display: flex; }
-.still .case-caveat { display: block; }
-.still .belt, .still .belt-nav, .still .belt-count { display: none; }
+.still .case { padding: 0 var(--gut); height: min(80svh, 760px); }
+.still .belt-top, .still .belt-nav, .still .belt-count { display: none; }
 
 /* noscript:end */
 /* —— Reduced motion: nothing slides */
