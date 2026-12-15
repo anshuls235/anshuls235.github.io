@@ -298,6 +298,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .case-caveat { color: var(--bone-3); font-size: 11.5px; margin: 0 0 12px; }
 .case-tech { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
 .case-tech li { font: 500 10px/1 var(--mono); color: var(--bone-2); background: rgb(38 61 68 / 70%); padding: 5px 8px; border-radius: 4px; }
+.case-read, .case-roll { display: contents; }
 .case-open { font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; align-self: flex-start; }
 .case-open { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 99px; border: 1px solid var(--teal); background: rgb(9 14 18 / 70%); color: var(--teal); cursor: pointer; transition: border-color .25s, background-color .25s; }
 .case-open:hover { background: rgb(112 255 223 / 14%); }
@@ -315,13 +316,18 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
   .lid-in { transform: rotateX(180deg); }
   .case-art { left: var(--wall); top: calc(var(--H) + var(--wall)); }
   .case-copy { justify-content: flex-start; padding: 10px 12px; }
-  .case-sum, .case-tech, .case-caveat { display: none; }
+  /* On a phone the lining is longer than the lid: scroll reads it like a
+     prompter while the case stays open, and the button stays put below. */
+  .js:not(.still) .case-read { display: block; position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; margin-bottom: 8px; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 22px)), transparent); mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 22px)), transparent); }
+  .js:not(.still) .case-roll { display: block; will-change: transform; }
+  .case-sum { font-size: 13px; margin-bottom: 8px; }
+  .case-caveat { display: block; font-size: 11px; margin-bottom: 8px; }
+  .case-tech { display: flex; margin-bottom: 0; }
   .case-tag { margin-bottom: 8px; }
-  .case-tag span:last-child { display: none; }
   .case-result { margin-bottom: 6px; font-size: 12.5px; }
   .case-result strong { font-size: clamp(34px, calc(var(--m) * .07), 54px); margin-bottom: 4px; }
   .case h3 { font-size: clamp(18px, calc(var(--m) * .034), 24px); }
-  .case-open { min-height: 40px; margin-top: auto; padding: 0 14px; font-size: 11px; }
+  .case-open { flex: none; min-height: 40px; margin-top: auto; padding: 0 14px; font-size: 11px; }
   .belt-sign span:first-child { display: none; }
 }
 .belt-nav { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 0 max(14px, env(safe-area-inset-bottom)); }

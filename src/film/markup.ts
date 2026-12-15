@@ -282,12 +282,14 @@ function work(content: Content, base: string) {
               <div class="lid-in">
                 ${shell(k, "in", base)}
                 <div class="case-copy">
+                  <div class="case-read"><div class="case-roll">
                   <p class="case-tag"><span>${e(p.organization)}</span><span>${e(p.category)}</span></p>
                   <p class="case-result"><strong>${e(c.result)}</strong> ${e(c.resultLine)}</p>
                   <h3 id="case-${i}">${e(p.title)}</h3>
                   <p class="case-sum">${e((p.problem ?? p.summary).split(". ")[0].replace(/\.$/, ""))}.</p>
                   <p class="case-caveat">${e(c.caveat)}</p>
                   <ul class="case-tech">${p.technologies.slice(0, 5).map((t) => `<li>${e(t)}</li>`).join("")}</ul>
+                  </div></div>
                   <button type="button" class="case-open" data-project="${e(p.slug)}">Read the case study <span aria-hidden="true">→</span></button>
                 </div>
               </div>

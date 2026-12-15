@@ -38,6 +38,21 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
     (k === 0 ? ss(FIRST[0], FIRST[1], s) : ss(k + OPEN[0], k + OPEN[1], s)) * (k < N - 1 ? 1 - ss(k + CLOSE[0], k + CLOSE[1], s) : 1);
   const artOf = (k: number, s: number) => (k === 0 ? ss(FIRST[1], FIRST[2], s) : ss(k + PLAY[0], k + PLAY[1], s));
   const lastOpen = cases.map(() => -1);
+  // On a phone the lining runs longer than the lid; while the case stands
+  // open, scroll carries the text up so every line gets read.
+  const phone = matchMedia("(max-aspect-ratio: 9/10)");
+  const reads = cases.map((c) => c.querySelector<HTMLElement>(".case-read"));
+  const rolls = cases.map((c) => c.querySelector<HTMLElement>(".case-roll"));
+  const over = cases.map(() => 0);
+  const lastRead = cases.map(() => -1);
+  const measure = () => cases.forEach((_, i) => {
+    const r = reads[i], l = rolls[i];
+    over[i] = phone.matches && r && l ? Math.max(0, l.scrollHeight - r.clientHeight + 6) : 0;
+    lastRead[i] = -1;
+    if (l && !over[i]) l.style.transform = "";
+  });
+  const READ = [0.32, 0.7], FIRST_READ = [0.2, 0.6];
+  const readOf = (k: number, s: number) => (k === 0 ? ss(FIRST_READ[0], FIRST_READ[1], s) : ss(k + READ[0], k + READ[1], s));
   let last = -1, current = -1, raf = 0;
   const draw = (i: number, t: number) => {
     const g = canvases[i].getContext("2d")!; const { w, h } = sizes[i];
@@ -49,6 +64,7 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
     if (still()) {
       // Reduced motion: every case stands open in the page with its finished art.
       track.style.transform = ""; slats.style.transform = "";
+      rolls.forEach((l) => l && (l.style.transform = ""));
       cases.forEach((c, i) => { c.removeAttribute("inert"); c.setAttribute("data-open", ""); bags[i].style.removeProperty("--open"); bags[i].style.removeProperty("--up"); draw(i, 1); });
       return;
     }
@@ -71,6 +87,15 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
       bags[i].style.setProperty("--up", Math.sin(o * Math.PI).toFixed(4));
       c.toggleAttribute("data-open", o > 0.55);
     });
+    cases.forEach((_, i) => {
+      if (!over[i] || Math.abs(i - x) > 1.05) return;
+      const r = readOf(i, s);
+      if (Math.abs(r - lastRead[i]) < 0.0005) return;
+      lastRead[i] = r;
+      rolls[i]!.style.transform = `translate3d(0, ${(-r * over[i]).toFixed(1)}px, 0)`;
+      reads[i]!.style.setProperty("--fade-top", r > 0.02 ? "18px" : "0px");
+      reads[i]!.style.setProperty("--fade-bot", r < 0.98 ? "22px" : "0px");
+    });
     const idx = Math.min(N - 1, Math.round(x));
     if (idx !== current) {
       current = idx; count.textContent = `${idx + 1} of ${N}`;
@@ -82,14 +107,17 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
   const schedule = () => { if (!raf) raf = requestAnimationFrame(() => frame()); };
   const ro = new ResizeObserver(() => {
     canvases.forEach((cv, i) => { const r = cv.getBoundingClientRect(); sizes[i] = { w: r.width, h: r.height }; cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr)); });
+    measure();
     frame(true);
   });
   canvases.forEach((c) => ro.observe(c));
+  reads.forEach((r) => r && ro.observe(r));
+  document.fonts?.ready.then(() => { measure(); frame(true); });
   // Jump to the moment a case is open and its art has finished playing.
   const go = (i: number) => {
     i = Math.max(0, Math.min(N - 1, i));
     if (still()) return cases[i].scrollIntoView();
-    goTo(yAt(section, (i + 0.76) / N));
+    goTo(yAt(section, (i + (over[i] ? (i === 0 ? FIRST_READ[0] : READ[0]) : 0.76)) / N));
   };
   const onClick = (event: Event) => {
     const b = (event.target as Element).closest<HTMLButtonElement>("[data-step],[data-go]");
@@ -117,37 +145,45 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
 /* —— Art 1: a bilingual query split into filters, routed by the cheapest path that can answer it */
 function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
   const pad = Math.max(16, w * 0.05);
-  g.font = `500 ${Math.max(12, Math.min(16, w / 34))}px Inter, sans-serif`;
-  // query pill
+  // query pill: the text shrinks to fit, and the language badge steps aside
+  // when there is no room for both
   const q = "7-seat hybrid SUV under AED 120k, with a sunroof";
   const typed = Math.round(q.length * ss(0.0, 0.22, t));
-  const pillY = h * 0.08, pillH = Math.max(36, h * 0.085);
+  const pillY = h * 0.08, pillH = Math.max(36, h * 0.085), pillW = w - pad * 2;
+  g.font = `500 10px "JetBrains Mono", monospace`; const badge = g.measureText("EN · AR").width + 14;
+  let fs = Math.max(12, Math.min(16, w / 34));
+  const fit = (room: number) => { g.font = `500 ${fs}px Inter, sans-serif`; while (fs > 9 && g.measureText(q).width > room) { fs -= 0.5; g.font = `500 ${fs}px Inter, sans-serif`; } };
+  let showBadge = true; fit(pillW - 36 - badge);
+  if (fs < 11) { showBadge = false; fs = Math.max(12, Math.min(16, w / 34)); fit(pillW - 30); }
   g.fillStyle = C.ink2; g.strokeStyle = "rgba(112,255,223,.35)"; g.lineWidth = 1;
-  rr(g, pad, pillY, w - pad * 2, pillH, pillH / 2); g.fill(); g.stroke();
+  rr(g, pad, pillY, pillW, pillH, pillH / 2); g.fill(); g.stroke();
   g.fillStyle = C.bone; g.textBaseline = "middle";
-  g.fillText(q.slice(0, typed) + (typed < q.length ? "▍" : ""), pad + 18, pillY + pillH / 2);
-  g.fillStyle = C.bone3; g.font = `500 10px "JetBrains Mono", monospace`; g.textAlign = "right";
-  g.fillText("EN · AR", w - pad - 18, pillY + pillH / 2); g.textAlign = "left";
-  // chips
+  g.fillText(q.slice(0, typed) + (typed < q.length ? "▍" : ""), pad + (showBadge ? 18 : 15), pillY + pillH / 2);
+  if (showBadge) { g.fillStyle = C.bone3; g.font = `500 10px "JetBrains Mono", monospace`; g.textAlign = "right"; g.fillText("EN · AR", w - pad - 18, pillY + pillH / 2); g.textAlign = "left"; }
+  // chips: one row when they fit, two when they don't, never squashed
   const chips = ["7 seats", "Hybrid", "SUV", "≤ AED 120k", "Sunroof"];
   const chipY = pillY + pillH + h * 0.07; const ct = ss(0.18, 0.36, t);
   g.font = `500 ${Math.max(11, Math.min(14, w / 40))}px Inter, sans-serif`;
   const widths = chips.map((c) => g.measureText(c).width + 26);
-  const total = widths.reduce((a, b) => a + b, 0) + 8 * (chips.length - 1);
-  let cx = (w - Math.min(total, w - pad * 2)) / 2; const sc = Math.min(1, (w - pad * 2) / total);
-  const chipCenters: number[] = [];
+  const rowsOf: number[][] = [[]]; let used = 0;
+  widths.forEach((cw, i) => { if (used && used + 8 + cw > pillW) { rowsOf.push([]); used = 0; } rowsOf[rowsOf.length - 1].push(i); used += (used ? 8 : 0) + cw; });
+  const pos: { x: number; y: number }[] = [];
+  rowsOf.forEach((row, r) => {
+    const rw = row.reduce((a, i) => a + widths[i], 0) + 8 * (row.length - 1); let cx = (w - rw) / 2;
+    row.forEach((i) => { pos[i] = { x: cx, y: chipY + r * 36 }; cx += widths[i] + 8; });
+  });
   chips.forEach((c, i) => {
-    const cw = widths[i] * sc; const sx = lerp(pad + 18 + i * 40, cx, ct); const sy = lerp(pillY + pillH / 2 - 14, chipY, ct);
+    const cw = widths[i]; const sx = lerp(pad + 18 + i * 40, pos[i].x, ct); const sy = lerp(pillY + pillH / 2 - 14, pos[i].y, ct);
     g.globalAlpha = ss(0.18 + i * 0.02, 0.3 + i * 0.02, t);
     g.fillStyle = C.slate; rr(g, sx, sy, cw, 28, 14); g.fill();
-    g.fillStyle = C.bone; g.fillText(c, sx + 13 * sc, sy + 14);
-    chipCenters.push(sx + cw / 2); cx += cw + 8 * sc;
+    g.fillStyle = C.bone; g.fillText(c, sx + 13, sy + 14);
   });
   g.globalAlpha = 1;
+  const chipBottom = chipY + (rowsOf.length - 1) * 36;
   // routes
   const routes = [{ name: "Database", share: 0.52, col: C.bone }, { name: "Cache", share: 0.2, col: C.bone2 }, { name: "LLM", share: 0.28, col: C.teal }];
   const rt = ss(0.34, 0.6, t);
-  const top = chipY + 40, bot = h * 0.66; const mid = w / 2;
+  const top = chipBottom + 40, bot = Math.max(top + 60, h * 0.66); const mid = w / 2;
   const nodeX = [w * 0.2, w * 0.5, w * 0.8];
   routes.forEach((r, i) => {
     const lw = 2 + r.share * 26;
