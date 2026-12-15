@@ -38,18 +38,18 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
     (k === 0 ? ss(FIRST[0], FIRST[1], s) : ss(k + OPEN[0], k + OPEN[1], s)) * (k < N - 1 ? 1 - ss(k + CLOSE[0], k + CLOSE[1], s) : 1);
   const artOf = (k: number, s: number) => (k === 0 ? ss(FIRST[1], FIRST[2], s) : ss(k + PLAY[0], k + PLAY[1], s));
   const lastOpen = cases.map(() => -1);
-  // On a phone the lining runs longer than the lid; while the case stands
-  // open, scroll carries the text up so every line gets read.
-  const phone = matchMedia("(max-aspect-ratio: 9/10)");
+  // When the lining runs longer than the lid (on phones, and on wide but
+  // short screens), scroll carries the text up while the case stands open
+  // so every line gets read and the button below is never cut off.
   const reads = cases.map((c) => c.querySelector<HTMLElement>(".case-read"));
   const rolls = cases.map((c) => c.querySelector<HTMLElement>(".case-roll"));
   const over = cases.map(() => 0);
   const lastRead = cases.map(() => -1);
   const measure = () => cases.forEach((_, i) => {
     const r = reads[i], l = rolls[i];
-    over[i] = phone.matches && r && l ? Math.max(0, l.scrollHeight - r.clientHeight + 6) : 0;
+    over[i] = r && l ? Math.max(0, l.scrollHeight - r.clientHeight + (r.clientHeight < l.scrollHeight - 1 ? 6 : 0)) : 0;
     lastRead[i] = -1;
-    if (l && !over[i]) l.style.transform = "";
+    if (l && !over[i]) { l.style.transform = ""; r!.style.setProperty("--fade-top", "0px"); r!.style.setProperty("--fade-bot", "0px"); }
   });
   const READ = [0.32, 0.7], FIRST_READ = [0.2, 0.6];
   const readOf = (k: number, s: number) => (k === 0 ? ss(FIRST_READ[0], FIRST_READ[1], s) : ss(k + READ[0], k + READ[1], s));

@@ -310,6 +310,12 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .case-art canvas { width: 100%; height: 100%; display: block; min-height: 0; min-width: 0; }
 .case-art figcaption { font: 500 9.5px/1.35 var(--mono); color: var(--bone-3); padding: 6px 2px 0; letter-spacing: .03em; }
 .js:not(.still) .case:not([data-open]) .case-copy { visibility: hidden; }
+/* When the lining is longer than the lid (always on phones, and on wide but
+   short screens), scroll reads it like a prompter while the case stays open,
+   and the button stays put below, never cut off. */
+.js:not(.still) .case-read { display: block; position: relative; flex: 0 1 auto; min-height: 0; overflow: hidden; margin-bottom: 8px; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 0px)), transparent); mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 0px)), transparent); }
+.js:not(.still) .case-roll { display: block; will-change: transform; }
+.js:not(.still) .case-open { flex: none; }
 @container (max-height: 760px) { .case-caveat { display: none; } .case-sum { font-size: 13px; margin-bottom: 8px; } .case-result { margin-bottom: 8px; } .case-tag { margin-bottom: 8px; } }
 @container (max-height: 700px) { .case-tech { display: none; } }
 @media (max-aspect-ratio: 9/10) {
@@ -319,10 +325,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
   .lid-in { transform: rotateX(180deg); }
   .case-art { left: var(--wall); top: calc(var(--H) + var(--wall)); }
   .case-copy { justify-content: flex-start; padding: 10px 12px; }
-  /* On a phone the lining is longer than the lid: scroll reads it like a
-     prompter while the case stays open, and the button stays put below. */
-  .js:not(.still) .case-read { display: block; position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; margin-bottom: 8px; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 22px)), transparent); mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bot, 22px)), transparent); }
-  .js:not(.still) .case-roll { display: block; will-change: transform; }
+  .js:not(.still) .case-read { flex: 1 1 auto; }
   .case-sum { font-size: 13px; margin-bottom: 8px; }
   .case-caveat { display: block; font-size: 11px; margin-bottom: 8px; }
   .case-tech { display: flex; margin-bottom: 0; }
