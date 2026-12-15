@@ -307,7 +307,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .case-art figcaption { font: 500 9.5px/1.35 var(--mono); color: var(--bone-3); padding: 6px 2px 0; letter-spacing: .03em; }
 .js:not(.still) .case:not([data-open]) .case-copy { visibility: hidden; }
 @container (max-height: 760px) { .case-caveat { display: none; } .case-sum { font-size: 13px; margin-bottom: 8px; } .case-result { margin-bottom: 8px; } .case-tag { margin-bottom: 8px; } }
-@container (max-height: 600px) { .case-tech { display: none; } }
+@container (max-height: 700px) { .case-tech { display: none; } }
 @media (max-aspect-ratio: 9/10) {
   .bag { --m: min(100cqw * .96 / .6, 100cqh * .98 / 1.04); --W: calc(var(--m) * .6); --H: calc(var(--m) * .52); --wall: calc(var(--m) * .036); width: var(--W); height: calc(var(--H) * 2); perspective-origin: 50% 50%; }
   .bag-base { left: calc(0px - var(--mg)); top: calc(var(--H) - var(--mg)); }
