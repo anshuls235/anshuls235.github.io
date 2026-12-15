@@ -1,5 +1,5 @@
 // The physics behind the bag tags. Each tag is a pendulum hanging from the
-// rail by its strap: it swings when the belt speeds up or slows down, when a
+// bag handle by its strap: it swings when the belt speeds up or slows down, when a
 // mouse brushes it or when someone drags and lets go, and it knocks its
 // neighbours along. Angles are in degrees, clockwise positive (as CSS rotate),
 // and never pass LIMIT, so a tag always stays on the belt.
@@ -34,7 +34,7 @@ const clampA = (a: number) => Math.max(-LIMIT, Math.min(LIMIT, a));
 // Lever for the belt's pull: roughly where the tag's weight sits.
 const lever = (b: Body) => b.y0 + (b.y1 - b.y0) * 0.92;
 
-// Move every tag on by dt seconds. `push` is how hard the rail itself is
+// Move every tag on by dt seconds. `push` is how hard the handle itself is
 // accelerating sideways, px/s² (right is positive). `pitch[i]` is the
 // distance between the straps of tag i and tag i + 1, px.
 export function step(bodies: Body[], pitch: number[], dt: number, push = 0) {

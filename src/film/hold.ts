@@ -1,11 +1,12 @@
 import { body, LIMIT, settled, step, type Body } from "./sway";
 
-// 03b The hold: a baggage belt. The tags hang from one rail in a single row,
-// newest first, however many projects there are. The row scrolls sideways
+// 03b The hold: a baggage belt. Each tag hangs from the handle of a suitcase
+// standing on the belt, one bag per project, newest first, however many
+// projects there are. The row scrolls sideways
 // (swipe, trackpad, the scrollbar, the arrow buttons, or the arrow keys once a
 // tag has focus) and snaps one bag at a time.
 //
-// Motion: the tags drop onto the rail once, the first time the belt comes into
+// Motion: the tags drop onto their handles once, the first time the belt comes into
 // view. After that each tag is a pendulum on its strap (see sway.ts): it swings
 // when the belt moves, when a mouse brushes it or when it is dragged and
 // tossed, and it knocks its neighbours. A frame loop runs only while a tag is
@@ -86,10 +87,11 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
   const measure = () => {
     dirty = false;
     const mid = (el: HTMLElement) => el.parentElement!.offsetLeft + el.offsetLeft + el.offsetWidth / 2;
+    const strap = parseFloat(getComputedStyle(rack).getPropertyValue("--strap")) || 22;
     swings.forEach((el, i) => {
       const b = bodies[i];
       b.hw = el.offsetWidth / 2;
-      b.y0 = el.offsetTop - 9; // the strap's pivot sits 9px below the top of the slot
+      b.y0 = strap; // the strap's pivot is the bag's handle, one strap above the tag
       b.y1 = b.y0 + el.offsetHeight;
       b.tilt = parseFloat(getComputedStyle(el.firstElementChild!).rotate) || 0;
       if (swings[i + 1]) straps[i] = mid(swings[i + 1]) - mid(el);
@@ -120,7 +122,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
     const accel = (v - vPrev) / dt;
     vPrev = v;
     vel = v;
-    // The belt carries the rails; when it speeds up the tags lag behind.
+    // The belt carries the bags; when it speeds up the tags lag behind.
     const push = Math.max(-2200, Math.min(2200, -accel * 0.2));
     step(bodies, straps, dt, push);
     paint();
@@ -205,7 +207,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
     ev.stopPropagation();
   }, { capture: true });
 
-  /* ---- Bags drop onto the rail ---- */
+  /* ---- Tags drop onto their handles ---- */
   const inView = () => {
     const box = rack.getBoundingClientRect();
     return slots().filter((s) => { const r = s.getBoundingClientRect(); return r.right > box.left && r.left < box.right; });
@@ -215,7 +217,7 @@ export function bindHold(section: HTMLElement, still: () => boolean) {
       const dir = Number(s.dataset.rank) % 2 ? -1 : 1;
       const a = s.querySelector<HTMLElement>(".tag-swing")!.animate(
         [
-          { transform: `translateY(-90px) rotate(${-16 * dir}deg)`, opacity: 0 },
+          { transform: `translateY(-60px) rotate(${-16 * dir}deg)`, opacity: 0 },
           { transform: `translateY(0) rotate(${9 * dir}deg)`, opacity: 1, offset: 0.3 },
           { transform: `rotate(${-5 * dir}deg)`, offset: 0.5 },
           { transform: `rotate(${2.6 * dir}deg)`, offset: 0.68 },

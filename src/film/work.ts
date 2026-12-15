@@ -48,7 +48,10 @@ export function bindWork(section: HTMLElement, still: () => boolean) {
     let x = 0;
     for (let i = 1; i < N; i++) x += ss(i - 0.16, i + 0.16, s);
     track.style.transform = `translate3d(${(-x * 100).toFixed(3)}%, 0, 0)`;
-    slats.style.transform = `translate3d(${(-(x * 37) % 1 * 64).toFixed(1)}px, 0, 0)`;
+    // The belt is a rendered strip that repeats every tile (its height is .64
+    // of a tile); it runs on in step with the cases.
+    const tile = slats.offsetHeight / 0.64 || 64;
+    slats.style.transform = `translate3d(${(-((x * 2368) % tile)).toFixed(1)}px, 0, 0)`;
     const idx = Math.min(N - 1, Math.round(x));
     if (idx !== current) {
       current = idx; count.textContent = `${idx + 1} of ${N}`;

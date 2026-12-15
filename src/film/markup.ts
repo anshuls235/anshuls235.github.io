@@ -9,6 +9,7 @@ import { spreads } from "./passport-pages";
 import { toPlaces, type Place } from "./countries";
 import cutWide from "./cut/seats-wide.json";
 import cutTall from "./cut/seats-tall.json";
+import bags from "./cut/bags.json";
 
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "");
 /** The key under the intro, with the full list for screen readers. */
@@ -213,14 +214,35 @@ export function newestFirst(projects: Project[], experiences: Content["experienc
     return ka === kb ? a.sort_order - b.sort_order : ka < kb ? 1 : -1;
   });
 }
-function bagTag(p: Project, i: number) {
+// Each tag hangs from the handle of a suitcase standing on the belt. The bags
+// and the belt are Blender renders (scripts/blender/baggage.py) from one
+// camera, so a bag lines up with the belt by its foot and the tag's strap
+// pivots on the bag's real handle. Sizes are in belt units (--mb, CSS px per
+// metre): every bag is scaled to about the same height so it frames its tag.
+const BAG_KINDS = ["alu", "poly-teal", "leather", "pp-graphite", "poly-clay", "fabric", "pp-ivory", "poly-navy"] as const;
+const BAG_H = 0.62; // the height, in belt metres, a bag is scaled toward
+const bagFit = (k: string) => {
+  const b = bags.cases[k as keyof typeof bags.cases];
+  const r = Math.min(1.3, Math.max(1, BAG_H / b.h));
+  return { r, top: (b.handle_v - bags.case_foot_v) * r };
+};
+const BAG_YF = Math.max(...BAG_KINDS.map((k) => bagFit(k).top)) + 0.035; // the belt line, from the top of a slot
+function bagArt(i: number, base: string) {
+  const k = BAG_KINDS[i % BAG_KINDS.length], b = bags.cases[k], { r, top } = bagFit(k);
+  const f = (x: number) => +x.toFixed(4);
+  const vars = `--bw:${f(bags.case_w * r)};--bt:${f(BAG_YF - (bags.case_v[1] - bags.case_foot_v) * r)};--pv:${f(BAG_YF - top)};--sw:${f(b.w * r)}`;
+  const img = `<img class="tag-bag" src="${base}assets/film/bags/${k}.webp" srcset="${base}assets/film/bags/${k}-480.webp 480w, ${base}assets/film/bags/${k}.webp 924w" sizes="(max-width: 600px) 420px, 560px" width="924" height="1288" alt="" loading="lazy" decoding="async">`;
+  return { vars, img };
+}
+function bagTag(p: Project, i: number, base: string) {
   const c = catOf(p.category);
+  const bag = bagArt(i, base);
   const org = p.organization || "Independent";
   const h = hash(p.slug);
   const num = String(h % 1e6).padStart(6, "0");
   const when = p.start_date ? month(p.start_date) : "";
   const tools = p.technologies.slice(0, 3).join(", ");
-  return `<li class="tag-slot" data-rank="${i}"><div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
+  return `<li class="tag-slot" data-rank="${i}" style="${bag.vars}">${bag.img}<div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
       <span class="tag-hole" aria-hidden="true"></span>
       <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
       <span class="tag-title">${e(p.title)}</span>
@@ -232,7 +254,7 @@ function bagTag(p: Project, i: number) {
 }
 
 /* ---------- 03 What I built: the belt, then the rest of the hold ---------- */
-function work(content: Content) {
+function work(content: Content, base: string) {
   const bySlug = new Map(content.projects.map((p) => [p.slug, p]));
   const cases = CASES.filter((c) => bySlug.has(c.slug));
   const flagship = new Set(cases.map((c) => c.slug));
@@ -280,7 +302,7 @@ function work(content: Content) {
             <button type="button" class="cbtn" data-step="1" aria-label="Next bag">→</button>
           </div>
         </div>
-        <ul class="hold-rack at-start" aria-label="Projects, newest first">${rest.map((p, i) => bagTag(p, i)).join("")}</ul>
+        <ul class="hold-rack at-start" aria-label="Projects, newest first" style="--yf:${+BAG_YF.toFixed(4)};--yb:${+(BAG_YF - (bags.belt_v[1] - bags.case_foot_v)).toFixed(4)}">${rest.map((p, i) => bagTag(p, i, base)).join("")}</ul>
       </div>
     </section>`
     : "";
@@ -437,7 +459,7 @@ export function renderFilm(content: Content, base = "/") {
   return `<main id="main">
   ${departures(content, base)}
   ${cabin(content, base)}
-  ${work(content)}
+  ${work(content, base)}
   ${arrivals(content, base)}
   ${passport(content, base)}
   ${contact(content, base)}

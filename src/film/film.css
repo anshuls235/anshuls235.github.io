@@ -265,8 +265,8 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .case-art { margin: 0; height: 100%; max-height: 66vh; min-height: 300px; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: linear-gradient(180deg, #0f181d, #0b1216); border: 1px solid rgb(112 255 223 / 12%); border-radius: 18px; padding: 14px; box-shadow: 0 30px 60px -30px #000; }
 .case-art canvas { width: 100%; height: 100%; display: block; min-height: 0; min-width: 0; }
 .case-art figcaption { font: 500 10px/1.4 var(--mono); color: var(--bone-3); padding: 8px 4px 0; letter-spacing: .03em; }
-.belt { height: 22px; margin: 0 0 10px; overflow: hidden; border-block: 1px solid #1d2c32; background: #0c1418; }
-.belt-slats { height: 100%; width: calc(100% + 64px); background: repeating-linear-gradient(90deg, #13232a 0 58px, #090e12 58px 64px); will-change: transform; }
+.belt { --wb: clamp(104px, 9vw, 150px); height: calc(.64 * var(--wb)); margin: -18px 0 6px; overflow: hidden; }
+.belt-slats { height: 100%; width: calc(100% + var(--wb)); background: url(/assets/film/bags/belt.webp) 0 0 / var(--wb) 100% repeat-x; will-change: transform; }
 .belt-nav { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 0 0 max(14px, env(safe-area-inset-bottom)); }
 .belt-nav button { appearance: none; background: none; border: 1px solid var(--line-2); color: var(--bone); border-radius: 99px; min-width: 44px; height: 44px; font: 16px var(--sans); cursor: pointer; }
 .belt-nav button:hover { border-color: var(--teal); color: var(--teal); }
@@ -303,12 +303,12 @@ html:not(.js) .carousel-ctl { display: none; }
 .cbtn:hover:not(:disabled) { background: rgb(255 255 255 / 9%); border-color: var(--teal); }
 .cbtn:disabled { opacity: .35; cursor: default; }
 .cbtn:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
-.hold-rack { --rail: 44px; --gap: clamp(14px, 1.8vw, 28px); --edge: 18px; list-style: none; display: flex; gap: var(--gap); margin: 0 calc(var(--edge) * -1); padding: 6px var(--edge) 34px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--edge); scrollbar-width: thin; scrollbar-color: rgb(112 255 223 / 45%) rgb(255 255 255 / 6%); mask: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--fade)), transparent); --fade: 72px; }
+.hold-rack { --mb: clamp(600px, 52vw, 760px); --tagw: 250px; --strap: 22px; --gap: clamp(10px, 1.4vw, 22px); background: url(/assets/film/bags/belt.webp) 0 calc(6px + var(--yb, .3) * var(--mb)) / var(--mb) calc(.64 * var(--mb)) repeat-x local; --edge: 18px; list-style: none; display: flex; gap: var(--gap); margin: 0 calc(var(--edge) * -1); padding: 6px var(--edge) 34px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--edge); scrollbar-width: thin; scrollbar-color: rgb(112 255 223 / 45%) rgb(255 255 255 / 6%); mask: linear-gradient(90deg, transparent, #000 var(--edge), #000 calc(100% - var(--fade)), transparent); --fade: 72px; }
 .hold-rack.at-end { --fade: var(--edge); }
-.tag-slot { position: relative; flex: 0 0 clamp(224px, 20vw, 262px); padding-top: var(--rail); display: flex; justify-content: center; scroll-snap-align: start; }
-.tag-slot::before { content: ""; position: absolute; top: 6px; left: calc(var(--gap) / -2 - 1px); right: calc(var(--gap) / -2 - 1px); height: 7px; border-radius: 4px; background: linear-gradient(180deg, #4a5a5f, #1c2629 70%, #0d1316); box-shadow: 0 6px 12px -6px #000, inset 0 1px 0 rgb(255 255 255 / 12%); }
-.tag-swing { position: relative; width: min(100%, 250px); transform-origin: 50% calc(var(--rail) * -1 + 9px); }
-.tag-swing::before { content: ""; position: absolute; left: calc(50% - 1px); top: calc(var(--rail) * -1 + 10px); height: calc(var(--rail) + 9px); width: 2px; border-radius: 1px; background: linear-gradient(180deg, #8f8a7c, #c9c2b0); z-index: 2; pointer-events: none; }
+.tag-slot { position: relative; flex: 0 0 max(var(--tagw), calc(var(--sw, .42) * var(--mb) + 28px)); min-height: calc((var(--yf, .7) + .34) * var(--mb)); padding-top: calc(var(--pv, .1) * var(--mb) + var(--strap)); display: flex; align-items: flex-start; justify-content: center; scroll-snap-align: start; }
+.tag-bag { position: absolute; left: 50%; top: calc(var(--bt, 0) * var(--mb)); width: calc(var(--bw, .66) * var(--mb)); max-width: none; height: auto; translate: -50% 0; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.tag-swing { position: relative; width: min(100%, var(--tagw)); transform-origin: 50% calc(var(--strap) * -1); }
+.tag-swing::before { content: ""; position: absolute; left: calc(50% - 1px); top: calc(var(--strap) * -1 - 2px); height: calc(var(--strap) + 11px); width: 2px; border-radius: 1px; background: linear-gradient(180deg, #8f8a7c, #c9c2b0); z-index: 2; pointer-events: none; }
 .tag { --tc: var(--teal); appearance: none; position: relative; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 34px 18px 16px; text-align: left; color: #172024; border: 0; border-radius: 22px 22px 10px 10px; background: radial-gradient(140% 70% at 50% 0%, #f4efe3, #e6dfcf 70%, #ddd5c2); box-shadow: 0 1px 0 rgb(255 255 255 / 60%) inset, 0 -1px 0 rgb(0 0 0 / 12%) inset, 0 22px 30px -18px #000, 0 4px 10px -4px rgb(0 0 0 / 55%); cursor: pointer; transform-origin: 50% 9px; transition: box-shadow .3s; }
 .tag[data-cat="ml"] { --tc: #ffc46b; }
 .tag[data-cat="viz"] { --tc: #ff9b85; }
@@ -342,8 +342,7 @@ html:not(.js) .carousel-ctl { display: none; }
 .tag[data-cat="ops"] .tag-more { color: #4b3a96; }
 .tag-sticker { position: absolute; right: -10px; top: 4px; rotate: 7deg; padding: 6px 10px; border-radius: 4px; background: #ff5a3c; color: #fff8ef; font: 700 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; box-shadow: 0 4px 8px -3px rgb(0 0 0 / 50%); }
 @media (max-width: 600px) {
-  .hold-rack { --rail: 36px; --edge: 14px; --fade: 40px; }
-  .tag-slot { flex-basis: min(72vw, 270px); }
+  .hold-rack { --mb: 560px; --tagw: min(66vw, 236px); --strap: 20px; --edge: 14px; --fade: 40px; }
   .carousel-bar { flex-wrap: wrap; }
   .tag { padding: 28px 12px 12px; gap: 6px; border-radius: 18px 18px 8px 8px; }
   .tag-band { margin: 0 -12px 2px; padding: 5px 12px; font-size: 8.5px; letter-spacing: .1em; }
