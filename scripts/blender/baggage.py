@@ -477,7 +477,7 @@ def build_case(kind):
         # aluminium corner caps
         for sx in (-1, 1):
             for sz in (0, 1):
-                box(f"cap{sx}{sz}", (0.07, D + 0.006, 0.07), (sx * (W / 2 - 0.02), CASE_Y, z0 + sz * H + (0.02 if sz == 0 else -0.02)), m_flat("capm", (0.035, 0.036, 0.038, 1), 0.5), bevel=0.03, segs=5)
+                box(f"cap{sx}{sz}", (0.046, D + 0.004, 0.046), (sx * (W / 2 - 0.016), CASE_Y, z0 + sz * H + (0.016 if sz == 0 else -0.016)), m_flat("capm", (0.035, 0.036, 0.038, 1), 0.5), bevel=0.014, segs=4)
         return trolley_bits(W, D, H, z0, plastic, metal), (W, H)
     if kind.startswith("poly") or kind.startswith("pp"):
         color = {"poly-teal": (0.012, 0.075, 0.08, 1), "poly-clay": (0.30, 0.075, 0.035, 1), "pp-graphite": (0.035, 0.038, 0.042, 1), "pp-ivory": (0.55, 0.5, 0.42, 1), "poly-navy": (0.03, 0.05, 0.12, 1)}[kind]
