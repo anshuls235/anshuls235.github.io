@@ -301,8 +301,8 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   g.font = `500 10px "JetBrains Mono", monospace`;
   const items = KINDS.map(([name, n, col]) => ({ s: `${name.toUpperCase()} ${n}`, col }));
   const textW = items.reduce((a, it) => a + g.measureText(it.s).width + 12, 0);
-  const room = w - pad - lx; let gap = 26, rows = 1;
-  if (textW + gap * (items.length - 1) > room) { lx = pad; gap = (w - pad * 2 - textW) / (items.length - 1); if (gap < 10) { rows = 2; gap = 18; } }
+  const right = narrow ? w - pad : crmX - 14; let gap = 26, rows = 1;
+  if (textW + gap * (items.length - 1) > right - lx) { if (narrow) lx = pad; gap = (right - lx - textW) / (items.length - 1); if (gap < 10) { rows = 2; gap = 18; } }
   const x0 = lx;
   items.forEach((it, i) => {
     const y = rows === 2 && i < 2 ? ly - 16 : ly; if (rows === 2 && i === 2) lx = x0;
