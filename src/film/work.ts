@@ -281,8 +281,14 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   // lead grid
   const lt = ss(0.15, 0.5, t), mt = ss(0.52, 0.85, t);
   const gx = narrow ? pad : phX + phW + w * 0.06, gy = narrow ? phY + phH + 40 : phY + 20;
-  const gw = narrow ? (w - pad * 2) * 0.55 : w * 0.34, cols = narrow ? 30 : 34; const cell = gw / cols;
-  const crmX = narrow ? gx + gw + w * 0.06 : w - pad - w * 0.2, crmW = narrow ? w - pad - crmX : w * 0.2, crmCols = Math.max(10, Math.floor(crmW / cell));
+  const gw = narrow ? (w - pad * 2) * 0.55 : w * 0.34, cols = narrow ? 30 : 34; let cell = gw / cols;
+  const crmX = narrow ? gx + gw + w * 0.06 : w - pad - w * 0.2, crmW = narrow ? w - pad - crmX : w * 0.2;
+  const ly = narrow ? h - pad - 8 : h - pad - 6;
+  if (narrow) { // on short canvases shrink the squares so the CRM box ends above the legend
+    const lim = ly - 50 - gy; let n = 0;
+    while (Math.max(Math.ceil(1054 / cols) * cell, Math.ceil(974 / Math.max(10, Math.floor(crmW / cell))) * cell + 6) > lim && cell > 2 && n++ < 80) cell *= 0.96;
+  }
+  const crmCols = Math.max(10, Math.floor(crmW / cell));
   g.fillStyle = C.bone3; g.fillText("1,054 LEADS", gx, gy - 10);
   g.globalAlpha = ss(0.45, 0.55, t); g.fillText("SAP C4C", crmX, gy - 10);
   g.strokeStyle = "rgba(112,255,223,.4)"; rr(g, crmX - 5, gy - 4, crmW + 8, Math.ceil(974 / crmCols) * cell + 10, 6); g.stroke(); g.globalAlpha = 1;
@@ -297,7 +303,7 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   });
   g.globalAlpha = 1;
   // legend
-  const ly = narrow ? h - pad - 8 : h - pad - 6; let lx = narrow ? pad : gx;
+  let lx = narrow ? pad : gx;
   g.font = `500 10px "JetBrains Mono", monospace`;
   const items = KINDS.map(([name, n, col]) => ({ s: `${name.toUpperCase()} ${n}`, col }));
   const textW = items.reduce((a, it) => a + g.measureText(it.s).width + 12, 0);
