@@ -266,30 +266,35 @@ const KINDS: [string, number, string][] = [["Sell", 416, C.bone], ["Buy, hot", 3
 const CHAT = (() => { const r = rng(11); const out: { k: number; m: boolean }[] = []; KINDS.forEach(([, n], k) => { for (let i = 0; i < n; i++) out.push({ k, m: false }); }); shuffle(out, r).slice(0, 974).forEach((d) => (d.m = true)); return out; })();
 function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
   const pad = Math.max(14, w * 0.04); const narrow = w < 480;
+  // narrow but short (a phone lid, a small desktop case): phone on the left, grids beside it, legend along the bottom
+  const short = narrow && h < 380;
+  const ly = narrow ? h - pad - 8 : h - pad - 6;
   // phone with abstract chat
-  const phW = narrow ? w * 0.34 : w * 0.22, phH = narrow ? h * 0.42 : h * 0.78, phX = pad, phY = (narrow ? pad : (h - phH) / 2);
-  g.fillStyle = C.ink2; g.strokeStyle = "rgba(233,228,216,.18)"; g.lineWidth = 1.2; rr(g, phX, phY, phW, phH, 18); g.fill(); g.stroke();
-  g.save(); rr(g, phX + 6, phY + 22, phW - 12, phH - 34, 10); g.clip();
+  const phX = pad, phY = narrow ? pad : 0;
+  const phW = short ? w * 0.2 : narrow ? w * 0.34 : w * 0.22;
+  const phH = short ? Math.max(40, ly - 50 - phY) : narrow ? h * 0.42 : h * 0.78;
+  const phYc = narrow ? phY : (h - phH) / 2;
+  g.fillStyle = C.ink2; g.strokeStyle = "rgba(233,228,216,.18)"; g.lineWidth = 1.2; rr(g, phX, phYc, phW, phH, 18); g.fill(); g.stroke();
+  g.save(); rr(g, phX + 6, phYc + 22, phW - 12, phH - 34, 10); g.clip();
   const r = rng(3); const off = t * phH * 1.6;
   for (let i = 0; i < 30; i++) {
-    const me = r() > 0.5; const bw = (0.35 + r() * 0.4) * (phW - 24); const bh = 12 + r() * 16; const y = phY + phH - 20 - i * 30 + off;
-    if (y < phY - 40 || y > phY + phH) continue;
+    const me = r() > 0.5; const bw = (0.35 + r() * 0.4) * (phW - 24); const bh = 12 + r() * 16; const y = phYc + phH - 20 - i * 30 + off;
+    if (y < phYc - 40 || y > phYc + phH) continue;
     g.fillStyle = me ? C.slate : "rgba(233,228,216,.14)"; rr(g, me ? phX + phW - 12 - bw : phX + 12, y, bw, bh, 8); g.fill();
   }
   g.restore();
-  g.font = `500 10px "JetBrains Mono", monospace`; g.fillStyle = C.bone3; g.fillText("9,247 SESSIONS", phX, phY + phH + 18);
+  g.font = `500 10px "JetBrains Mono", monospace`; g.fillStyle = C.bone3; g.fillText("9,247 SESSIONS", phX, phYc + phH + 18);
   // lead grid
   const lt = ss(0.15, 0.5, t), mt = ss(0.52, 0.85, t);
-  const gx = narrow ? pad : phX + phW + w * 0.06, gy = narrow ? phY + phH + 40 : phY + 20;
-  const gw = narrow ? (w - pad * 2) * 0.55 : w * 0.34; let cols = narrow ? 30 : 34; let cell = gw / cols;
-  const crmX = narrow ? gx + gw + w * 0.06 : w - pad - w * 0.2, crmW = narrow ? w - pad - crmX : w * 0.2;
-  const ly = narrow ? h - pad - 8 : h - pad - 6;
+  const gx = short ? phX + phW + w * 0.05 : narrow ? pad : phX + phW + w * 0.06, gy = short ? phYc + 24 : narrow ? phYc + phH + 40 : phYc + 20;
+  const gw = short ? (w - pad - gx) * 0.55 : narrow ? (w - pad * 2) * 0.55 : w * 0.34; let cols = narrow ? 30 : 34; let cell = gw / cols;
+  const crmX = short ? gx + gw + w * 0.04 : narrow ? gx + gw + w * 0.06 : w - pad - w * 0.2, crmW = narrow ? w - pad - crmX : w * 0.2;
   if (narrow) { // on short canvases shrink the squares so the CRM box ends above the legend
     // fill the width with more columns first, so the squares stay as large as they can
     const lim = ly - 50 - gy; let n = 0;
     const fits = (c: number) => Math.max(Math.ceil(1054 / Math.floor(gw / c)) * c, Math.ceil(974 / Math.max(10, Math.floor(crmW / c))) * c + 6) <= lim;
     while (!fits(cell) && cell > 2 && n++ < 80) cell *= 0.97;
-    cols = Math.max(30, Math.floor(gw / cell));
+    cols = Math.max(short ? 20 : 30, Math.floor(gw / cell));
   }
   const crmCols = Math.max(10, Math.floor(crmW / cell));
   g.fillStyle = C.bone3; g.fillText("1,054 LEADS", gx, gy - 10);
@@ -298,7 +303,7 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   let mi = 0;
   CHAT.forEach((d, i) => {
     const a = ss(i / 1054 * 0.8, i / 1054 * 0.8 + 0.2, lt); if (a <= 0) return;
-    const sx = phX + phW * 0.5, sy = phY + phH * 0.5;
+    const sx = phX + phW * 0.5, sy = phYc + phH * 0.5;
     let x = lerp(sx, gx + (i % cols) * cell, a), y = lerp(sy, gy + Math.floor(i / cols) * cell, a);
     if (d.m) { const k = mi++; const b = ss((k / 974) * 0.6, (k / 974) * 0.6 + 0.4, mt); x = lerp(x, crmX + (k % crmCols) * cell, b); y = lerp(y, gy + 3 + Math.floor(k / crmCols) * cell, b); }
     g.globalAlpha = d.m ? 1 : lerp(1, 0.55, mt);
