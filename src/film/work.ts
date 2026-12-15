@@ -262,7 +262,11 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   // legend
   const ly = narrow ? h - pad - 8 : h - pad - 6; let lx = narrow ? pad : gx;
   g.font = `500 10px "JetBrains Mono", monospace`;
-  for (const [name, n, col] of KINDS) { g.fillStyle = col; g.fillRect(lx, ly - 8, 8, 8); g.fillStyle = C.bone2; const s = `${name.toUpperCase()} ${n}`; g.fillText(s, lx + 12, ly); lx += g.measureText(s).width + 26; }
+  const items = KINDS.map(([name, n, col]) => ({ s: `${name.toUpperCase()} ${n}`, col }));
+  const textW = items.reduce((a, it) => a + g.measureText(it.s).width + 12, 0);
+  const room = w - pad - lx; let gap = 26;
+  if (textW + gap * (items.length - 1) > room) { lx = pad; gap = Math.max(10, (w - pad * 2 - textW) / (items.length - 1)); }
+  for (const it of items) { g.fillStyle = it.col; g.fillRect(lx, ly - 8, 8, 8); g.fillStyle = C.bone2; g.fillText(it.s, lx + 12, ly); lx += g.measureText(it.s).width + 12 + gap; }
   g.globalAlpha = mt; g.fillStyle = C.teal; g.textAlign = "right"; g.fillText("974 MATCHED · 92%", narrow ? w - pad : crmX + crmW, narrow ? ly - 20 : gy + Math.ceil(974 / crmCols) * cell + 26); g.textAlign = "left"; g.globalAlpha = 1;
 }
 
