@@ -278,9 +278,12 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 /* A case study is a suitcase: the base lies open side up with the picture
    packed in it, and the lid turns over on its hinge to show the story on its
    lining. Sizes are in belt metres (--m is one metre in pixels). Upright on
-   wide screens (the lid opens to the left); wide on phones (it opens up). */
+   wide screens (the lid opens to the left); wide on phones (it opens up).
+   Each case is sized with room for its grab handle and wheels, which stand
+   about .07 m past the shell (handle on top on wide screens, on the right
+   on phones), so neither is cut off at the edge. */
 .case { flex: 0 0 100%; min-height: 0; display: grid; place-items: center; container-type: size; }
-.bag { --m: min(100cqh * .8 / .55, 100cqw * .94 / .88); --o: var(--open, 1); --lift: var(--up, 0); --W: calc(var(--m) * .44); --H: calc(var(--m) * .55); --mg: calc(var(--m) * .06); --wall: calc(var(--m) * .042); position: relative; width: calc(var(--W) * 2); height: var(--H); perspective: calc(var(--m) * 2.6); perspective-origin: 50% 40%; }
+.bag { --m: min(100cqh * .96 / .69, 100cqw * .94 / .88); --o: var(--open, 1); --lift: var(--up, 0); --W: calc(var(--m) * .44); --H: calc(var(--m) * .55); --mg: calc(var(--m) * .1); --wall: calc(var(--m) * .042); position: relative; width: calc(var(--W) * 2); height: var(--H); perspective: calc(var(--m) * 2.6); perspective-origin: 50% 40%; }
 .bag picture { display: block; }
 .bag img { display: block; width: 100%; height: 100%; }
 .bag-base { position: absolute; left: calc(var(--W) - var(--mg)); top: calc(0px - var(--mg)); width: calc(var(--W) + var(--mg) * 2); height: calc(var(--H) + var(--mg) * 2); }
@@ -310,7 +313,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 @container (max-height: 760px) { .case-caveat { display: none; } .case-sum { font-size: 13px; margin-bottom: 8px; } .case-result { margin-bottom: 8px; } .case-tag { margin-bottom: 8px; } }
 @container (max-height: 700px) { .case-tech { display: none; } }
 @media (max-aspect-ratio: 9/10) {
-  .bag { --m: min(100cqw * .96 / .6, 100cqh * .98 / 1.04); --W: calc(var(--m) * .6); --H: calc(var(--m) * .52); --wall: calc(var(--m) * .036); width: var(--W); height: calc(var(--H) * 2); perspective-origin: 50% 50%; }
+  .bag { --m: min(100cqw * .98 / .74, 100cqh * .98 / 1.04); --W: calc(var(--m) * .6); --H: calc(var(--m) * .52); --wall: calc(var(--m) * .036); width: var(--W); height: calc(var(--H) * 2); perspective-origin: 50% 50%; }
   .bag-base { left: calc(0px - var(--mg)); top: calc(var(--H) - var(--mg)); }
   .lid { left: 0; top: var(--H); transform-origin: 50% 0; transform: rotateX(calc(var(--o) * 180deg)) translateZ(calc(var(--lift) * var(--m) * .02)); }
   .lid-in { transform: rotateX(180deg); }

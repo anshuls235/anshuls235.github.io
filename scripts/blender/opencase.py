@@ -28,6 +28,7 @@ OUT = ARGS[0] if ARGS else "/tmp/opencase"
 WHAT = ARGS[1] if len(ARGS) > 1 else "all"
 SAMPLES = int(ARGS[ARGS.index("--samples") + 1]) if "--samples" in ARGS else 96
 SCALE = float(ARGS[ARGS.index("--scale") + 1]) if "--scale" in ARGS else 1.0
+BASE_ONLY = "--base-only" in ARGS  # re-render just the open bottom halves
 os.makedirs(OUT, exist_ok=True)
 
 # Reuse the hall's materials and helpers from the baggage script.
@@ -44,7 +45,8 @@ LAYOUT = {
 }
 DEPTH = 0.11     # one half, outside
 WALL = 0.014     # shell wall
-MARGIN = 0.06    # room around the base for wheels, handle and shadow
+MARGIN = 0.10    # room around the base for wheels, handle and shadow (the
+                 # grab handle stands 0.064 past the footprint; 0.06 cut it off)
 STYLES = {
     # shell colour, finish, lining colour
     "alu": ((0.80, 0.78, 0.74, 1), "alu", (0.026, 0.028, 0.03, 1)),
@@ -244,6 +246,8 @@ def render_style(style, layout):
     catcher(W, H)
     camera(W + 2 * MARGIN, H + 2 * MARGIN, ppm)
     render(os.path.join(OUT, f"{style}-{layout}-base.png"))
+    if BASE_ONLY:
+        return
     # 2. the lid's outside, footprint only
     scene()
     half(W, H, m_shell(color, finish, run), None, None, hollow=False)
