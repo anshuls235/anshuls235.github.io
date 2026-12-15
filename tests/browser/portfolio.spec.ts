@@ -64,6 +64,8 @@ test("phone: skip link, menu and the belt's case study", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Close navigation menu", exact: true })).toHaveAttribute("aria-expanded", "true");
   await page.locator('#main-nav a[href="#work"]').click();
   await expect.poll(() => page.evaluate(() => Math.abs(document.querySelector("#work")!.getBoundingClientRect().top)), { timeout: 10000 }).toBeLessThan(120);
+  // on a phone the suitcase opens as you scroll; the dot jumps to where its story is readable
+  await page.getByRole("button", { name: /^Case 1:/ }).click();
   await page.locator(".case:not([inert]) .case-open").first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page).toHaveURL(/#work\/[a-z0-9-]+$/);

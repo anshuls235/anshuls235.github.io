@@ -145,7 +145,7 @@ function cabin(content: Content, base: string) {
       .map((sk, k) => { const id = seatOf(k); return `<i class="seat" data-s="${id}" data-name="${e(sk.name)}"></i>`; })
       .join("")}</span>`);
     const label = `Rows ${pad(row)} to ${pad(Math.min(ROWS, row + rows - 1))}`;
-    lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills
+    lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul tabindex="0" aria-labelledby="zone-${i}">${z.skills
       .map((s, k) => { const id = seatOf(k); return `<li><span class="seat-no" aria-hidden="true">${id.length < 3 ? "0" : ""}${id}</span>${e(s.name)}</li>`; })
       .join("")}</ul></section>`);
     row += rows + gap;
