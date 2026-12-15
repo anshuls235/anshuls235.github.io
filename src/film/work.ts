@@ -149,7 +149,8 @@ function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number
   // when there is no room for both
   const q = "7-seat hybrid SUV under AED 120k, with a sunroof";
   const typed = Math.round(q.length * ss(0.0, 0.22, t));
-  const pillY = h * 0.08, pillH = Math.max(36, h * 0.085), pillW = w - pad * 2;
+  const tight = h < 320;
+  const pillY = tight ? 10 : h * 0.08, pillH = Math.max(36, h * 0.085), pillW = w - pad * 2;
   g.font = `500 10px "JetBrains Mono", monospace`; const badge = g.measureText("EN · AR").width + 14;
   let fs = Math.max(12, Math.min(16, w / 34));
   const fit = (room: number) => { g.font = `500 ${fs}px Inter, sans-serif`; while (fs > 9 && g.measureText(q).width > room) { fs -= 0.5; g.font = `500 ${fs}px Inter, sans-serif`; } };
@@ -162,7 +163,7 @@ function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number
   if (showBadge) { g.fillStyle = C.bone3; g.font = `500 10px "JetBrains Mono", monospace`; g.textAlign = "right"; g.fillText("EN · AR", w - pad - 18, pillY + pillH / 2); g.textAlign = "left"; }
   // chips: one row when they fit, two when they don't, never squashed
   const chips = ["7 seats", "Hybrid", "SUV", "≤ AED 120k", "Sunroof"];
-  const chipY = pillY + pillH + h * 0.07; const ct = ss(0.18, 0.36, t);
+  const chipY = pillY + pillH + (tight ? 12 : h * 0.07); const ct = ss(0.18, 0.36, t);
   g.font = `500 ${Math.max(11, Math.min(14, w / 40))}px Inter, sans-serif`;
   const widths = chips.map((c) => g.measureText(c).width + 26);
   const rowsOf: number[][] = [[]]; let used = 0;
@@ -170,7 +171,7 @@ function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number
   const pos: { x: number; y: number }[] = [];
   rowsOf.forEach((row, r) => {
     const rw = row.reduce((a, i) => a + widths[i], 0) + 8 * (row.length - 1); let cx = (w - rw) / 2;
-    row.forEach((i) => { pos[i] = { x: cx, y: chipY + r * 36 }; cx += widths[i] + 8; });
+    row.forEach((i) => { pos[i] = { x: cx, y: chipY + r * (tight ? 34 : 36) }; cx += widths[i] + 8; });
   });
   chips.forEach((c, i) => {
     const cw = widths[i]; const sx = lerp(pad + 18 + i * 40, pos[i].x, ct); const sy = lerp(pillY + pillH / 2 - 14, pos[i].y, ct);
@@ -179,11 +180,11 @@ function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number
     g.fillStyle = C.bone; g.fillText(c, sx + 13, sy + 14);
   });
   g.globalAlpha = 1;
-  const chipBottom = chipY + (rowsOf.length - 1) * 36;
+  const chipBottom = chipY + (rowsOf.length - 1) * (tight ? 34 : 36);
   // routes
   const routes = [{ name: "Database", share: 0.52, col: C.bone }, { name: "Cache", share: 0.2, col: C.bone2 }, { name: "LLM", share: 0.28, col: C.teal }];
   const rt = ss(0.34, 0.6, t);
-  const top = chipBottom + 40, bot = Math.max(top + 40, Math.min(h * 0.66, h - 58)); const mid = w / 2;
+  const top = chipBottom + (tight ? 34 : 40), bot = Math.max(top + 28, Math.min(h * 0.66, h - 58)); const mid = w / 2;
   const nodeX = [w * 0.2, w * 0.5, w * 0.8];
   routes.forEach((r, i) => {
     const lw = 2 + r.share * 26;
