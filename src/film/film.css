@@ -263,7 +263,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 
 /* —— 03 What I built: the belt */
 .work { position: relative; height: 520svh; }
-.belt-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; padding-top: calc(var(--hdr) + 8px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(120% 80% at 50% 0%, #10191e 0%, var(--ink) 60%); }
+.belt-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; padding-top: calc(var(--hdr) + 8px); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(120% 80% at 50% 0%, #10191e 0%, var(--ink) 60%); }
 .belt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 var(--gut) 10px; }
 .belt-head .eyebrow { margin: 0; }
 .belt-sign { margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--bone-3); display: flex; gap: 10px; align-items: center; }
