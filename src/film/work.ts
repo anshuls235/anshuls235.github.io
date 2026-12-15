@@ -217,8 +217,10 @@ function drawScoring(g: CanvasRenderingContext2D, w: number, h: number, t: numbe
     g.fillText("165 SALES OPPORTUNITIES", pad, by - 8);
     g.fillStyle = C.teal; g.fillRect(pad, by, bw * (74 / 165) * a, 10);
     g.fillStyle = C.bone3; g.fillRect(pad + bw * (74 / 165) * a + 3, by, bw * (91 / 165) * a - 3, 10);
-    g.fillStyle = C.teal; g.fillText("74 FROM THE TOP 16%", pad, by + 26);
-    g.fillStyle = C.bone2; g.textAlign = "right"; g.fillText("91 FROM PHONE-QUALIFIED LEADS", w - pad, by + 26); g.textAlign = "left"; g.globalAlpha = 1;
+    let l1 = "74 FROM THE TOP 16%", l2 = "91 FROM PHONE-QUALIFIED LEADS";
+    if (g.measureText(l1).width + g.measureText(l2).width + 16 > bw) { l1 = "74 FROM TOP 16%"; l2 = "91 PHONE-QUALIFIED"; }
+    g.fillStyle = C.teal; g.fillText(l1, pad, by + 26);
+    g.fillStyle = C.bone2; g.textAlign = "right"; g.fillText(l2, w - pad, by + 26); g.textAlign = "left"; g.globalAlpha = 1;
   }
 }
 
