@@ -183,7 +183,7 @@ function drawSearch(g: CanvasRenderingContext2D, w: number, h: number, t: number
   // routes
   const routes = [{ name: "Database", share: 0.52, col: C.bone }, { name: "Cache", share: 0.2, col: C.bone2 }, { name: "LLM", share: 0.28, col: C.teal }];
   const rt = ss(0.34, 0.6, t);
-  const top = chipBottom + 40, bot = Math.max(top + 60, h * 0.66); const mid = w / 2;
+  const top = chipBottom + 40, bot = Math.max(top + 40, Math.min(h * 0.66, h - 58)); const mid = w / 2;
   const nodeX = [w * 0.2, w * 0.5, w * 0.8];
   routes.forEach((r, i) => {
     const lw = 2 + r.share * 26;
