@@ -4,6 +4,7 @@
 // passport on the first sign of a visitor (pointer, touch, key or scroll),
 // and the city game only as it comes near.
 import "./film.css";
+import "./cut/places.css";
 import "./static.css";
 import "./credits.css";
 import fallback from "../content/fallback.json";

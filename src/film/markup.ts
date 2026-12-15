@@ -7,9 +7,6 @@ import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
 import { spreads } from "./passport-pages";
 import { toPlaces, type Place } from "./countries";
-import cutWide from "./cut/seats-wide.json";
-import cutTall from "./cut/seats-tall.json";
-import bags from "./cut/bags.json";
 
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] ?? "");
 /** The key under the intro, with the full list for screen readers. */
@@ -117,21 +114,17 @@ function departures(content: Content, base: string) {
 // (scripts/blender/cutaway.py) in three layers: the aircraft whole, the
 // airframe with its skin cut away, and the cabin fitted out. Scrolling peels
 // one layer off the next, nose to tail, then every skill lights a real seat.
-// Seat positions come from the same render, so a lit seat is the seat named
+// Seat positions come from the same render (src/film/cut/places.css, made by
+// scripts/places-css.mjs), so a lit seat is the seat named
 // beside the skill in the list. Six abreast, 30 rows; cabins follow the skill
 // categories and are spread down the aircraft with empty rows between them.
 const ROWS = 30, ABREAST = "ABCDEF";
-type SeatMap = Record<string, [number, number]>;
-const seatMap = (v: { seats: { row: number; seat: string; at: number[] }[] }): SeatMap =>
-  Object.fromEntries(v.seats.map((s) => [`${s.row}${s.seat}`, [s.at[0], s.at[1]] as [number, number]]));
-const WIDE = seatMap(cutWide), TALL = seatMap(cutTall);
-const NOTES: { at: keyof typeof cutWide.marks; layer: "frame" | "cabin"; text: string }[] = [
+const NOTES: { at: "frames" | "wing" | "engine" | "deck"; layer: "frame" | "cabin"; text: string }[] = [
   { at: "frames", layer: "frame", text: "Frames every 53 cm" },
   { at: "wing", layer: "frame", text: "Wing box: spars and ribs" },
   { at: "engine", layer: "frame", text: "Fan behind the cowl" },
   { at: "deck", layer: "cabin", text: "Flight deck" },
 ];
-const pos = (w: number[], t: number[]) => `--wx:${w[0]};--wy:${w[1]};--tx:${t[0]};--ty:${t[1]}`;
 const layer = (name: string, base: string) => `<picture class="cut-layer" data-layer="${name}">
           <source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/cut/tall-${name}-720.webp 720w, ${base}assets/film/cut/tall-${name}.webp 1080w" sizes="(max-aspect-ratio: 9/10) 80vw, 100vw">
           <img src="${base}assets/film/cut/wide-${name}.webp" srcset="${base}assets/film/cut/wide-${name}-1280.webp 1280w, ${base}assets/film/cut/wide-${name}.webp 1920w" sizes="min(100vw, 1320px)" width="1920" height="1000" alt="" loading="lazy" decoding="async">
@@ -148,7 +141,7 @@ function cabin(content: Content, base: string) {
     const rows = Math.ceil(z.skills.length / ABREAST.length);
     const seatOf = (k: number) => `${Math.min(ROWS, row + Math.floor(k / ABREAST.length))}${ABREAST[k % ABREAST.length]}`;
     dots.push(`<span class="zone" data-zone="${i}">${z.skills
-      .map((_, k) => { const id = seatOf(k); return `<i class="seat" style="${pos(WIDE[id] ?? [0, 0], TALL[id] ?? [0, 0])}"></i>`; })
+      .map((_, k) => { const id = seatOf(k); return `<i class="seat" data-s="${id}"></i>`; })
       .join("")}</span>`);
     const label = `Rows ${pad(row)} to ${pad(Math.min(ROWS, row + rows - 1))}`;
     lists.push(`<section class="zone-list" data-zone="${i}" aria-labelledby="zone-${i}"><h3 id="zone-${i}"><span>${label}</span>${e(z.cat)}</h3><ul>${z.skills
@@ -156,7 +149,7 @@ function cabin(content: Content, base: string) {
       .join("")}</ul></section>`);
     row += rows + gap;
   });
-  const notes = NOTES.map((n) => `<li data-layer="${n.layer}" style="${pos(cutWide.marks[n.at], cutTall.marks[n.at])}"><span>${e(n.text)}</span></li>`).join("");
+  const notes = NOTES.map((n) => `<li data-layer="${n.layer}" data-at="${n.at}"><span>${e(n.text)}</span></li>`).join("");
   const hud = zones.map((z, i) => `<li data-zone="${i}"><span class="hud-bar"><i></i></span><span class="hud-name">${e(z.cat)}</span></li>`).join("");
   return `<section id="cabin" class="cabin" aria-labelledby="cabin-h">
     <div class="cabin-stage">
@@ -217,22 +210,14 @@ export function newestFirst(projects: Project[], experiences: Content["experienc
 // Each tag hangs from the handle of a suitcase standing on the belt. The bags
 // and the belt are Blender renders (scripts/blender/baggage.py) from one
 // camera, so a bag lines up with the belt by its foot and the tag's strap
-// pivots on the bag's real handle. Sizes are in belt units (--mb, CSS px per
-// metre): every bag is scaled to about the same height so it frames its tag.
+// pivots on the bag's real handle. Each bag's size and place come from
+// src/film/cut/places.css (scripts/places-css.mjs), since the content
+// security policy blocks style attributes.
 const BAG_KINDS = ["alu", "poly-teal", "leather", "pp-graphite", "poly-clay", "fabric", "pp-ivory", "poly-navy"] as const;
-const BAG_H = 0.62; // the height, in belt metres, a bag is scaled toward
-const bagFit = (k: string) => {
-  const b = bags.cases[k as keyof typeof bags.cases];
-  const r = Math.min(1.3, Math.max(1, BAG_H / b.h));
-  return { r, top: (b.handle_v - bags.case_foot_v) * r };
-};
-const BAG_YF = Math.max(...BAG_KINDS.map((k) => bagFit(k).top)) + 0.035; // the belt line, from the top of a slot
 function bagArt(i: number, base: string) {
-  const k = BAG_KINDS[i % BAG_KINDS.length], b = bags.cases[k], { r, top } = bagFit(k);
-  const f = (x: number) => +x.toFixed(4);
-  const vars = `--bw:${f(bags.case_w * r)};--bt:${f(BAG_YF - (bags.case_v[1] - bags.case_foot_v) * r)};--pv:${f(BAG_YF - top)};--sw:${f(b.w * r)}`;
-  const img = `<img class="tag-bag" src="${base}assets/film/bags/${k}.webp" srcset="${base}assets/film/bags/${k}-480.webp 480w, ${base}assets/film/bags/${k}.webp 924w" sizes="(max-width: 600px) 420px, 560px" width="924" height="1288" alt="" loading="lazy" decoding="async">`;
-  return { vars, img };
+  const kind = BAG_KINDS[i % BAG_KINDS.length];
+  const img = `<img class="tag-bag" src="${base}assets/film/bags/${kind}.webp" srcset="${base}assets/film/bags/${kind}-480.webp 480w, ${base}assets/film/bags/${kind}.webp 924w" sizes="(max-width: 600px) 420px, 560px" width="924" height="1288" alt="" loading="lazy" decoding="async">`;
+  return { kind, img };
 }
 function bagTag(p: Project, i: number, base: string) {
   const c = catOf(p.category);
@@ -242,7 +227,7 @@ function bagTag(p: Project, i: number, base: string) {
   const num = String(h % 1e6).padStart(6, "0");
   const when = p.start_date ? month(p.start_date) : "";
   const tools = p.technologies.slice(0, 3).join(", ");
-  return `<li class="tag-slot" data-rank="${i}" style="${bag.vars}">${bag.img}<div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
+  return `<li class="tag-slot" data-rank="${i}" data-bag="${bag.kind}">${bag.img}<div class="tag-swing"><button type="button" class="tag" data-project="${e(p.slug)}" data-cat="${c.k}">
       <span class="tag-hole" aria-hidden="true"></span>
       <span class="tag-band" aria-hidden="true"><span>Bag ${i + 1}</span><span>${e(p.category)}</span></span>
       <span class="tag-title">${e(p.title)}</span>
@@ -302,7 +287,7 @@ function work(content: Content, base: string) {
             <button type="button" class="cbtn" data-step="1" aria-label="Next bag">→</button>
           </div>
         </div>
-        <ul class="hold-rack at-start" aria-label="Projects, newest first" style="--yf:${+BAG_YF.toFixed(4)};--yb:${+(BAG_YF - (bags.belt_v[1] - bags.case_foot_v)).toFixed(4)}">${rest.map((p, i) => bagTag(p, i, base)).join("")}</ul>
+        <ul class="hold-rack at-start" aria-label="Projects, newest first">${rest.map((p, i) => bagTag(p, i, base)).join("")}</ul>
       </div>
     </section>`
     : "";
