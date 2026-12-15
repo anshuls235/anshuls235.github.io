@@ -302,8 +302,8 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .case-tech { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
 .case-tech li { font: 500 10px/1 var(--mono); color: var(--bone-2); background: rgb(38 61 68 / 70%); padding: 5px 8px; border-radius: 4px; }
 .case-read, .case-roll { display: contents; }
-.case-open { font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; align-self: flex-start; }
-.case-open { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 99px; border: 1px solid var(--teal); background: rgb(9 14 18 / 70%); color: var(--teal); cursor: pointer; transition: border-color .25s, background-color .25s; }
+.case-open { font: 500 clamp(10.5px, calc(var(--m) * .018), 12px)/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; align-self: flex-start; white-space: nowrap; }
+.case-open { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 clamp(12px, calc(var(--m) * .026), 18px); border-radius: 99px; border: 1px solid var(--teal); background: rgb(9 14 18 / 70%); color: var(--teal); cursor: pointer; transition: border-color .25s, background-color .25s; }
 .case-open:hover { background: rgb(112 255 223 / 14%); }
 /* The picture, packed in the base like a tablet in its sleeve */
 .case-art { position: absolute; left: calc(var(--W) + var(--wall)); top: var(--wall); width: calc(var(--W) - var(--wall) * 2); height: calc(var(--H) - var(--wall) * 2); margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: calc(var(--m) * .012); border-radius: calc(var(--m) * .016); background: linear-gradient(180deg, rgb(15 24 29 / 88%), rgb(9 14 18 / 92%)); border: 1px solid rgb(112 255 223 / 16%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 40%), 0 2px 10px rgb(0 0 0 / 50%); }
@@ -318,6 +318,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .js:not(.still) .case-open { flex: none; }
 @container (max-height: 760px) { .case-caveat { display: none; } .case-sum { font-size: 13px; margin-bottom: 8px; } .case-result { margin-bottom: 8px; } .case-tag { margin-bottom: 8px; } }
 @container (max-height: 700px) { .case-tech { display: none; } }
+@container (max-height: 560px) { .case-result strong { font-size: clamp(30px, calc(var(--m) * .058), 84px); margin-bottom: 6px; } .case-result { font-size: 13px; } .case-sum { font-size: 12.5px; } .case-tag { margin-bottom: 6px; } .case h3 { font-size: clamp(19px, calc(var(--m) * .03), 34px); margin-bottom: 6px; } }
 @media (max-aspect-ratio: 9/10) {
   .bag { --m: min(100cqw * .97 / .78, 100cqh * .95 / 1.12); --W: calc(var(--m) * .6); --H: calc(var(--m) * .52); --wall: calc(var(--m) * .036); width: var(--W); height: calc(var(--H) * 2); perspective-origin: 50% 50%; }
   .bag-base { left: calc(0px - var(--mg)); top: calc(var(--H) - var(--mg)); }
