@@ -281,12 +281,15 @@ function drawChat(g: CanvasRenderingContext2D, w: number, h: number, t: number) 
   // lead grid
   const lt = ss(0.15, 0.5, t), mt = ss(0.52, 0.85, t);
   const gx = narrow ? pad : phX + phW + w * 0.06, gy = narrow ? phY + phH + 40 : phY + 20;
-  const gw = narrow ? (w - pad * 2) * 0.55 : w * 0.34, cols = narrow ? 30 : 34; let cell = gw / cols;
+  const gw = narrow ? (w - pad * 2) * 0.55 : w * 0.34; let cols = narrow ? 30 : 34; let cell = gw / cols;
   const crmX = narrow ? gx + gw + w * 0.06 : w - pad - w * 0.2, crmW = narrow ? w - pad - crmX : w * 0.2;
   const ly = narrow ? h - pad - 8 : h - pad - 6;
   if (narrow) { // on short canvases shrink the squares so the CRM box ends above the legend
+    // fill the width with more columns first, so the squares stay as large as they can
     const lim = ly - 50 - gy; let n = 0;
-    while (Math.max(Math.ceil(1054 / cols) * cell, Math.ceil(974 / Math.max(10, Math.floor(crmW / cell))) * cell + 6) > lim && cell > 2 && n++ < 80) cell *= 0.96;
+    const fits = (c: number) => Math.max(Math.ceil(1054 / Math.floor(gw / c)) * c, Math.ceil(974 / Math.max(10, Math.floor(crmW / c))) * c + 6) <= lim;
+    while (!fits(cell) && cell > 2 && n++ < 80) cell *= 0.97;
+    cols = Math.max(30, Math.floor(gw / cell));
   }
   const crmCols = Math.max(10, Math.floor(crmW / cell));
   g.fillStyle = C.bone3; g.fillText("1,054 LEADS", gx, gy - 10);
