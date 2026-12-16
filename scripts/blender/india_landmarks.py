@@ -56,7 +56,19 @@ D.MATS.update({
     "pylon": 0xe8ebec,       # Signature Bridge's white-painted steel
     "cable": 0xd9dde0,
     "saffron": 0xe38a2c,     # the Nishan Sahib's kesri cloth
+    # Dubai additions
+    "frame_gold": 0xd2a548,  # Dubai Frame's gold stainless panels
+    "frame_glass": 0x8d9ea8, # its glass sides and the bridge's glass floor
+    "et_glass": 0xa9b5bd,    # Emirates Towers: silver and copper reflective glass
+    "et_alu": 0xc8ccd0,      # and their silver aluminium panels
+    "lawn_dk": 0x557a38,
+    "flag_green": 0x138808,
+    "seats": 0x6d7f9c,       # Chinnaswamy's seating, blue-grey from the air
+    "roof_white": 0xeceeee,  # its cantilevered stand roofs
+    "solar": 0x2b3850,       # and the solar panels on them
+    "led": 0xf2f2f2,
 })
+D.FACADE.update({"frame_glass": (0.3, 1.5, 4.0), "et_glass": (0.45, 1.8, 4.2)})
 
 
 def newell(pts):
@@ -159,7 +171,7 @@ class IB(D.Builder):
             self.lathe(cx, cz, [(r * 0.08, top - 0.3), (r * 0.06, top + finial * 0.3), (r * 0.09, top + finial * 0.45),
                                 (r * 0.03, top + finial * 0.6), (r * 0.05, top + finial * 0.75), (0.0, top + finial)], 8, "gold")
 
-    def chhatri(self, cx, y, cz, r, h, mat="redstone", dome_mat="marble", posts=8, seg=12):
+    def chhatri(self, cx, y, cz, r, h, mat="redstone", dome_mat="marble", posts=8, seg=12, fin=0.12):
         """A domed pavilion on pillars."""
         self.lathe(cx, cz, [(r * 1.05, y), (r * 1.05, y + h * 0.08)], seg, mat)
         for i in range(posts):
@@ -168,7 +180,7 @@ class IB(D.Builder):
             w = max(0.18, r * 0.09)
             self.box(px - w, px + w, y + h * 0.08, y + h * 0.55, pz - w, pz + w, mat)
         self.lathe(cx, cz, [(r * 1.2, y + h * 0.55), (r * 1.2, y + h * 0.6), (r * 0.95, y + h * 0.62)], seg, mat, cap=True)
-        self.dome(cx, y + h * 0.62, cz, r * 0.9, h * 0.32, dome_mat, seg=seg, rows=5, onion=0.25, finial=h * 0.12)
+        self.dome(cx, y + h * 0.62, cz, r * 0.9, h * 0.32, dome_mat, seg=seg, rows=5, onion=0.25, finial=(h * fin) if fin else None)
 
     def arch_curve(self, a, spring, pointed=0.25, n=10):
         """Points (s, y) of an arch of half-width a from (-a, spring) to (a, spring)."""
@@ -889,10 +901,488 @@ def st_marys_basilica():
     return b.finish()
 
 
+# ============================ Delhi and Bengaluru (added) ============================
+
+def flat_box(b, a, c, w, y0, y1, mat):
+    """A wall piece from plan point a to c, w thick, as a prism."""
+    ax, az = a
+    cx, cz = c
+    dx, dz = cx - ax, cz - az
+    L = math.hypot(dx, dz) or 1
+    nx, nz = -dz / L * w / 2, dx / L * w / 2
+    b.prism([(ax + nx, az + nz), (cx + nx, cz + nz), (cx - nx, cz - nz), (ax - nx, az - nz)], y0, y1, mat)
+
+
+def merlons(b, a, c, out, y, mat, h=1.5, step=3.4, w=1.7, t=0.8):
+    """Battlements along the outer edge of a wall top from a to c; out is the offset
+    (x, z) from the wall's centre line to its outer face."""
+    ax, az = a
+    cx, cz = c
+    dx, dz = cx - ax, cz - az
+    L = math.hypot(dx, dz)
+    ux, uz = dx / L, dz / L
+    ol = math.hypot(*out)
+    vx, vz = out[0] / ol, out[1] / ol
+    n = max(1, int(L // step))
+    for i in range(n):
+        s = (i + 0.5) * L / n
+        px, pz = ax + ux * s + out[0], az + uz * s + out[1]
+        b.prism([(px - ux * w / 2, pz - uz * w / 2), (px + ux * w / 2, pz + uz * w / 2),
+                 (px + ux * w / 2 - vx * t, pz + uz * w / 2 - vz * t), (px - ux * w / 2 - vx * t, pz - uz * w / 2 - vz * t)], y, y + h, mat)
+
+
+def mughal_gate(b, o, t, n, W, D, H, chhatris=7):
+    """A Shahjahani gatehouse: a block W wide and D deep with a tall pointed arch in
+    its outer face, octagonal towers at the corners crowned by domed chhatris, and a
+    row of small white chhatris along the parapet between them."""
+    o, t, n = Vector((o[0], 0, o[1])), Vector(t).normalized(), Vector(n).normalized()
+    up = Vector((0, 1, 0))
+    P = lambda s, d, y=0.0: o + t * s + n * d + up * y
+    rec = 3.0
+    plan = [P(-W / 2, -D / 2), P(W / 2, -D / 2), P(W / 2, D / 2 - rec - 0.2), P(-W / 2, D / 2 - rec - 0.2)]
+    b.prism([(p.x, p.z) for p in plan], 0, H, "redstone")
+    face = P(0, D / 2)
+    b.arched_wall(face, t, n, W, H, W * 0.28, H * 0.5, rec, "redstone", "redstone_dk", pointed=0.32, segs=10)
+    for sgn in (-1, 1):  # close the sides of the face
+        e0, e1 = P(sgn * W / 2, D / 2 - rec - 0.2), P(sgn * W / 2, D / 2)
+        b.poly([e0, e1, e1 + up * H, e0 + up * H], "redstone", t * sgn)
+    # panels of white marble inlay framing the arch
+    for sgn in (-1, 1):
+        for k, y in enumerate((H * 0.2, H * 0.55)):
+            p0 = P(sgn * W * 0.32, D / 2 + 0.05, y)
+            b.poly([p0 - t * 2.2, p0 + t * 2.2, p0 + t * 2.2 + up * H * 0.22, p0 - t * 2.2 + up * H * 0.22], "redstone_dk", n)
+    b.poly([P(-W * 0.2, D / 2 + 0.05, H * 0.86), P(W * 0.2, D / 2 + 0.05, H * 0.86), P(W * 0.2, D / 2 + 0.05, H * 0.95), P(-W * 0.2, D / 2 + 0.05, H * 0.95)], "marble", n)
+    # parapet with battlements
+    for d0, d1 in ((D / 2 - 0.8, D / 2), (-D / 2, -D / 2 + 0.8)):
+        q = [P(-W / 2, d0), P(W / 2, d0), P(W / 2, d1), P(-W / 2, d1)]
+        b.prism([(p.x, p.z) for p in q], H, H + 1.2, "redstone")
+    # octagonal towers at the four corners, each with a chhatri
+    for sgn in (-1, 1):
+        for dd, big in ((D / 2 - 1.0, True), (-D / 2 + 1.0, False)):
+            c = P(sgn * (W / 2 + 1.5), dd)
+            r = 4.6 if big else 3.6
+            top = H + (5.0 if big else 3.0)
+            b.lathe(c.x, c.z, [(r, 0), (r, top), (r + 0.5, top), (r + 0.5, top + 0.8)], 8, "redstone", cap=True)
+            b.chhatri(c.x, top + 0.8, c.z, r * 0.8, r * 2.3, "redstone", "marble", posts=6, seg=8, fin=0)
+    # the row of small chhatris over the arch, and the flag
+    for i in range(chhatris):
+        s = -W * 0.36 + W * 0.72 * i / (chhatris - 1)
+        c = P(s, D / 2 - 1.6)
+        b.chhatri(c.x, H + 1.2, c.z, 1.35, 4.4, "marble", "marble", posts=6, seg=8, fin=0)
+    return P
+
+
+def flag(b, x, y, z, h=14.0, w=6.0):
+    b.lathe(x, z, [(0.18, y), (0.1, y + h), (0.0, y + h + 0.3)], 6, "white", cap=False)
+    fh = w * 2 / 3
+    for k, m in enumerate(("saffron", "white", "flag_green")):
+        y1 = y + h - k * fh / 3
+        b.poly([(x, y1 - fh / 3, z), (x + w, y1 - fh / 3, z), (x + w, y1, z), (x, y1, z)], m, (0, 0, 1))
+        b.poly([(x, y1 - fh / 3, z - 0.02), (x + w, y1 - fh / 3, z - 0.02), (x + w, y1, z - 0.02), (x, y1, z - 0.02)], m, (0, 0, -1))
+
+
+def marble_pavilion(b, x0, x1, z0, z1, h, bays, front=(-1, 0, 0), corners=True, mat="marble"):
+    """A Shahjahani pavilion of white marble: a plinth, an arcade of engrailed arches
+    on its front, a flat roof with a parapet and a chhatri at each corner."""
+    b.box(x0 - 1.5, x1 + 1.5, 0, 1.2, z0 - 1.5, z1 + 1.5, mat)
+    fx, _, fz = front
+    if fx:
+        xf = x0 if fx < 0 else x1
+        b.box(x0 + (2.4 if fx < 0 else 0), x1 - (2.4 if fx > 0 else 0), 1.2, h, z0, z1, mat)
+        b.arcade((xf, 1.2, (z0 + z1) / 2), (0, 0, 1), (fx, 0, 0), z1 - z0, h - 1.2, bays, (z1 - z0) / bays * 0.62, (h - 1.2) * 0.58, 2.4, mat, "redstone_dk", pointed=0.18)
+    else:
+        zf = z0 if fz < 0 else z1
+        b.box(x0, x1, 1.2, h, z0 + (2.4 if fz < 0 else 0), z1 - (2.4 if fz > 0 else 0), mat)
+        b.arcade(((x0 + x1) / 2, 1.2, zf), (1, 0, 0), (0, 0, fz), x1 - x0, h - 1.2, bays, (x1 - x0) / bays * 0.62, (h - 1.2) * 0.58, 2.4, mat, "redstone_dk", pointed=0.18)
+    b.box(x0 - 0.3, x1 + 0.3, h, h + 0.9, z0 - 0.3, z1 + 0.3, mat)
+    if corners:
+        for cx in (x0 + 1.8, x1 - 1.8):
+            for cz in (z0 + 1.8, z1 - 1.8):
+                b.chhatri(cx, h + 0.9, cz, 1.7, 5.4, mat, "marble", posts=6, seg=8, fin=0)
+
+
+def red_fort():
+    """Red Fort (1639-48). The walls follow their outline in the map data: 2.4 km
+    round an irregular octagon, 22 m high on the city side and lower toward the old
+    river bank, with round bastions, battlements and chhatris. Lahori Gate (the
+    model's origin, where the flag flies) and Delhi Gate each stand behind
+    Aurangzeb's barbican; inside are the red Diwan-i-Aam and the white marble
+    pavilions along the east wall, each where its footprint in the data is."""
+    b = IB("Red Fort")
+    ox, oz = -222.5, 33.5  # Lahori Gate, in the map data's frame round 28.6562 N, 77.2410 E
+    L = lambda x, z: (x - ox, z - oz)
+    # wall line, clockwise from the north side of Lahori Gate, with heights
+    ring = [(-231, 9), (-207, -296), (-123, -376), (-62, -473), (10, -481), (198, -355), (275, -267),
+            (268, -60), (258, 150), (237, 383), (152, 460), (-60, 446), (-104, 443), (-177, 438), (-252, 355), (-232, 58)]
+    gaps = {(-60, 446)}  # Delhi Gate stands between these two
+    hts = [22, 22, 22, 22, 20, 18, 16, 16, 16, 17, 17, 17, 17, 19, 21]
+    for i in range(len(ring) - 1):
+        a, c = ring[i], ring[i + 1]
+        if a in gaps:
+            continue
+        h = hts[i]
+        a2, c2 = L(*a), L(*c)
+        flat_box(b, a2, c2, 9.0, 0, h, "redstone")
+        # outward is to the left of the clockwise walk (x east, z south)
+        dx, dz = c2[0] - a2[0], c2[1] - a2[1]
+        l = math.hypot(dx, dz)
+        out = (dz / l * 4.5, -dx / l * 4.5)
+        merlons(b, a2, c2, out, h, "redstone", h=1.8, step=6.0, w=2.8)
+        # a string course of white stone near the top, as on the real walls
+        flat_box(b, (a2[0] + out[0] * 1.02, a2[1] + out[1] * 1.02), (c2[0] + out[0] * 1.02, c2[1] + out[1] * 1.02), 0.3, h - 3.2, h - 2.6, "buffstone")
+    # round bastions at the corners and along the city side, with chhatris on the big ones
+    for i, p in enumerate(ring[1:-1], 1):
+        if p in gaps or ring[i - 1] in gaps and False:
+            continue
+        x, z = L(*p)
+        h = hts[min(i, len(hts) - 1)] + 2.0
+        big = p in ((-207, -296), (10, -481), (275, -267), (237, 383), (-252, 355), (-62, -473))
+        r = 9.0 if big else 7.0
+        b.lathe(x, z, [(r + 1.2, 0), (r, h * 0.3), (r, h), (r + 0.4, h), (r + 0.4, h + 1.2)], 14, "redstone", cap=True)
+        if big:
+            b.chhatri(x, h + 1.2, z, 3.6, 9.5, "redstone", "marble", posts=6, seg=8, fin=0)
+    # extra towers along the long city-side walls
+    for a, c in (((-231, 9), (-207, -296)), ((-252, 355), (-232, 58)), ((-177, 438), (-252, 355))):
+        for f in (0.33, 0.66):
+            x, z = L(a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f)
+            b.lathe(x, z, [(7.0, 0), (6.4, 8), (6.4, 23.5), (6.8, 23.5), (6.8, 24.7)], 12, "redstone", cap=True)
+    # Lahori Gate (its footprint: 23 m deep, 49 m wide), facing west, with the flag
+    mughal_gate(b, L(-222.5, 33.5), (0, 0, -1), (-1, 0, 0), 46, 23, 22, chhatris=7)
+    flag(b, *(lambda p: (p[0] - 3, 25.0, p[1]))(L(-222.5, 33.5)), h=16.0, w=6.0)
+    # Aurangzeb's barbican in front of it (outline from the map data)
+    barb = [(-250, 14), (-260, 13), (-262, 48), (-234, 49), (-235, 66), (-281, 66), (-281, -5), (-250, -4), (-232, -3), (-232, 15)]
+    bl = [L(*p) for p in barb]
+    for i in range(len(bl)):
+        a, c = bl[i], bl[(i + 1) % len(bl)]
+        if math.hypot(c[0] - a[0], c[1] - a[1]) < 4:
+            continue
+        flat_box(b, a, c, 3.0, 0, 15.0, "redstone")
+    # Delhi Gate (footprint 46 m by 16 m), facing south, and its barbican
+    mughal_gate(b, L(-82, 439), (1, 0, 0), (0, 0, 1), 40, 16, 20, chhatris=5)
+    db = [(-122, 495), (-115, 468), (-113, 448), (-101, 448), (-100, 482), (-66, 482), (-66, 448), (-50, 448), (-52, 500), (-120, 499)]
+    dl = [L(*p) for p in db]
+    for i in range(len(dl)):
+        a, c = dl[i], dl[(i + 1) % len(dl)]
+        flat_box(b, a, c, 3.0, 0, 14.0, "redstone")
+    # stone elephants either side of Delhi Gate
+    for sx in (-1, 1):
+        x, z = L(-82 + sx * 11, 452)
+        b.box(x - 1.4, x + 1.4, 0, 1.2, z - 3, z + 3, "redstone")
+        b.box(x - 1.1, x + 1.1, 1.2, 3.6, z - 2.4, z + 2.0, "buffstone")
+    # Diwan-i-Aam (footprint 34 m by 54 m), its arcade of nine arches facing west
+    x0, z0 = L(118, 26)
+    x1, z1 = L(146, 80)
+    b.box(x0 - 3, x1 + 1, 0, 1.4, z0 - 2, z1 + 2, "redstone")
+    b.box(x0 + 2.6, x1, 1.4, 11.5, z0, z1, "redstone")
+    b.arcade((x0, 1.4, (z0 + z1) / 2), (0, 0, 1), (-1, 0, 0), z1 - z0, 10.1, 9, 3.9, 5.6, 2.6, "redstone", "redstone_dk", pointed=0.18)
+    for zz in (z0, z1):
+        b.arcade(((x0 + x1) / 2, 1.4, zz), (1, 0, 0), (0, 0, -1 if zz == z0 else 1), x1 - x0, 10.1, 3, 5.0, 5.6, 2.6, "redstone", "redstone_dk", pointed=0.18)
+    b.box(x0 - 0.3, x1 + 0.3, 11.5, 12.6, z0 - 0.3, z1 + 0.3, "redstone")
+    for zz in (z0 + 1.6, z1 - 1.6):
+        b.chhatri(x0 + 1.6, 12.6, zz, 1.8, 5.6, "redstone", "marble", posts=6, seg=8, fin=0)
+    # the white marble pavilions on the east wall, each on its footprint in the map data
+    for (bx0, bx1, bz0, bz1), h, bays, corners in (
+        ((226, 265, -78, -56), 11.5, 5, True),   # Diwan-i-Khas
+        ((240, 263, -45, -15), 9.0, 5, True),    # Khas Mahal
+        ((239, 268, -3, 17), 8.5, 3, False),     # Tasbih Khana and Khwabgah
+        ((234, 260, 32, 82), 9.0, 7, False),     # Rang Mahal
+        ((222, 251, 170, 200), 9.0, 5, True),    # Mumtaz Mahal
+    ):
+        a0 = L(bx0, bz0)
+        a1 = L(bx1, bz1)
+        marble_pavilion(b, a0[0], a1[0], a0[1], a1[1], h, bays, (-1, 0, 0), corners)
+    # Moti Masjid: a small white mosque with three bulbous domes
+    a0, a1 = L(199, -79), L(219, -64)
+    b.box(a0[0], a1[0], 0, 9.0, a0[1], a1[1], "marble")
+    for k in (-1, 0, 1):
+        cz = (a0[1] + a1[1]) / 2 + k * 4.6
+        b.lathe(a1[0] - 4.5, cz, [(2.2, 9.0), (2.2, 10.0)], 12, "marble", cap=True)
+        b.dome(a1[0] - 4.5, 10.0, cz, 2.2, 3.6, "marble", seg=12, rows=5, onion=0.35, finial=1.6)
+    # Shah Burj, the emperor's octagonal tower at the north-east corner
+    x, z = L(267, -255)
+    b.lathe(x, z, [(7.5, 0), (7.5, 19.0), (8.0, 19.0), (8.0, 20.0)], 8, "marble", cap=True)
+    b.chhatri(x, 20.0, z, 3.4, 8.0, "marble", "marble", posts=6, seg=8, fin=0)
+    # the lawns of the inner courts and the moat (dry now) along the city side
+    return b.finish()
+
+
+def new_parliament():
+    """The new Parliament House (2023): a triangular building, its corners cut, on
+    its outline in the map data, four storeys of red and buff Rajasthan sandstone.
+    The Lok Sabha and Rajya Sabha chambers rise from two wings and a hall from the
+    third; the central Constitution Hall carries the 6.5 m national emblem, the
+    four lions, at 39.6 m."""
+    b = IB("New Parliament House")
+    # outline relative to 28.6171 N, 77.2100 E; the model is centred on the triangle
+    ox, oz = -3.0, 1.0
+    L = lambda x, z: (x - ox, z - oz)
+    out = [L(*p) for p in ((-62, -77), (-30, -97), (104, -16), (100, 28), (-30, 93), (-67, 75))]
+    b.box(-135, 135, -0.25, 0.05, -125, 125, "lawn")
+    # plinth, red sandstone ground floor, buff upper floors, cornice
+    def ring(scale, y0, y1, mat):
+        cx = sum(p[0] for p in out) / 6
+        cz = sum(p[1] for p in out) / 6
+        b.prism([(cx + (x - cx) * scale, cz + (z - cz) * scale) for x, z in out], y0, y1, mat)
+    ring(1.03, 0, 1.6, "redstone")
+    ring(1.0, 1.6, 6.5, "redstone")
+    ring(0.995, 6.5, 17.0, "rb_windows")
+    ring(1.01, 17.0, 18.4, "redstone")
+    # the two chambers (their footprints in the data) under shallow domed roofs
+    for lobe in (((-36, -36), (-32, -47), (-18, -59), (-3, -60), (11, -56), (19, -45), (-32, -19)),
+                 ((-34, 16), (12, 47), (3, 56), (-9, 60), (-25, 56), (-34, 48), (-40, 32), (-39, 24))):
+        pts = [L(*p) for p in lobe]
+        b.prism(pts, 18.4, 23.5, "buffstone")
+        cx = sum(p[0] for p in pts) / len(pts)
+        cz = sum(p[1] for p in pts) / len(pts)
+        inner = [(cx + (x - cx) * 0.78, cz + (z - cz) * 0.78) for x, z in pts]
+        b.prism(inner, 23.5, 25.0, "redstone")
+        b.dome(cx, 25.0, cz, 11.0, 3.6, "dome_copper", seg=16, rows=4)
+    # the third wing's hall round its open court
+    hexa = [L(*p) for p in ((26, -16), (53, -29), (77, -13), (76, 15), (47, 29), (24, 15))]
+    b.prism(hexa, 18.4, 22.0, "buffstone")
+    # the Constitution Hall at the centre: a triangular drum with a stepped roof
+    tri = [L(*p) for p in ((-20, -18), (24, 3), (-20, 22))]
+    cx = sum(p[0] for p in tri) / 3
+    cz = sum(p[1] for p in tri) / 3
+    b.prism(tri, 18.4, 28.5, "rb_windows")
+    b.prism([(cx + (x - cx) * 1.06, cz + (z - cz) * 1.06) for x, z in tri], 28.5, 29.6, "redstone")
+    b.prism([(cx + (x - cx) * 0.7, cz + (z - cz) * 0.7) for x, z in tri], 29.6, 31.6, "buffstone")
+    b.prism([(cx + (x - cx) * 0.4, cz + (z - cz) * 0.4) for x, z in tri], 31.6, 33.1, "redstone")
+    # the national emblem: four lions back to back on a drum with the wheel
+    b.lathe(cx, cz, [(1.9, 33.1), (1.9, 34.4), (1.6, 34.4), (1.6, 35.0)], 16, "dome_copper", cap=True)
+    for k in range(4):
+        a = TAU * k / 4 + 0.3
+        dx, dz = math.cos(a), math.sin(a)
+        px, pz = cx + dx * 0.75, cz + dz * 0.75
+        b.box(px - 0.55, px + 0.55, 35.0, 37.6, pz - 0.55, pz + 0.55, "dome_copper")
+        b.box(px + dx * 0.55 - 0.45, px + dx * 0.55 + 0.45, 37.0, 39.0, pz + dz * 0.55 - 0.45, pz + dz * 0.55 + 0.45, "dome_copper")
+    b.lathe(cx, cz, [(0.9, 37.6), (0.9, 39.6), (0.0, 39.6)], 10, "dome_copper", cap=False)
+    # entrance porches on the three faces
+    for (x, z), (nx, nz) in ((L(-64, 0), (-1, 0)), (L(102, 6), (1, 0)), (L(-46, -87), (-0.53, -0.85))):
+        b.box(x - 6 + nx * 3, x + 6 + nx * 3, 0, 12.0, z - 6 + nz * 3, z + 6 + nz * 3, "buffstone")
+    return b.finish()
+
+
+def chinnaswamy():
+    """M. Chinnaswamy Stadium (1969), on its outline in the map data: a near-round
+    ground about 145 m across inside stands that reach out to about 110 m from the
+    centre, the upper tiers under white cantilevered roofs carrying solar panels,
+    and floodlight masts round the rim."""
+    b = IB("Chinnaswamy Stadium")
+    seg = 48
+    rf, r1, r2 = 72.0, 82.0, 106.0
+    # the outfield and the pitch square
+    b.lathe(0, 0, [(rf, 0.05), (rf, 0.15)], seg, "lawn", cap=True)
+    b.box(-2.5, 2.5, 0.15, 0.25, -11, 11, "sand")
+    # boundary wall and the stands: a raked bowl from the boundary out to the rim
+    prof = [(rf, 0.0), (rf, 1.4), (rf + 1.0, 1.4), (r1, 6.0), (r1 + 4.0, 6.0), (r2 - 4.0, 21.0), (r2, 21.0), (r2, 0.0)]
+    ring = [(math.cos(TAU * s / seg), math.sin(TAU * s / seg)) for s in range(seg)]
+    for k in range(len(prof) - 1):
+        (ra, ya), (rb, yb) = prof[k], prof[k + 1]
+        mat = "concrete" if k in (0, 1, 2, 6) else "seats"
+        for s in range(seg):
+            a, c = ring[s], ring[(s + 1) % seg]
+            P = [(a[0] * ra, ya, a[1] * ra), (c[0] * ra, ya, c[1] * ra), (c[0] * rb, yb, c[1] * rb), (a[0] * rb, yb, a[1] * rb)]
+            mx, mz = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
+            # normal of the profile segment: into and up the bowl, or out of the outer wall
+            dy, dr = yb - ya, rb - ra
+            b.poly(P, mat, (-dy * mx, dr, -dy * mz))
+    # the roof over the upper tier: cantilevered from the rim, in sections with gaps between stands
+    roofs = [(-0.35, 0.95), (1.25, 2.3), (2.6, 3.55), (3.85, 4.7), (5.0, 5.75)]
+    for a0, a1 in roofs:
+        n = max(3, int((a1 - a0) / (TAU / seg)))
+        for i in range(n):
+            t0 = a0 + (a1 - a0) * i / n
+            t1 = a0 + (a1 - a0) * (i + 1) / n
+            c0, s0, c1, s1 = math.cos(t0), math.sin(t0), math.cos(t1), math.sin(t1)
+            yo, yi = 31.0, 33.5
+            ro, ri = r2 + 1.0, r1 + 6.0
+            top = [(c0 * ro, yo, s0 * ro), (c1 * ro, yo, s1 * ro), (c1 * ri, yi, s1 * ri), (c0 * ri, yi, s0 * ri)]
+            b.poly(top, "roof_white", (0, 1, 0))
+            b.poly([(x, y - 0.6, z) for x, y, z in top], "roof_white", (0, -1, 0))
+            # solar panels on the roof
+            pan = [(c0 * (ro - 2), yo + 0.25 + 0.1, s0 * (ro - 2)), (c1 * (ro - 2), yo + 0.25 + 0.1, s1 * (ro - 2)),
+                   (c1 * (ri + 3), yi + 0.25 - 0.05, s1 * (ri + 3)), (c0 * (ri + 3), yi + 0.25 - 0.05, s0 * (ri + 3))]
+            b.poly(pan, "solar", (0, 1, 0))
+            # rear columns holding the cantilever
+            if i % 2 == 0:
+                b.lathe(c0 * (r2 - 1), s0 * (r2 - 1), [(0.6, 21.0), (0.6, 31.0)], 6, "roof_white", cap=False)
+            # the outer face of the upper storey under the roof
+            b.poly([(c0 * r2, 21.0, s0 * r2), (c1 * r2, 21.0, s1 * r2), (c1 * r2, 31.0, s1 * r2), (c0 * r2, 31.0, s0 * r2)], "concrete", (c0 + c1, 0, s0 + s1))
+    # the pavilion block on the west side, below the roof, with its glass boxes
+    b.box(-r2 + 2, -r1 + 2, 6.0, 21.0, -24, 24, "glass_blue")
+    # floodlight masts round the rim
+    for k in range(6):
+        a = TAU * (k + 0.5) / 6
+        x, z = math.cos(a) * (r2 + 6), math.sin(a) * (r2 + 6)
+        b.lathe(x, z, [(1.4, 0), (0.7, 58.0)], 8, "concrete", cap=True)
+        tx, tz = -math.sin(a), math.cos(a)
+        rx, rz = -math.cos(a) * 1.2, -math.sin(a) * 1.2
+        b.poly([(x - tx * 6 + rx, 56.0, z - tz * 6 + rz), (x + tx * 6 + rx, 56.0, z + tz * 6 + rz),
+                (x + tx * 6 + rx, 64.0, z + tz * 6 + rz), (x - tx * 6 + rx, 64.0, z - tz * 6 + rz)], "led", (-math.cos(a), 0.2, -math.sin(a)))
+        b.poly([(x - tx * 6, 56.0, z - tz * 6), (x + tx * 6, 56.0, z + tz * 6),
+                (x + tx * 6, 64.0, z + tz * 6), (x - tx * 6, 64.0, z - tz * 6)], "concrete", (math.cos(a), 0, math.sin(a)))
+    return b.finish()
+
+
+# ============================ Dubai (added) ============================
+
+def ub_tower():
+    """UB Tower, UB City (2008): the 123 m tower of the UB City complex, its
+    star-shaped plan taken from its outline in the map data, a reflective glass
+    shaft on a granite base, closed by a tapering metal crown and a short finial."""
+    b = IB("UB City")
+    ring = [(11.4, -10.0), (21.7, -5.3), (21.2, -4.0), (16.4, 6.5), (18.2, 11.2), (13.9, 12.2), (14.7, 23.2),
+            (5.2, 18.5), (-7.8, 23.2), (-12.8, 12.0), (-25.1, 6.7), (-22.3, 1.0), (-24.1, 0.2), (-16.6, -16.5),
+            (-13.3, -15.0), (-10.8, -20.0), (-5.1, -17.5), (5.2, -12.8), (9.7, -13.8)]
+    # the outline as drawn runs clockwise seen from above in three's axes: flip it
+    area = sum(ring[i][0] * ring[(i + 1) % len(ring)][1] - ring[(i + 1) % len(ring)][0] * ring[i][1] for i in range(len(ring)))
+    if area > 0:
+        ring = ring[::-1]
+    cx = sum(p[0] for p in ring) / len(ring)
+    cz = sum(p[1] for p in ring) / len(ring)
+    b.prism(ring, 0, 14.0, "granite")
+    b.prism(ring, 14.0, 104.0, "et_glass")
+    b.prism([(cx + (x - cx) * 1.02, cz + (z - cz) * 1.02) for x, z in ring], 104.0, 106.0, "granite")
+    # the crown: the plan drawn in toward a point in two steps
+    lv = [(1.0, 106.0), (0.62, 113.0), (0.2, 118.5)]
+    for (k0, y0), (k1, y1) in zip(lv, lv[1:]):
+        for i in range(len(ring)):
+            a, c = ring[i], ring[(i + 1) % len(ring)]
+            pa0 = (cx + (a[0] - cx) * k0, cz + (a[1] - cz) * k0)
+            pc0 = (cx + (c[0] - cx) * k0, cz + (c[1] - cz) * k0)
+            pa1 = (cx + (a[0] - cx) * k1, cz + (a[1] - cz) * k1)
+            pc1 = (cx + (c[0] - cx) * k1, cz + (c[1] - cz) * k1)
+            mx, mz = (a[0] + c[0]) / 2 - cx, (a[1] + c[1]) / 2 - cz
+            b.poly([(pa0[0], y0, pa0[1]), (pc0[0], y0, pc0[1]), (pc1[0], y1, pc1[1]), (pa1[0], y1, pa1[1])], "et_alu", (mx, 0.6, mz))
+    k, y = lv[-1]
+    b.poly([(cx + (x - cx) * k, y, cz + (z - cz) * k) for x, z in ring], "et_alu", (0, 1, 0))
+    b.lathe(cx, cz, [(1.2, y - 0.5), (0.6, y + 2.5), (0.0, 123.0)], 8, "et_alu", cap=False)
+    return b.finish()
+
+
+def quad_faces(b, x0, x1, y0, y1, z0, z1, mats):
+    """Faces of a box, each with its own material (None leaves that face out).
+    mats: dict with keys front (+z), back (-z), east (+x), west (-x), top, bottom."""
+    f = mats.get
+    if f("front"):
+        b.poly([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], f("front"), (0, 0, 1))
+    if f("back"):
+        b.poly([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)], f("back"), (0, 0, -1))
+    if f("east"):
+        b.poly([(x1, y0, z0), (x1, y0, z1), (x1, y1, z1), (x1, y1, z0)], f("east"), (1, 0, 0))
+    if f("west"):
+        b.poly([(x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)], f("west"), (-1, 0, 0))
+    if f("top"):
+        b.poly([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], f("top"), (0, 1, 0))
+    if f("bottom"):
+        b.poly([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], f("bottom"), (0, -1, 0))
+
+
+def dubai_frame():
+    """Dubai Frame (2018), Zabeel Park. 150.2 m tall and 93 m wide (a golden-ratio
+    rectangle), 15 m deep as its footprint in the map data has it: two 9 m towers
+    joined at the top by the Sky Deck bridge (with a glass floor looking down
+    150 m) and at the foot by the low gallery that holds the museum, framing a
+    75 m opening. The broad faces are gold panels cut with the Expo 2020 ring
+    pattern (drawn by the game's shader); the narrow sides and the bridge's
+    underside are glass."""
+    b = IB("Dubai Frame")
+    W, H, Dp = 93.0, 150.24, 15.0
+    hw, hd, pw = W / 2, Dp / 2, 9.0
+    top0 = H - 10.5  # underside of the Sky Deck
+    low1 = 8.0       # roof of the ground-floor gallery
+    G, Gl = "frame_gold", "frame_glass"
+    # plaza in the park, a lawn round it
+    b.box(-95, 95, -0.25, 0.05, -45, 45, "lawn_dk")
+    b.box(-62, 62, 0.05, 0.18, -22, 22, "paving")
+    for sx in (-1, 1):
+        x0, x1 = sorted((sx * hw, sx * (hw - pw)))
+        xo = x0 if sx < 0 else x1  # outer side
+        xi = x1 if sx < 0 else x0  # inner side
+        for y0, y1 in ((0, low1), (low1, top0), (top0, H)):
+            quad_faces(b, x0, x1, y0, y1, -hd, hd, {"front": G, "back": G})
+        # outer glass side, the full height
+        o = (sx, 0, 0)
+        b.poly([(xo, 0, -hd), (xo, 0, hd), (xo, H, hd), (xo, H, -hd)], Gl, o)
+        # inner glass side, inside the opening only
+        b.poly([(xi, low1, -hd), (xi, low1, hd), (xi, top0, hd), (xi, top0, -hd)], Gl, (-sx, 0, 0))
+        b.poly([(x0, H, -hd), (x1, H, -hd), (x1, H, hd), (x0, H, hd)], G, (0, 1, 0))
+    xa, xb = -hw + pw, hw - pw
+    # the Sky Deck bridge: gold faces, glass floor, gold roof
+    quad_faces(b, xa, xb, top0, H, -hd, hd, {"front": G, "back": G, "top": G, "bottom": Gl})
+    # the gallery at the foot (the museum is mostly below ground)
+    quad_faces(b, xa, xb, 0, low1, -hd, hd, {"front": G, "back": G, "top": Gl})
+    # gold trim standing proud round the outer edge of each broad face, as on the real panels
+    t, s = 0.35, 0.9
+    for sz in (-1, 1):
+        z0, z1 = sorted((sz * hd, sz * (hd + t)))
+        n = {"front": G, "back": G, "top": G, "east": G, "west": G, "bottom": G}
+        quad_faces(b, -hw, -hw + s, 0, H, z0, z1, n)
+        quad_faces(b, hw - s, hw, 0, H, z0, z1, n)
+        quad_faces(b, -hw + s, hw - s, H - s, H, z0, z1, n)
+        quad_faces(b, xa - s, xa, low1, top0, z0, z1, n)
+        quad_faces(b, xb, xb + s, low1, top0, z0, z1, n)
+        quad_faces(b, xa - s, xb + s, top0, top0 + s, z0, z1, n)
+        quad_faces(b, xa - s, xb + s, low1 - s, low1, z0, z1, n)
+    return b.finish()
+
+
+def emirates_towers():
+    """Emirates Towers (2000), Sheikh Zayed Road: the 355 m Office Tower (east)
+    and the 309 m Jumeirah Emirates Towers hotel (west), two triangular towers
+    whose roofs slope up to a point topped by a needle, clad in silver aluminium
+    and reflective glass, joined by the low Boulevard. Both triangles are the
+    towers' own outlines in the map data; the complex's other outlines there
+    carry the towers' heights by mistake and are cleared."""
+    b = IB("Emirates Towers")
+
+    def tower(tri, roof, apex_y, tip):
+        # tri: three corners (x, z); the first is the apex the roof rises to
+        P, Q, R = tri
+        cx = (P[0] + Q[0] + R[0]) / 3
+        cz = (P[1] + Q[1] + R[1]) / 3
+        b.poly([(x, 0.2, z) for x, z in tri], "et_alu", (0, -1, 0))
+        ys = {0: apex_y, 1: roof, 2: roof}
+        for i in range(3):
+            a, c = tri[i], tri[(i + 1) % 3]
+            mx, mz = (a[0] + c[0]) / 2 - cx, (a[1] + c[1]) / 2 - cz
+            b.poly([(a[0], 0, a[1]), (c[0], 0, c[1]), (c[0], ys[(i + 1) % 3], c[1]), (a[0], ys[i], a[1])], "et_glass", (mx, 0, mz))
+        # the sloping roof
+        b.poly([(P[0], apex_y, P[1]), (Q[0], roof, Q[1]), (R[0], roof, R[1])], "et_alu", (0, 1, 0))
+        # aluminium strips up each corner
+        for i, (x, z) in enumerate(tri):
+            dx, dz = x - cx, z - cz
+            l = math.hypot(dx, dz)
+            ux, uz = dx / l, dz / l
+            top = ys[i]
+            b.lathe(x - ux * 0.6, z - uz * 0.6, [(1.6, 0), (1.6, top + 0.5)], 6, "et_alu", cap=True)
+        # the needle at the apex
+        b.lathe(P[0] - (P[0] - cx) * 0.06, P[1] - (P[1] - cz) * 0.06,
+                [(1.4, apex_y - 2), (0.9, apex_y + (tip - apex_y) * 0.4), (0.25, tip - 1), (0.0, tip)], 8, "et_alu", cap=False)
+
+    # corners from the map data, relative to the complex (25.2176 N, 55.2830 E)
+    tower([(64, 29), (91, -18), (37, -17)], 248.0, 332.0, 355.0)    # Office Tower, apex to the south
+    tower([(-62, -29), (-37, 19), (-91, 16)], 220.0, 292.0, 309.0)  # hotel, apex to the north
+    # three-storey terraced podiums round each tower and the two-storey Boulevard between them
+    for tri in (((64, 29), (91, -18), (37, -17)), ((-62, -29), (-37, 19), (-91, 16))):
+        cx = sum(p[0] for p in tri) / 3
+        cz = sum(p[1] for p in tri) / 3
+        big = [(cx + (x - cx) * 1.45, cz + (z - cz) * 1.45) for x, z in tri]
+        b.prism(big, 0, 12.5, "stone")
+    b.prism([(-40, -14), (40, -22), (44, 8), (-36, 16)], 0, 10.0, "stone")
+    b.box(-36, 40, 10.0, 11.0, -12, 6, "et_glass")
+    # gardens and pools round the base
+    b.box(-130, 130, -0.25, 0.05, -95, 95, "lawn_dk")
+    return b.finish()
+
+
 BUILDERS = {
     "delhi": [india_gate, qutub_minar, humayun_tomb, jama_masjid, lotus_temple, rashtrapati_bhavan, parliament_house,
-              signature_bridge, akshardham, safdarjung_tomb, bangla_sahib],
-    "bengaluru": [vidhana_soudha, high_court, bangalore_palace, st_marys_basilica],
+              signature_bridge, akshardham, safdarjung_tomb, bangla_sahib, red_fort, new_parliament],
+    "bengaluru": [vidhana_soudha, high_court, bangalore_palace, st_marys_basilica, chinnaswamy, ub_tower],
+    "dubai": [D.burj_khalifa, D.burj_al_arab, D.ain_dubai, D.cayan, D.princess, D.atlantis, D.museum, D.marriott,
+              dubai_frame, emirates_towers],
 }
 
 

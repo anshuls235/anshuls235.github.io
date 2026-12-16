@@ -48,6 +48,9 @@ interface LandmarkSpec {
   clearRadius?: number;
   /** Other footprints to clear, by a point inside them: [lat, lon, radius in metres]. */
   clearAlso?: [number, number, number][];
+  /** Footprints nearby with no height in the data that the size-based guess makes far too tall,
+   * by a point inside them: [lat, lon, radius in metres, height to use]. */
+  lowerAlso?: [number, number, number, number][];
 }
 
 interface Spec {
@@ -91,6 +94,12 @@ export const SPECS: Spec[] = [
       { name: "Atlantis The Palm", lat: 25.1304, lon: 55.1171, height: 98, radius: 75, kind: "atlantis", color: 0xe8b49a, yaw: -0.75 },
       { name: "Museum of the Future", lat: 25.2032, lon: 55.2815, height: 78, radius: 44, kind: "torus", color: 0xdde5ec, yaw: 0.5 },
       { name: "JW Marriott Marquis", lat: 25.1857, lon: 55.258, height: 355, radius: 26, kind: "spire", color: 0xaec4d8, clearRadius: 60 },
+      // placed and sized from their outlines in the map data (scripts/blender/india_landmarks.py); the
+      // second clear drops a 170 m block beside the Frame that the data has by mistake (Zabeel Park is open lawn)
+      { name: "Dubai Frame", lat: 25.235455, lon: 55.300367, height: 150, radius: 46.5, kind: "frame", color: 0xd2a548, yaw: -0.375, clearRadius: 50, clearAlso: [[25.23473, 55.3012, 20]],
+        lowerAlso: [[25.234324, 55.299990, 30, 12]] }, // the round park building beside it came out 51 m tall; Zabeel Park is low
+      // the two towers and the Boulevard between them; the complex's other outlines carry the towers' heights by mistake
+      { name: "Emirates Towers", lat: 25.2176, lon: 55.283, height: 355, radius: 63, kind: "twin", color: 0xc8ccd0, clearRadius: 150 },
     ],
   },
   {
@@ -104,8 +113,8 @@ export const SPECS: Spec[] = [
     landmarks: [
       { name: "Vidhana Soudha", lat: 12.9796, lon: 77.5907, height: 52, radius: 75, kind: "vidhana", color: 0xf0eadc, yaw: 0.35, clearRadius: 100 },
       { name: "Karnataka High Court", lat: 12.9776, lon: 77.5928, height: 24, radius: 58, kind: "highcourt", color: 0xb83b2b, yaw: 0.35 },
-      { name: "Chinnaswamy Stadium", lat: 12.9788, lon: 77.5996, height: 38, radius: 88, kind: "stadium", color: 0xf2efe9 },
-      { name: "UB City", lat: 12.9716, lon: 77.5960, height: 128, radius: 38, kind: "spire", color: 0xdccbb2 },
+      { name: "Chinnaswamy Stadium", lat: 12.9788, lon: 77.5996, height: 34, radius: 106, kind: "stadium", color: 0xf2efe9, clearRadius: 108 },
+      { name: "UB City", lat: 12.971862, lon: 77.595687, height: 123, radius: 25, kind: "spire", color: 0xdccbb2, clearRadius: 20 }, // UB Tower, on its own outline
       { name: "Public Utility Building", lat: 12.9746, lon: 77.6119, height: 106, radius: 24, kind: "spire", color: 0xc2ccd4 },
       // placed and sized from their footprints in the map data (scripts/blender/india_landmarks.py)
       { name: "Bangalore Palace", lat: 12.998585, lon: 77.591983, height: 26, radius: 48, kind: "highcourt", color: 0xb7ab95, yaw: -0.7, clearRadius: 50 },
@@ -124,9 +133,17 @@ export const SPECS: Spec[] = [
       { name: "India Gate", lat: 28.6129, lon: 77.2295, height: 44, radius: 28, kind: "indiagate", color: 0xd99b66 },
       { name: "Rashtrapati Bhavan", lat: 28.6143, lon: 77.1994, height: 58, radius: 95, kind: "rashtrapati", color: 0xc97b53, clearRadius: 110 },
       { name: "Parliament House", lat: 28.6172, lon: 77.2082, height: 30, radius: 82, kind: "parliament", color: 0xd8a878, clearRadius: 92 },
+      { name: "New Parliament House", lat: 28.617091, lon: 77.209969, height: 40, radius: 80, kind: "parliament", color: 0xd8a878, clearRadius: 70 },
       { name: "Connaught Place", lat: 28.6315, lon: 77.2197, height: 22, radius: 165, kind: "connaught", color: 0xf5f2ea, clearFootprint: false },
       { name: "Jama Masjid", lat: 28.6507, lon: 77.2334, height: 44, radius: 55, kind: "mosque", color: 0xc45c44, clearRadius: 75 },
-      { name: "Red Fort", lat: 28.6562, lon: 77.2410, height: 34, radius: 95, kind: "redfort", color: 0xb54434 },
+      // the model's origin is the Lahori Gate; its walls, gates and palaces replace their outlines in the map data
+      { name: "Red Fort", lat: 28.655897, lon: 77.238723, height: 33, radius: 30, kind: "redfort", color: 0xb54434, clearRadius: 8,
+        clearAlso: [
+          [28.659174, 77.240945, 8], [28.653274, 77.239044, 8], [28.652533, 77.242818, 8], [28.655947, 77.23827, 8],
+          [28.652229, 77.240167, 8], [28.651788, 77.240073, 8], [28.654524, 77.243422, 6], [28.656471, 77.243576, 6],
+          [28.656127, 77.243645, 6], [28.655679, 77.243527, 6], [28.65678, 77.243492, 6], [28.656848, 77.243142, 6],
+          [28.658507, 77.243734, 6], [28.655721, 77.242351, 6],
+        ] },
       { name: "Humayun's Tomb", lat: 28.5933, lon: 77.2507, height: 47, radius: 52, kind: "tomb", color: 0xc86448, clearRadius: 62 },
       { name: "Lotus Temple", lat: 28.5535, lon: 77.2588, height: 35, radius: 45, kind: "tomb", color: 0xeeeae1, clearRadius: 60 },
       { name: "Qutub Minar", lat: 28.5245, lon: 77.1855, height: 73, radius: 26, kind: "spire", color: 0xb0603f, clearRadius: 40 },
@@ -745,6 +762,12 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
         return { x, z, clear: r };
       }),
     ]);
+  const lowerFootprints = spec.landmarks.flatMap((lm) =>
+    (lm.lowerAlso ?? []).map(([lat, lon, r, h]) => {
+      const [x, z] = local({ lat, lon });
+      return { x, z, r, h };
+    }),
+  );
 
   function pickCityPostcards() {
     // Postcards: named places worth a detour — heritage, monuments, places of
@@ -887,7 +910,8 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
             counts.fallback++;
           }
         }
-        const h = Math.round(Math.min(500, raw));
+        const low = lowerFootprints.find((f) => Math.hypot(cx - f.x, cz - f.z) < f.r);
+        const h = Math.round(Math.min(500, low && !(tagged > 2) ? low.h : raw));
         tallest = Math.max(tallest, h);
         const style = spec.style(h, a, t, r);
         const roofType = h > 55 ? 1 : 0; // parapet/stepped roof on towers

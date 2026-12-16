@@ -22,7 +22,7 @@ const YAW: Record<string, number> = {
   "Princess Tower": -0.714, // square to its footprint in the map data
 };
 
-type Kind = "glass" | "metal" | "matte" | "sail" | "led" | "ledCool" | "windows" | "museum";
+type Kind = "glass" | "metal" | "matte" | "sail" | "led" | "ledCool" | "windows" | "museum" | "frame";
 
 const KIND: Record<string, Kind> = {
   bk_glass: "glass",
@@ -47,6 +47,13 @@ const KIND: Record<string, Kind> = {
   vs_windows: "windows",
   hc_windows: "windows",
   led: "led",
+  // Dubai Frame and Emirates Towers
+  frame_gold: "frame",
+  frame_glass: "glass",
+  et_glass: "glass",
+  et_alu: "metal",
+  // Chinnaswamy's roof carries solar panels
+  solar: "metal",
 };
 
 /** Glass whose frame is light stone rather than metal (linear colour). */
@@ -58,6 +65,8 @@ const FACADE: Record<string, [number, number, number]> = {
   glass_blue: [0.95, 3.0, 3.6], // Princess Tower: a deep stone grid round each window
   glass_bronze: [0.35, 1.5, 3.7],
   cayan: [0.5, 3.0, 3.6],
+  frame_glass: [0.3, 1.5, 4.0],
+  et_glass: [0.45, 1.8, 4.2],
 };
 
 const PATTERN_GLSL = /* glsl */ `
@@ -196,6 +205,10 @@ const FLOOD: Record<string, [number, number, number, number, number]> = {
   concrete: [0.88, 0.92, 1.0, 0.9, 220],
   pylon: [0.88, 0.92, 1.0, 1.1, 220],
   cable: [0.9, 0.94, 1.0, 1.4, 1000],
+  // Chinnaswamy under its own floodlights, the flag on the Red Fort
+  roof_white: [0.92, 0.95, 1.0, 1.0, 1000],
+  seats: [0.92, 0.95, 1.0, 0.7, 40],
+  flag_green: [1.0, 0.95, 0.85, 0.8, 1000],
 };
 
 function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "") {
@@ -267,6 +280,40 @@ function museumMaterial(atmo: Atmosphere) {
   });
 }
 
+/**
+ * Dubai Frame's gold panels: brushed gold cut with the Expo 2020 pattern of
+ * rings of small circles, one ring to each 6 m panel. By night the frame is
+ * washed gold from below and the cut circles glow, steady, never flashing.
+ * The circles are filtered by their size on screen, so far away they settle
+ * into an even gold instead of shimmering.
+ */
+function frameMaterial(atmo: Atmosphere) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.62 });
+  return patch(m, atmo, "frame-gold", (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        vec2 fq = mod(vMetre, vec2(6.0)) - 3.0;
+        float fStep = 6.2831853 / 12.0;
+        float fA = (floor(atan(fq.y, fq.x) / fStep) + 0.5) * fStep;
+        float fD = length(fq - vec2(cos(fA), sin(fA)) * 2.1);
+        float fW = max(max(fwidth(vMetre.x), fwidth(vMetre.y)), 1e-4);
+        float cut = 1.0 - smoothstep(0.42 - fW, 0.42 + fW, fD);
+        cut = mix(cut, 0.185, smoothstep(0.2, 0.7, fW / 0.84));
+        float seam = bars(vMetre.y, 6.0, 0.08) * 0.5;
+        diffuseColor.rgb *= (1.0 - cut * 0.62) * (1.0 - seam * 0.35);`,
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, cut);")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        float fWash = 0.22 + 0.16 * exp(-max(vLocal.y, 0.0) / 60.0);
+        totalEmissiveRadiance += (diffuseColor.rgb * fWash + vec3(1.0, 0.78, 0.42) * cut * 0.75) * uNight;`,
+      );
+  });
+}
+
 function ledMaterial(atmo: Atmosphere, cool: boolean) {
   // Painted white by day; the lines of light on the buildings at night.
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
@@ -317,6 +364,7 @@ export async function loadLandmarkModels(
       if (kind === "glass") m = glassMaterial(atmo, name);
       else if (kind === "metal") m = metalMaterial(atmo, name === "bk_steel" ? "bk_steel" : "metal", name === "bk_steel");
       else if (kind === "museum") m = museumMaterial(atmo);
+      else if (kind === "frame") m = frameMaterial(atmo);
       else if (kind === "sail") m = sailMaterial(atmo);
       else if (kind === "windows") m = windowsMaterial(atmo);
       else if (kind === "led") m = ledMaterial(atmo, cool);

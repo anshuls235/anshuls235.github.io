@@ -21,7 +21,9 @@ export type LandmarkKind =
   | "connaught"
   | "mosque"
   | "redfort"
-  | "tomb";
+  | "tomb"
+  | "frame"
+  | "twin";
 
 export const TILE_MAGIC = 0x534b5931; // "SKY1"
 export const TILE_SIZE = 1000; // 1 km tiles

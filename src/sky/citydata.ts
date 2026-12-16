@@ -149,6 +149,34 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, 
       const lm = index.landmarks[l];
       if (lm.kind === "connaught" || lm.kind === "stadium") continue; // open courtyard/field at center
       const ly = y - lmBase[l];
+      if (lm.kind === "frame") {
+        // Dubai Frame: two legs, the bridge on top and the low gallery at the
+        // foot, with the picture opening between them free to fly through
+        if (ly >= lm.height) continue;
+        const c = Math.cos(lm.yaw ?? 0);
+        const s = Math.sin(lm.yaw ?? 0);
+        const dx = x - lm.x;
+        const dz = z - lm.z;
+        const u = Math.abs(dx * c - dz * s);
+        const w = Math.abs(dx * s + dz * c);
+        const half = lm.radius;
+        if (w <= 8.5 && u <= half && (ly < 9 || ly > lm.height - 11.5 || u >= half - 10)) return true;
+        continue;
+      }
+      if (lm.kind === "twin") {
+        // Emirates Towers: a tower either side, the low Boulevard between them
+        if (ly >= lm.height) continue;
+        const c = Math.cos(lm.yaw ?? 0);
+        const s = Math.sin(lm.yaw ?? 0);
+        const dx = x - lm.x;
+        const dz = z - lm.z;
+        const u = dx * c - dz * s;
+        const w = dx * s + dz * c;
+        const r = lm.radius * 0.5;
+        if ((Math.abs(u) - lm.radius) ** 2 + w * w <= r * r) return true;
+        if (ly < 11 && Math.abs(u) <= lm.radius && Math.abs(w) <= 20) return true;
+        continue;
+      }
       if (ly < lm.height) {
         const dx = x - lm.x;
         const dz = z - lm.z;

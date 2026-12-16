@@ -438,6 +438,15 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled: S
       add(new THREE.BoxGeometry(r * 0.95, h * 0.48, r * 0.95).translate(0, 6 + h * 0.24, 0), 0xc85c42);
       add(new THREE.CylinderGeometry(r * 0.24, r * 0.25, h * 0.18, 14).translate(0, 6 + h * 0.54, 0), 0xd89668);
       add(new THREE.SphereGeometry(r * 0.25, 16, 12).scale(1, 1.15, 1).translate(0, 6 + h * 0.72, 0), 0xfbf9f4);
+    } else if (lm.kind === "frame") {
+      // Dubai Frame: two legs, a bridge across the top and a low gallery at the foot
+      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(9, h, 15).translate(sx * (r - 4.5), h / 2, 0));
+      add(new THREE.BoxGeometry(r * 2, 10.5, 15).translate(0, h - 5.25, 0));
+      add(new THREE.BoxGeometry(r * 2, 8, 15).translate(0, 4, 0));
+    } else if (lm.kind === "twin") {
+      // Emirates Towers: two triangular towers and the Boulevard between them
+      for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(r * 0.08, r * 0.5, h, 3).translate(sx * r, h / 2, 0));
+      add(new THREE.BoxGeometry(r * 2, 10, 30).translate(0, 5, 0));
     } else {
       // Landmark Spire Tower
       add(new THREE.BoxGeometry(r * 1.3, h * 0.55, r * 1.3).translate(0, h * 0.275, 0), lm.color);
@@ -448,7 +457,7 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled: S
     const merged = modelled?.has(lm.name) ? null : mergeGeometries(parts, false);
     parts.forEach((g) => g.dispose());
     if (!merged) {
-      if (modelled?.has(lm.name) && h >= 95) addBeacon(lm, h);
+      if (modelled?.has(lm.name) && h >= 95 && lm.kind !== "frame" && lm.kind !== "twin") addBeacon(lm, h);
       continue;
     }
     keep(merged);
@@ -486,7 +495,7 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled: S
     if (lm.yaw) mesh.rotation.y = lm.yaw;
     group.add(mesh);
 
-    if (h >= 95) addBeacon(lm, h);
+    if (h >= 95 && lm.kind !== "frame" && lm.kind !== "twin") addBeacon(lm, h);
   }
 
   return { group, beacons, dispose: () => disposables.forEach((d) => d.dispose()) };
@@ -1744,30 +1753,42 @@ export async function buildWorld(
       g.add(decks);
     }
     if (data.trees && data.trees.length >= 5 && quality > 0) {
-      const count = data.trees.length / 5;
-      const crowns = track(new THREE.InstancedMesh(data.lod === 0 ? treeProto.crown : treeProto.midCrown, treeProto.crownMat, count));
-      const trunks = track(new THREE.InstancedMesh(treeProto.trunk, treeProto.trunkMat, count));
-      for (let i = 0; i < count; i++) {
-        const x = data.trees[i * 5];
-        const z = data.trees[i * 5 + 1];
-        const s = data.trees[i * 5 + 2];
-        const yaw = data.trees[i * 5 + 3];
-        const cIdx = data.trees[i * 5 + 4] | 0;
-        tmpPos.set(x, city.groundAt(x, z) + 0.45, z);
-        tmpQuat.setFromAxisAngle(tmpAxis, yaw);
-        tmpScale.set(s, s * 1.05, s);
-        tmpMat.compose(tmpPos, tmpQuat, tmpScale);
-        crowns.setMatrixAt(i, tmpMat);
-        trunks.setMatrixAt(i, tmpMat);
-        crowns.setColorAt(i, tmpColor.setHex(treeProto.palette[cIdx % treeProto.palette.length]));
+      // no trees on a stadium's field or in its stands
+      const fields = city.landmarks.filter((lm) => lm.kind === "stadium");
+      const spots: number[] = [];
+      for (let i = 0; i < data.trees.length; i += 5) {
+        const x = data.trees[i];
+        const z = data.trees[i + 1];
+        if (fields.some((lm) => Math.hypot(x - lm.x, z - lm.z) < lm.radius + 4)) continue;
+        for (let k = 0; k < 5; k++) spots.push(data.trees[i + k]);
       }
-      crowns.instanceMatrix.needsUpdate = true;
-      trunks.instanceMatrix.needsUpdate = true;
-      if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-      crowns.computeBoundingSphere();
-      trunks.computeBoundingSphere();
-      crowns.castShadow = true;
-      g.add(crowns, trunks);
+      const trees = spots.length === data.trees.length ? data.trees : new Float32Array(spots);
+      const count = trees.length / 5;
+      if (count > 0) {
+        const crowns = track(new THREE.InstancedMesh(data.lod === 0 ? treeProto.crown : treeProto.midCrown, treeProto.crownMat, count));
+        const trunks = track(new THREE.InstancedMesh(treeProto.trunk, treeProto.trunkMat, count));
+        for (let i = 0; i < count; i++) {
+          const x = trees[i * 5];
+          const z = trees[i * 5 + 1];
+          const s = trees[i * 5 + 2];
+          const yaw = trees[i * 5 + 3];
+          const cIdx = trees[i * 5 + 4] | 0;
+          tmpPos.set(x, city.groundAt(x, z) + 0.45, z);
+          tmpQuat.setFromAxisAngle(tmpAxis, yaw);
+          tmpScale.set(s, s * 1.05, s);
+          tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+          crowns.setMatrixAt(i, tmpMat);
+          trunks.setMatrixAt(i, tmpMat);
+          crowns.setColorAt(i, tmpColor.setHex(treeProto.palette[cIdx % treeProto.palette.length]));
+        }
+        crowns.instanceMatrix.needsUpdate = true;
+        trunks.instanceMatrix.needsUpdate = true;
+        if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+        crowns.computeBoundingSphere();
+        trunks.computeBoundingSphere();
+        crowns.castShadow = true;
+        g.add(crowns, trunks);
+      }
     }
     if (data.lights && data.lights.length >= 4) {
       const n = data.lights.length / 4;

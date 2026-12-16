@@ -20,6 +20,7 @@ const kx = Math.cos((lat0 * Math.PI) / 180) * 111320;
 const kz = 110540;
 
 const clear: { x: number; z: number; r: number }[] = [];
+const lower: { x: number; z: number; r: number; h: number }[] = [];
 for (const lm of spec.landmarks) {
   const x = Math.round((lm.lon - lon0) * kx);
   const z = Math.round(-(lm.lat - lat0) * kz);
@@ -30,6 +31,7 @@ for (const lm of spec.landmarks) {
   else index.landmarks.push({ name: lm.name, x, z, height: lm.height, radius: lm.radius, kind: lm.kind, color: lm.color, yaw: lm.yaw });
   if (lm.clearFootprint !== false) clear.push({ x, z, r: lm.clearRadius ?? lm.radius * 0.85 });
   for (const [la, lo, r] of lm.clearAlso ?? []) clear.push({ x: Math.round((lo - lon0) * kx), z: Math.round(-(la - lat0) * kz), r });
+  for (const [la, lo, r, h] of lm.lowerAlso ?? []) lower.push({ x: Math.round((lo - lon0) * kx), z: Math.round(-(la - lat0) * kz), r, h });
 }
 
 const allBuildings: FlightBuilding[] = index.landmarks.map((l: { x: number; z: number; radius: number; height: number }) => ({
@@ -42,10 +44,12 @@ const allBuildings: FlightBuilding[] = index.landmarks.map((l: { x: number; z: n
 const water: number[][] = [];
 const islands: number[][] = [];
 let removed = 0;
+let lowered = 0;
 for (const f of readdirSync(dir)) {
   if (!/^t_-?\d+_-?\d+\.bin$/.test(f)) continue;
   const buf = readFileSync(join(dir, f));
   const tile = decodeTile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const before = lowered;
   const keep = tile.buildings.filter((b) => {
     let cx = 0;
     let cz = 0;
@@ -56,12 +60,17 @@ for (const f of readdirSync(dir)) {
     }
     cx /= k;
     cz /= k;
+    const low = lower.find((c) => Math.hypot(cx - c.x, cz - c.z) < c.r);
+    if (low && b.height > low.h) {
+      b.height = low.h;
+      lowered++;
+    }
     return !clear.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r);
   });
   for (const b of keep) allBuildings.push({ h: b.height, x0: b.bbox[0], z0: b.bbox[1], x1: b.bbox[2], z1: b.bbox[3] });
   for (const wr of tile.water) water.push(Array.from(wr));
   for (const ir of tile.islands) islands.push(Array.from(ir));
-  if (keep.length === tile.buildings.length) continue;
+  if (keep.length === tile.buildings.length && lowered === before) continue;
   removed += tile.buildings.length - keep.length;
   const arr = (a: Float32Array) => Array.from(a);
   const out = encodeTile({
@@ -95,4 +104,4 @@ index.thermals = thermals;
 index.legs = legs;
 index.obstacles = planObstacles(allBuildings);
 writeFileSync(join(dir, "index.json"), JSON.stringify(index));
-console.log(`${id}: landmarks placed, ${removed} footprints cleared, ${thermals.length} thermals over ${legs.length} legs`);
+console.log(`${id}: landmarks placed, ${removed} footprints cleared, ${lowered} lowered, ${thermals.length} thermals over ${legs.length} legs`);
