@@ -42,10 +42,14 @@ interface LandmarkSpec {
   kind: LandmarkKind;
   color: number;
   yaw?: number;
+  /** Half depth of a long "block" landmark; radius is then its half length. */
+  depth?: number;
   /** Keep underlying OSM buildings (e.g. around Connaught Place / Stadium) if false */
   clearFootprint?: boolean;
   /** Clear OSM footprints this far from the centre, when the model spans more than its radius. */
   clearRadius?: number;
+  /** Clear only footprints up to this height (taller ones under the model stay as they are). */
+  clearMaxHeight?: number;
   /** Other footprints to clear, by a point inside them: [lat, lon, radius in metres]. */
   clearAlso?: [number, number, number][];
   /** Footprints nearby with no height in the data that the size-based guess makes far too tall,
@@ -90,7 +94,8 @@ export const SPECS: Spec[] = [
       { name: "Burj Al Arab", lat: 25.1412, lon: 55.1852, height: 321, radius: 42, kind: "sail", color: 0xf8f6f0, yaw: 0.6 },
       { name: "Ain Dubai", lat: 25.08, lon: 55.1238, height: 250, radius: 36, kind: "wheel", color: 0xf5f5f2, yaw: 0.7, clearRadius: 60 },
       { name: "Cayan Tower", lat: 25.0869, lon: 55.1453, height: 306, radius: 24, kind: "twist", color: 0xc5d6e6 },
-      { name: "Princess Tower", lat: 25.08837, lon: 55.14942, height: 413, radius: 25, kind: "spire", color: 0xd0e0ee, clearRadius: 30 },
+      // on its own outline in the map data (it stood 280 m east of it before, beside the real tower's plain box)
+      { name: "Princess Tower", lat: 25.088646, lon: 55.146772, height: 413, radius: 25, kind: "spire", color: 0xd0e0ee, clearRadius: 20 },
       { name: "Atlantis The Palm", lat: 25.1304, lon: 55.1171, height: 98, radius: 75, kind: "atlantis", color: 0xe8b49a, yaw: -0.75 },
       { name: "Museum of the Future", lat: 25.2032, lon: 55.2815, height: 78, radius: 44, kind: "torus", color: 0xdde5ec, yaw: 0.5 },
       { name: "JW Marriott Marquis", lat: 25.1857, lon: 55.258, height: 355, radius: 26, kind: "spire", color: 0xaec4d8, clearRadius: 60 },
@@ -100,6 +105,14 @@ export const SPECS: Spec[] = [
         lowerAlso: [[25.234324, 55.299990, 30, 12]] }, // the round park building beside it came out 51 m tall; Zabeel Park is low
       // the two towers and the Boulevard between them; the complex's other outlines carry the towers' heights by mistake
       { name: "Emirates Towers", lat: 25.2176, lon: 55.283, height: 355, radius: 63, kind: "twin", color: 0xc8ccd0, clearRadius: 150 },
+      // Dubai Marina's crowned towers, each on its own outline in the map data (scripts/blender/dubai-footprints.json)
+      { name: "Marina 101", lat: 25.089024, lon: 55.148609, height: 425, radius: 26, kind: "spire", color: 0xc8d2da, clearRadius: 20 },
+      { name: "23 Marina", lat: 25.089707, lon: 55.150726, height: 393, radius: 26, kind: "spire", color: 0xc8d2da, clearRadius: 20 },
+      { name: "Elite Residence", lat: 25.089519, lon: 55.147896, height: 381, radius: 22, kind: "spire", color: 0x9fb6cc, clearRadius: 20 },
+      { name: "The Marina Torch", lat: 25.087962, lon: 55.147436, height: 352, radius: 24, kind: "spire", color: 0xb89f86, clearRadius: 20 },
+      // Downtown: the origin is the tower at the east end of the hotel's outline; the second clear takes the podium
+      { name: "Address Downtown", lat: 25.194002, lon: 55.279096, height: 306, radius: 30, kind: "spire", color: 0xc8d2da, clearRadius: 12,
+        clearAlso: [[25.194288, 55.278609, 25]] },
     ],
   },
   {
@@ -115,7 +128,9 @@ export const SPECS: Spec[] = [
       { name: "Karnataka High Court", lat: 12.9776, lon: 77.5928, height: 24, radius: 58, kind: "highcourt", color: 0xb83b2b, yaw: 0.35 },
       { name: "Chinnaswamy Stadium", lat: 12.9788, lon: 77.5996, height: 34, radius: 106, kind: "stadium", color: 0xf2efe9, clearRadius: 108 },
       { name: "UB City", lat: 12.971862, lon: 77.595687, height: 123, radius: 25, kind: "spire", color: 0xdccbb2, clearRadius: 20 }, // UB Tower, on its own outline
-      { name: "Public Utility Building", lat: 12.9746, lon: 77.6119, height: 106, radius: 24, kind: "spire", color: 0xc2ccd4 },
+      // (The Public Utility Building is left to the map data: its own 106 m outline stands at
+      // 12.97417, 77.60982, where it really is; a stand-in tower 230 m east of it was removed.)
+      { name: "St Mark's Cathedral", lat: 12.976035, lon: 77.600361, height: 24, radius: 26, kind: "highcourt", color: 0xd6d1c6, clearRadius: 12 },
       // placed and sized from their footprints in the map data (scripts/blender/india_landmarks.py)
       { name: "Bangalore Palace", lat: 12.998585, lon: 77.591983, height: 26, radius: 48, kind: "highcourt", color: 0xb7ab95, yaw: -0.7, clearRadius: 50 },
       { name: "St Mary's Basilica", lat: 12.984409, lon: 77.604226, height: 49, radius: 20, kind: "spire", color: 0xd6d1c6, yaw: -0.13, clearRadius: 22 },
@@ -134,7 +149,13 @@ export const SPECS: Spec[] = [
       { name: "Rashtrapati Bhavan", lat: 28.6143, lon: 77.1994, height: 58, radius: 95, kind: "rashtrapati", color: 0xc97b53, clearRadius: 110 },
       { name: "Parliament House", lat: 28.6172, lon: 77.2082, height: 30, radius: 82, kind: "parliament", color: 0xd8a878, clearRadius: 92 },
       { name: "New Parliament House", lat: 28.617091, lon: 77.209969, height: 40, radius: 80, kind: "parliament", color: 0xd8a878, clearRadius: 70 },
-      { name: "Connaught Place", lat: 28.6315, lon: 77.2197, height: 22, radius: 165, kind: "connaught", color: 0xf5f2ea, clearFootprint: false },
+      // The Secretariat (1931): the model's origin is its dome; the plan is the map outline
+      { name: "North Block", lat: 28.615174, lon: 77.205782, height: 60, radius: 178, depth: 70, kind: "block", color: 0xd2ab7d, clearRadius: 60 },
+      { name: "South Block", lat: 28.612921, lon: 77.205661, height: 60, radius: 182, depth: 70, kind: "block", color: 0xd2ab7d, clearRadius: 60 },
+      // Connaught Place: centred on Central Park as the map's own rings of blocks have it
+      // (it stood 130 m south before). The model is every block up to 25 m from the map
+      // data; taller buildings among them stay as the map has them.
+      { name: "Connaught Place", lat: 28.63267, lon: 77.21984, height: 63, radius: 318, depth: 145, kind: "connaught", color: 0xf5f2ea, clearRadius: 318, clearMaxHeight: 25 },
       { name: "Jama Masjid", lat: 28.6507, lon: 77.2334, height: 44, radius: 55, kind: "mosque", color: 0xc45c44, clearRadius: 75 },
       // the model's origin is the Lahori Gate; its walls, gates and palaces replace their outlines in the map data
       { name: "Red Fort", lat: 28.655897, lon: 77.238723, height: 33, radius: 30, kind: "redfort", color: 0xb54434, clearRadius: 8,
@@ -750,16 +771,17 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
       kind: lm.kind,
       color: lm.color,
       yaw: lm.yaw,
+      depth: lm.depth,
     };
   });
   const clearLandmarks = spec.landmarks
     .map((lm, i) => ({ lm, local: landmarks[i] }))
     .filter(({ lm }) => lm.clearFootprint !== false)
     .flatMap(({ lm, local: l }) => [
-      { x: l.x, z: l.z, clear: lm.clearRadius ?? l.radius * 0.85 },
+      { x: l.x, z: l.z, clear: lm.clearRadius ?? l.radius * 0.85, maxH: lm.clearMaxHeight ?? Infinity },
       ...(lm.clearAlso ?? []).map(([lat, lon, r]) => {
         const [x, z] = local({ lat, lon });
-        return { x, z, clear: r };
+        return { x, z, clear: r, maxH: Infinity };
       }),
     ]);
   const lowerFootprints = spec.landmarks.flatMap((lm) =>
@@ -888,7 +910,7 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
         cx /= ring.length; cz /= ring.length;
         if (!inCity(cx, cz)) continue;
         // Skip generic OSM footprints directly under a procedural hero landmark so they don't z-fight
-        if (clearLandmarks.some((lm) => Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
+        if (clearLandmarks.some((lm) => lm.maxH === Infinity && Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
 
         const r = hash(String(g[0].lat) + String(g[0].lon));
         const tagged = taggedHeight(t);
@@ -912,6 +934,7 @@ function build(spec: Spec, dir: string, options: { postcardsOnly?: boolean } = {
         }
         const low = lowerFootprints.find((f) => Math.hypot(cx - f.x, cz - f.z) < f.r);
         const h = Math.round(Math.min(500, low && !(tagged > 2) ? low.h : raw));
+        if (clearLandmarks.some((lm) => h <= lm.maxH && Math.hypot(cx - lm.x, cz - lm.z) < lm.clear)) continue;
         tallest = Math.max(tallest, h);
         const style = spec.style(h, a, t, r);
         const roofType = h > 55 ? 1 : 0; // parapet/stepped roof on towers

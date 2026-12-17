@@ -19,7 +19,7 @@ const [lat0, lon0] = (index.origin as [number, number] | undefined) ?? [(s + n) 
 const kx = Math.cos((lat0 * Math.PI) / 180) * 111320;
 const kz = 110540;
 
-const clear: { x: number; z: number; r: number }[] = [];
+const clear: { x: number; z: number; r: number; maxH?: number }[] = [];
 const lower: { x: number; z: number; r: number; h: number }[] = [];
 for (const lm of spec.landmarks) {
   const x = Math.round((lm.lon - lon0) * kx);
@@ -27,9 +27,9 @@ for (const lm of spec.landmarks) {
   const half0 = index.half as [number, number];
   if (Math.abs(x) > half0[0] - lm.radius || Math.abs(z) > half0[1] - lm.radius) continue; // not on this map yet
   const entry = index.landmarks.find((l: { name: string }) => l.name === lm.name);
-  if (entry) Object.assign(entry, { x, z, radius: lm.radius, height: lm.height, kind: lm.kind, color: lm.color, yaw: lm.yaw });
-  else index.landmarks.push({ name: lm.name, x, z, height: lm.height, radius: lm.radius, kind: lm.kind, color: lm.color, yaw: lm.yaw });
-  if (lm.clearFootprint !== false) clear.push({ x, z, r: lm.clearRadius ?? lm.radius * 0.85 });
+  if (entry) Object.assign(entry, { x, z, radius: lm.radius, height: lm.height, kind: lm.kind, color: lm.color, yaw: lm.yaw, depth: lm.depth });
+  else index.landmarks.push({ name: lm.name, x, z, height: lm.height, radius: lm.radius, kind: lm.kind, color: lm.color, yaw: lm.yaw, depth: lm.depth });
+  if (lm.clearFootprint !== false) clear.push({ x, z, r: lm.clearRadius ?? lm.radius * 0.85, maxH: lm.clearMaxHeight });
   for (const [la, lo, r] of lm.clearAlso ?? []) clear.push({ x: Math.round((lo - lon0) * kx), z: Math.round(-(la - lat0) * kz), r });
   for (const [la, lo, r, h] of lm.lowerAlso ?? []) lower.push({ x: Math.round((lo - lon0) * kx), z: Math.round(-(la - lat0) * kz), r, h });
 }
@@ -65,7 +65,7 @@ for (const f of readdirSync(dir)) {
       b.height = low.h;
       lowered++;
     }
-    return !clear.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r);
+    return !clear.some((c) => b.height <= (c.maxH ?? Infinity) && Math.hypot(cx - c.x, cz - c.z) < c.r);
   });
   for (const b of keep) allBuildings.push({ h: b.height, x0: b.bbox[0], z0: b.bbox[1], x1: b.bbox[2], z1: b.bbox[3] });
   for (const wr of tile.water) water.push(Array.from(wr));

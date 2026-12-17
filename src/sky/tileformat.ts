@@ -23,7 +23,8 @@ export type LandmarkKind =
   | "redfort"
   | "tomb"
   | "frame"
-  | "twin";
+  | "twin"
+  | "block";
 
 export const TILE_MAGIC = 0x534b5931; // "SKY1"
 export const TILE_SIZE = 1000; // 1 km tiles
@@ -38,6 +39,8 @@ export interface CityLandmark {
   kind: LandmarkKind;
   color: number;
   yaw?: number;
+  /** Half depth of a long "block" landmark (radius is its half length along x). */
+  depth?: number;
 }
 
 export interface CityIndex {

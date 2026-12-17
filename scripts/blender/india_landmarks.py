@@ -67,6 +67,7 @@ D.MATS.update({
     "roof_white": 0xeceeee,  # its cantilevered stand roofs
     "solar": 0x2b3850,       # and the solar panels on them
     "led": 0xf2f2f2,
+    "cp_shade": 0x77716a,    # Connaught Place's shaded colonnade, seen past its columns
 })
 D.FACADE.update({"frame_glass": (0.3, 1.5, 4.0), "et_glass": (0.45, 1.8, 4.2)})
 
@@ -1377,12 +1378,338 @@ def emirates_towers():
     return b.finish()
 
 
+
+# ---------- Real outlines saved from the map data (scripts/footprints.ts) ----------
+import json as _json
+_FP_CACHE = {}
+
+
+def outline(name, k=1.0, i=0):
+    """The building's outline from the map data, in metres about its centroid,
+    wound counter-clockwise seen from above, scaled by k toward the centre."""
+    if CITY not in _FP_CACHE:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{CITY}-footprints.json")
+        _FP_CACHE[CITY] = _json.load(open(path)) if os.path.exists(path) else {}
+    ring = [tuple(p) for p in _FP_CACHE[CITY][name]["outlines"][i]["ring"]]
+    area = sum(ring[j][0] * ring[(j + 1) % len(ring)][1] - ring[(j + 1) % len(ring)][0] * ring[j][1] for j in range(len(ring)))
+    if area > 0:
+        ring = ring[::-1]
+    return [(x * k, z * k) for x, z in ring]
+
+
+def scaled(plan, k):
+    return [(x * k, z * k) for x, z in plan]
+
+
+def corner_piers(b, plan, y0, y1, r, mat, k1=1.0):
+    for x, z in plan:
+        b.tube((x, y0, z), (x * k1, y1, z * k1), r, r, 4, mat, caps=False)
+
+
+def marina_101():
+    """Marina 101 (2017), 425 m to its tip, top floor 371 m: the tallest tower in
+    Dubai Marina. A square plan set diagonally on its plot, silver glass between
+    light piers that run up each corner, closed by an open crown that draws the
+    four corners in to a short mast."""
+    b = IB("Marina 101")
+    foot = outline("Marina 101")
+    b.prism(foot, 0, 14, "paving")
+    shaft = scaled(foot, 0.74)
+    b.prism(shaft, 14, 362, "et_glass", "white", rows=24)
+    corner_piers(b, scaled(foot, 0.76), 14, 362, 1.4, "white")
+    b.prism(scaled(foot, 0.66), 362, 371, "white")
+    b.loft([(scaled(foot, 0.67), 366), (scaled(foot, 0.67), 368)], "led", False)
+    # the crown: four corner ribs leaning in to a ring, glass between
+    top = scaled(foot, 0.3)
+    for (x0, z0), (x1, z1) in zip(scaled(foot, 0.66), top):
+        b.tube((x0, 371, z0), (x1, 404, z1), 1.6, 1.0, 6, "white")
+    b.loft([(scaled(foot, 0.62), 371), (scaled(foot, 0.3), 404)], "et_glass", True, False, "white")
+    b.loft([(scaled(foot, 0.32), 403), (scaled(foot, 0.32), 405)], "led", False)
+    b.tube((0, 404, 0), (0, 425, 0), 2.2, 0.35, 8, "bk_steel")
+    b.parts.append(["cyl", 0, 0, 22, 0, 425])
+    return b.finish()
+
+
+def marina_23():
+    """23 Marina (2012), 392.8 m: the residential tower with a private pool on
+    every duplex. Grey glass in a white grid up to its top floor at 313 m, then a
+    tall ribbed crown, a pointed dome held by four corner turrets, to its finial."""
+    b = IB("23 Marina")
+    foot = outline("23 Marina")
+    b.prism(foot, 0, 12, "paving")
+    b.prism(scaled(foot, 0.82), 12, 313, "et_glass", "white", rows=22)
+    corner_piers(b, scaled(foot, 0.84), 12, 313, 1.3, "white")
+    b.prism(scaled(foot, 0.86), 313, 318, "white")
+    b.loft([(scaled(foot, 0.87), 315), (scaled(foot, 0.87), 317)], "led", False)
+    # four turrets at the corners of the crown (the outline's sharpest corners)
+    pl = scaled(foot, 0.62)
+    cs = sorted(pl, key=lambda p: -(p[0] ** 2 + p[1] ** 2))[:4]
+    for x, z in cs:
+        b.lathe(x, z, [(3.0, 318), (3.0, 342), (2.2, 346), (0.0, 352)], 8, "white")
+    # the ribbed pointed dome
+    r = 17.0
+    prof = []
+    for i in range(9):
+        a = (math.pi / 2) * i / 8
+        prof.append((r * math.cos(a) ** 0.85, 318 + 52 * math.sin(a) ** 1.35))
+    star = [((1.0 if s % 2 == 0 else 0.9) * math.cos(TAU * s / 16), (1.0 if s % 2 == 0 else 0.9) * math.sin(TAU * s / 16)) for s in range(16)]
+    b.lathe(0, 0, prof, 16, "white", plan=star, cap=False)
+    b.lathe(0, 0, [(1.8, 369), (1.2, 376), (0.25, 392.8)], 8, "bk_steel")
+    b.parts.append(["cyl", 0, 0, 24, 0, 392.8])
+    return b.finish()
+
+
+def elite_residence():
+    """Elite Residence (2012), 380.5 m: blue glass held by white piers, its top
+    stepping in twice to a crown of four arches that carry a gilded sphere and
+    its spike."""
+    b = IB("Elite Residence")
+    foot = outline("Elite Residence")
+    b.prism(foot, 0, 10, "paving")
+    b.prism(scaled(foot, 0.86), 10, 318, "glass_blue", "stone", rows=22)
+    corner_piers(b, scaled(foot, 0.88), 10, 318, 1.2, "stone")
+    b.prism(scaled(foot, 0.72), 318, 336, "glass_blue", "stone", rows=2)
+    b.prism(scaled(foot, 0.56), 336, 346, "stone")
+    b.loft([(scaled(foot, 0.57), 341), (scaled(foot, 0.57), 343)], "led", False)
+    pl = scaled(foot, 0.46)
+    for x, z in pl:  # four legs rising to meet under the sphere
+        b.tube((x, 346, z), (x * 0.25, 362, z * 0.25), 1.5, 1.0, 6, "stone")
+    b.ellipsoid((0, 364, 0), (7.5, 7.5, 7.5), "gold", 14, 8)
+    b.tube((0, 370, 0), (0, 380.5, 0), 1.0, 0.2, 8, "gold")
+    b.parts.append(["cyl", 0, 0, 22, 0, 380.5])
+    return b.finish()
+
+
+def marina_torch():
+    """The Marina Torch (2011), 352 m to its spire, top floor 300 m: a square
+    tower of warm bronze glass whose top flares out like the head of a torch and
+    lights up at night, under a tall spire."""
+    b = IB("The Marina Torch")
+    foot = outline("The Marina Torch")
+    b.prism(foot, 0, 10, "paving")
+    b.prism(scaled(foot, 0.7), 10, 292, "glass_bronze", "stone", rows=22)
+    corner_piers(b, scaled(foot, 0.71), 10, 292, 1.2, "stone")
+    # the torch head: the plan opens out, a band of light, then an open crown
+    b.loft([(scaled(foot, 0.7), 292), (scaled(foot, 0.8), 304), (scaled(foot, 0.8), 310)], "glass_bronze", True, False, "stone")
+    b.loft([(scaled(foot, 0.81), 304), (scaled(foot, 0.81), 309)], "led", False)
+    for (x, z) in scaled(foot, 0.78):
+        b.tube((x, 310, z), (x * 0.45, 328, z * 0.45), 1.3, 0.9, 6, "stone")
+    b.loft([(scaled(foot, 0.47), 326), (scaled(foot, 0.47), 329)], "led", False)
+    b.tube((0, 310, 0), (0, 352, 0), 2.0, 0.3, 8, "bk_steel")
+    b.parts.append(["cyl", 0, 0, 22, 0, 352])
+    return b.finish()
+
+
+
+def address_downtown():
+    """The Address Downtown (2008), 306 m, on the Burj Lake beside the Burj
+    Khalifa. Its outline in the map data is the hotel's low podium running west
+    with the tower's curved plan at its east end; the tower rises in glass with
+    pale stone fins and its top is cut back in a long slope to a blade-like
+    crown. The model's origin is the tower (ADDRESS_TOWER from the outline), so
+    the game's collider stands on the tower, not the podium."""
+    b = IB("Address Downtown")
+    raw = [tuple(p) for p in outline("Address Downtown")]
+    full = [tuple(p) for p in _FP_CACHE[CITY]["Address Downtown"]["outlines"][0]["ring"]]
+    lobe = full[8:28]
+    cx = sum(p[0] for p in lobe) / len(lobe)
+    cz = sum(p[1] for p in lobe) / len(lobe)
+    foot = [(x - cx, z - cz) for x, z in raw]
+    lobe = [(x - cx, z - cz) for x, z in lobe]
+    area = sum(lobe[j][0] * lobe[(j + 1) % len(lobe)][1] - lobe[(j + 1) % len(lobe)][0] * lobe[j][1] for j in range(len(lobe)))
+    if area > 0:
+        lobe = lobe[::-1]
+    b.prism(foot, 0, 22, "stone", "paving")
+    inset = [(x * 0.9, z * 0.9) for x, z in lobe]
+    b.prism(inset, 22, 236, "et_glass", "stone", rows=18)
+    # the sloped top: each level pulls the plan in toward its far (east) edge
+    far = max(inset, key=lambda p: p[0])
+    rings = []
+    for k, y in [(1.0, 236), (0.78, 256), (0.55, 274), (0.33, 290), (0.14, 300)]:
+        rings.append(([(far[0] + (x - far[0]) * k, far[1] + (z - far[1]) * k) for x, z in inset], y))
+    b.loft(rings, "et_glass", True, False, "stone")
+    b.tube((far[0] - 2, 300, far[1]), (far[0] - 2, 306, far[1]), 1.6, 0.3, 6, "stone")
+    b.loft([([(x * 0.91, z * 0.91) for x, z in lobe], 233), ([(x * 0.91, z * 0.91) for x, z in lobe], 235)], "led", False)
+    b.parts.append(["cyl", 0, 0, 30, 0, 306])
+    print("Address Downtown tower offset from outline centroid (x east, z south):", round(cx, 2), round(cz, 2))
+    return b.finish()
+
+
+def secretariat(name, dome_x):
+    """North and South Block (1931), Herbert Baker's Secretariat on Raisina Hill:
+    four storeys, red Dholpur sandstone at the ground floor and buff above, round
+    open courts, and a central dome on a tower 60 m to its top (the map data's
+    height). The plan is the map outline."""
+    b = IB(name)
+    plan = [(x - dome_x, z) for x, z in outline(name)]  # origin at the dome
+    dome_x = 0.0
+    b.prism(plan, -0.2, 8.0, "redstone", top="buffstone")
+    b.prism(scaled(plan, 1.006), 8.0, 8.8, "buffstone")
+    b.prism(plan, 8.8, 23.0, "rb_windows", rows=3)
+    b.prism(scaled(plan, 1.01), 23.0, 23.6, "buffstone")  # the chhajja
+    b.prism(scaled(plan, 0.997), 23.6, 25.0, "buffstone")
+    # the central tower, its colonnaded drum and the dome
+    w = 13.0
+    b.box(dome_x - w, dome_x + w, 25.0, 37.0, -w, w, "buffstone")
+    b.box(dome_x - w - 0.8, dome_x + w + 0.8, 37.0, 37.8, -w - 0.8, w + 0.8, "buffstone")
+    b.lathe(dome_x, 0, [(10.6, 37.8), (10.6, 44.5)], 32, "buffstone", cap=False)
+    for i in range(16):
+        a = TAU * i / 16
+        b.lathe(dome_x + 11.6 * math.cos(a), 11.6 * math.sin(a), [(0.55, 37.8), (0.5, 44.0)], 8, "buffstone")
+    b.lathe(dome_x, 0, [(12.4, 44.0), (12.4, 45.0), (10.6, 45.2)], 32, "buffstone", cap=False)
+    b.dome(dome_x, 45.2, 0, 10.6, 10.4, "buffstone", seg=32, rows=10)
+    b.lathe(dome_x, 0, [(1.6, 55.4), (1.6, 57.6), (0.0, 58.4)], 10, "buffstone")
+    b.lathe(dome_x, 0, [(0.12, 58.4), (0.12, 60.0)], 6, "gold")
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.chhatri(dome_x + sx * (w - 2.6), 37.8, sz * (w - 2.6), 2.4, 6.5, "buffstone", "buffstone", posts=6)
+    return b.finish()
+
+
+def north_block():
+    return secretariat("North Block", -25.0)
+
+
+def south_block():
+    return secretariat("South Block", -24.0)
+
+
+def offset_ring(ring, d):
+    """The ring moved d metres outward (negative: inward) along each corner's bisector.
+    The ring has positive area in x/z (the map's own winding)."""
+    n = len(ring)
+    out = []
+    for i in range(n):
+        (ax, az), (bx, bz), (cx, cz) = ring[i - 1], ring[i], ring[(i + 1) % n]
+        e1 = (bx - ax, bz - az)
+        e2 = (cx - bx, cz - bz)
+        l1 = math.hypot(*e1) or 1.0
+        l2 = math.hypot(*e2) or 1.0
+        # outward normals of a counter-clockwise ring (seen from above, x east, z south)
+        n1 = (e1[1] / l1, -e1[0] / l1)
+        n2 = (e2[1] / l2, -e2[0] / l2)
+        mx, mz = n1[0] + n2[0], n1[1] + n2[1]
+        ml = math.hypot(mx, mz)
+        if ml < 1e-6:
+            out.append((bx + n1[0] * d, bz + n1[1] * d))
+            continue
+        k = d * min(1.6, 2.0 / ml) / ml  # miter, limited at sharp corners
+        out.append((bx + mx * k, bz + mz * k))
+    return out
+
+
+def self_crossing(r):
+    """True if any two edges of the ring cross (an inset that folded over itself)."""
+    n = len(r)
+    def cross(p, q, a, b):
+        d = lambda u, v, w: (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+        return d(p, q, a) * d(p, q, b) < 0 and d(a, b, p) * d(a, b, q) < 0
+    for i in range(n):
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            if cross(r[i], r[(i + 1) % n], r[j], r[(j + 1) % n]):
+                return True
+    return False
+
+
+def simplify_ring(r, tol=0.8):
+    """Drops corners that bend the outline by less than tol metres (Douglas-Peucker on a closed ring)."""
+    def dp(pts):
+        if len(pts) < 3:
+            return pts
+        (ax, az), (bx, bz) = pts[0], pts[-1]
+        L = math.hypot(bx - ax, bz - az) or 1e-9
+        best, bi = 0.0, 0
+        for i in range(1, len(pts) - 1):
+            d = abs((bx - ax) * (az - pts[i][1]) - (ax - pts[i][0]) * (bz - az)) / L
+            if d > best:
+                best, bi = d, i
+        if best <= tol:
+            return [pts[0], pts[-1]]
+        return dp(pts[: bi + 1])[:-1] + dp(pts[bi:])
+    far = max(range(len(r)), key=lambda i: (r[i][0] - r[0][0]) ** 2 + (r[i][1] - r[0][1]) ** 2)
+    out = dp(r[: far + 1])[:-1] + dp(r[far:] + [r[0]])[:-1]
+    return out if len(out) >= 3 else r
+
+
+def ring_area(r):
+    return sum(r[j][0] * r[(j + 1) % len(r)][1] - r[(j + 1) % len(r)][0] * r[j][1] for j in range(len(r))) / 2
+
+
+def connaught_place():
+    """Connaught Place (1933): two rings of two-storey white blocks round Central
+    Park, with an open colonnade on the ground floor. Each block is its outline
+    and height from the map data; the 63 m flag stands at the centre of the park."""
+    b = IB("Connaught Place")
+    for o in _FP_CACHE.setdefault(CITY, _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{CITY}-footprints.json"))))["Connaught Place"]["outlines"]:
+        ring = [tuple(p) for p in o["ring"]]
+        cx = sum(p[0] for p in ring) / len(ring)
+        cz = sum(p[1] for p in ring) / len(ring)
+        if o["h"] > 25 or math.hypot(cx, cz) >= 318:
+            continue  # the taller buildings stay as the map has them
+        ring = simplify_ring(ring)
+        if ring_area(ring) < 0:
+            ring = ring[::-1]
+        a = abs(ring_area(ring))
+        h = max(9.0, float(o["h"]))
+        arc = 5.6
+        if a > 900:
+            # the shaded back of the colonnade, the columns in front of it, and the
+            # first floor carried over them
+            b.prism(ring, -0.2, arc, "cp_shade")
+            n = len(ring)
+            for i in range(n):
+                (ax, az), (bx, bz) = ring[i], ring[(i + 1) % n]
+                L = math.hypot(bx - ax, bz - az)
+                if L < 6:
+                    continue
+                nx, nz = (bz - az) / L, -(bx - ax) / L
+                k = max(1, int(L / 4.6))
+                for j in range(1, k):
+                    t = j / k
+                    x, z = ax + (bx - ax) * t + nx * 0.7, az + (bz - az) * t + nz * 0.7
+                    b.box(x - 0.45, x + 0.45, 0, arc, z - 0.45, z + 0.45, "white")
+            up = offset_ring(ring, 0.0)
+            b.prism(up, arc, h - 1.0, "white", top="paving", bottom=True)
+        else:
+            up = ring
+            b.prism(ring, -0.2, h - 1.0, "white", top="paving")
+        b.prism(offset_ring(up, 0.0), h - 1.0, h - 0.5, "white")
+        b.prism(up, h - 0.5, h + 0.4, "white", top="paving")
+    # Central Park: the lawn, a paved circle and the flag at its centre
+    b.lathe(0, 0, [(134.0, 0.05), (0.0, 0.05)], 64, "lawn", cap=False, smooth=False)
+    b.lathe(0, 0, [(22.0, 0.12), (0.0, 0.12)], 32, "paving", cap=False, smooth=False)
+    flag(b, 0, 0.12, 0, h=63.0, w=27.0)
+    return b.finish()
+
+
+def st_marks():
+    """St Mark's Cathedral (1812) at the west end of MG Road: a cream English
+    Baroque church after St Paul's, a cross in plan (the map outline) with a
+    rounded chancel, and a dome on a drum over the crossing."""
+    b = IB("St Mark's Cathedral")
+    plan = outline("St Mark's Cathedral")
+    b.prism(plan, -0.2, 0.8, "palace", top="basilica")
+    b.prism(plan, 0.8, 11.4, "basilica", top="paving", rows=2)
+    b.prism(plan, 11.4, 12.6, "white", top="paving")
+    cx, cz = 11.0, 1.2
+    b.box(cx - 5.4, cx + 5.4, 12.6, 14.0, cz - 5.4, cz + 5.4, "white")
+    b.lathe(cx, cz, [(4.6, 14.0), (4.6, 17.0), (5.0, 17.0), (5.0, 17.5), (4.4, 17.6)], 24, "basilica", cap=False)
+    b.dome(cx, 17.6, cz, 4.4, 4.6, "white", seg=24, rows=8)
+    b.lathe(cx, cz, [(0.9, 22.0), (0.9, 23.4), (0.0, 24.4)], 8, "white")
+    # the west porch's pediment
+    b.poly([(-26.8, 11.4, -6.6), (-26.8, 11.4, 2.2), (-26.8, 14.2, -2.2)], "basilica", (-1, 0, 0))
+    return b.finish()
+
+
 BUILDERS = {
     "delhi": [india_gate, qutub_minar, humayun_tomb, jama_masjid, lotus_temple, rashtrapati_bhavan, parliament_house,
-              signature_bridge, akshardham, safdarjung_tomb, bangla_sahib, red_fort, new_parliament],
-    "bengaluru": [vidhana_soudha, high_court, bangalore_palace, st_marys_basilica, chinnaswamy, ub_tower],
+              signature_bridge, akshardham, safdarjung_tomb, bangla_sahib, red_fort, new_parliament,
+              north_block, south_block, connaught_place],
+    "bengaluru": [vidhana_soudha, high_court, bangalore_palace, st_marys_basilica, chinnaswamy, ub_tower, st_marks],
     "dubai": [D.burj_khalifa, D.burj_al_arab, D.ain_dubai, D.cayan, D.princess, D.atlantis, D.museum, D.marriott,
-              dubai_frame, emirates_towers],
+              dubai_frame, emirates_towers, marina_101, marina_23, elite_residence, marina_torch, address_downtown],
 }
 
 

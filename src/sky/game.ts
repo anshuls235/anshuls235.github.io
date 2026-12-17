@@ -213,6 +213,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   let spots: Spot[] = [];
   let labelTick = 0;
   let labelsDirty = true;
+  const tagNdc = new THREE.Vector3();
 
   let world = createWorld();
   let glider: Glider = createGlider(world);
@@ -1442,14 +1443,15 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     built?.update(elapsed);
     bursts.update(Math.min(raw, 0.05));
     // Tags for the five nearest unstamped places within reach, so the sky never fills with labels.
+    // A tag that would land on top of a nearer one waits until the plane is close
+    // enough to tell the two apart (Dubai Marina's towers stand shoulder to shoulder).
     if (++labelTick % 15 === 0 || labelsDirty) {
       labelsDirty = false;
       const near = labels
         .filter(({ name, sprite }) => mode === "play" && !crashed && !stamped.has(name) && sprite.position.distanceToSquared(plane.position) < 1800 * 1800)
         .sort((a, b) => a.sprite.position.distanceToSquared(plane.position) - b.sprite.position.distanceToSquared(plane.position))
-        .slice(0, 5);
-      for (const l of labels) l.sprite.visible = near.includes(l);
-      // Float each shown tag just above the roofs around its place (tiles stream in, so re-check).
+        .slice(0, 12);
+      // Float each tag just above the roofs around its place (tiles stream in, so re-check).
       if (city) {
         for (const l of near) {
           const spot = spots.find((p) => p.name === l.name);
@@ -1459,6 +1461,23 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
           l.sprite.position.y = Math.min(top, 600 + land) + 30;
         }
       }
+      camera.updateMatrixWorld();
+      const px = camera.projectionMatrix.elements[0], py = camera.projectionMatrix.elements[5];
+      const shown: [number, number, number, number][] = [];
+      const keep: typeof labels = [];
+      for (const l of near) {
+        if (keep.length >= 5) break;
+        tagNdc.copy(l.sprite.position).project(camera);
+        if (tagNdc.z > 1) continue;
+        // A tag already showing gets a little slack, so two near the edge don't swap back and forth.
+        const pad = l.sprite.visible ? -0.01 : 0.01;
+        const hw = (l.sprite.scale.x * px) / 2 + pad, h = l.sprite.scale.y * py + pad;
+        const box: [number, number, number, number] = [tagNdc.x - hw, tagNdc.y, tagNdc.x + hw, tagNdc.y + h];
+        if (shown.some(([x0, y0, x1, y1]) => box[0] < x1 && box[2] > x0 && box[1] < y1 && box[3] > y0)) continue;
+        shown.push(box);
+        keep.push(l);
+      }
+      for (const l of labels) l.sprite.visible = keep.includes(l);
     }
     if (mode === "play") {
       updateHud();

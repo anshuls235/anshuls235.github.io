@@ -147,7 +147,14 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, 
   function hits(x: number, y: number, z: number): boolean {
     for (let l = 0; l < index.landmarks.length; l++) {
       const lm = index.landmarks[l];
-      if (lm.kind === "connaught" || lm.kind === "stadium") continue; // open courtyard/field at center
+      if (lm.kind === "stadium") continue; // open field at the centre
+      if (lm.kind === "connaught") {
+        // Connaught Place: the ring of low blocks round Central Park (the park and
+        // its flag are open to fly over)
+        const r = Math.hypot(x - lm.x, z - lm.z);
+        if (lm.depth && r >= lm.depth && r <= lm.radius && y - lmBase[l] < 20) return true;
+        continue;
+      }
       const ly = y - lmBase[l];
       if (lm.kind === "frame") {
         // Dubai Frame: two legs, the bridge on top and the low gallery at the
@@ -175,6 +182,15 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, 
         const r = lm.radius * 0.5;
         if ((Math.abs(u) - lm.radius) ** 2 + w * w <= r * r) return true;
         if (ly < 11 && Math.abs(u) <= lm.radius && Math.abs(w) <= 20) return true;
+        continue;
+      }
+      if (lm.kind === "block") {
+        // A long low range (the Secretariat blocks): the four-storey body, and the
+        // central tower and dome rising from its middle
+        if (ly >= lm.height) continue;
+        const dx = x - lm.x;
+        const dz = z - lm.z;
+        if (Math.abs(dx) <= lm.radius && Math.abs(dz) <= (lm.depth ?? lm.radius * 0.3) && (ly < lm.height * 0.42 || dx * dx + dz * dz < 196)) return true;
         continue;
       }
       if (ly < lm.height) {

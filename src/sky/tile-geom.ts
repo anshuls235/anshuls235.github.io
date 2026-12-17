@@ -110,6 +110,17 @@ export const ROOF_LIN: Record<CityId, [number, number, number][]> = {
 /** Shallow-water colour painted into the ground (matches the sea shader's body colour from above). */
 const WATER_PAINT: Record<CityId, string> = { dubai: "#2a8a92", bengaluru: "#355650", delhi: "#3f5a55" };
 /** Colour of the shallows that fade out from each shore. */
+/** Area of a flat [x, z, ...] ring in square metres. */
+const ringArea = (r: Float32Array) => {
+  let a = 0;
+  for (let i = 0, n = r.length; i < n; i += 2) {
+    const j = (i + 2) % n;
+    a += r[i] * r[j + 1] - r[j] * r[i + 1];
+  }
+  return Math.abs(a) / 2;
+};
+/** Clear water of formal pools and canals, a stone basin's colour from above. */
+const POOL_PAINT: Record<CityId, string> = { dubai: "#3f9fae", bengaluru: "#4f8ca0", delhi: "#5592a6" };
 const SHALLOW_PAINT: Record<CityId, string> = { dubai: "#5fc9c0", bengaluru: "#4d6f66", delhi: "#56746c" };
 
 const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLight: string; parkA: string; parkB: string; sand: string; wetSand?: string }> = {
@@ -160,6 +171,24 @@ const CANOPY: Record<CityId, { leaf: string[]; light: string; shadow: string; pa
     streetFill: 0.6,
   },
 };
+
+/**
+ * Districts that are known for their trees, in map metres [x0, z0, x1, z1]:
+ * Lutyens' Delhi (its bungalow zone and avenues), central Bengaluru round MG Road
+ * and Cubbon Park, and the palm-lined streets of Dubai Marina and Downtown.
+ * Their streets get trees on both sides, closer together, the main roads too.
+ */
+const LEAFY: Record<CityId, [number, number, number, number][]> = {
+  delhi: [[8589, 2436, 13962, 7300]],
+  bengaluru: [[-3685, 338, -214, 2548]],
+  dubai: [
+    [-8062, 4422, -5845, 6964],
+    [5845, -7185, 7558, -5859],
+  ],
+};
+export const inLeafy = (cityId: CityId, x: number, z: number) => LEAFY[cityId].some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+const tileLeafy = (cityId: CityId, minX: number, minZ: number, size: number) =>
+  LEAFY[cityId].some(([x0, z0, x1, z1]) => minX < x1 && minX + size > x0 && minZ < z1 && minZ + size > z0);
 
 function seeded(seed: number) {
   let s = (Math.abs(seed) % 2147483646) || 1;
@@ -839,6 +868,30 @@ export function paintTileGroundBitmaps(
           }
         }
       }
+      // Leafy districts add a closer row on both sides, main roads too, from a
+      // budget and a random stream of their own, so the streets above keep theirs.
+      if (tileLeafy(cityId, minX, minZ, tileSize)) {
+        const lrand = seeded(minX * 31 + minZ * 17 + 7);
+        budget = lod === 0 ? 8000 : 2400;
+        for (const r of roads) {
+          if (budget <= 0) break;
+          const pts = r.points;
+          if (pts.length < 4 || !inLeafy(cityId, pts[0], pts[1])) continue;
+          const spacing = canopy.streetSpacing * crownScale * 0.6;
+          for (let i = 0; i + 3 < pts.length && budget > 0; i += 2) {
+            const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1];
+            const len = Math.hypot(dx, dz);
+            if (len < 1) continue;
+            const nx = -dz / len, nz = dx / len;
+            for (let s = lrand() * spacing; s < len && budget > 0; s += spacing) {
+              for (const side of [-1, 1]) {
+                const off = r.width * 0.5 + 2.5 + lrand() * 2;
+                crown(pts[i] + (dx * s) / len + nx * off * side, pts[i + 1] + (dz * s) / len + nz * off * side, (2.4 + lrand() * 3) * crownScale);
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -909,6 +962,16 @@ export function paintTileGroundBitmaps(
   g.filter = `blur(${Math.max(0.6, 1.4 * scale)}px)`;
   for (const ring of tile.water) fillRing(ring, waterPaint);
   g.filter = "none";
+  // Formal pools and canals (Kartavya Path's, a palace's): small straight-sided
+  // basins of clear water with a stone kerb, not the river's colour.
+  for (const ring of tile.water) {
+    const n = ring.length / 2 - (ring[0] === ring[ring.length - 2] && ring[1] === ring[ring.length - 1] ? 1 : 0);
+    if (n !== 4 || ringArea(ring) > 40000) continue;
+    fillRing(ring, POOL_PAINT[cityId]);
+    g.lineWidth = 2.4; // metres
+    g.strokeStyle = "#d9cfbb";
+    g.stroke();
+  }
   for (const ring of tile.islands) fillRing(ring, palette.ground);
 
   // Cut out coastal sea cells (Dubai Marina canal, Palm Jumeirah fronds, Arabian Gulf)
@@ -1121,6 +1184,7 @@ export function buildTileGeometry(
 
   // ---------- Trees (lush Garden City canopy in Bengaluru, Lutyens avenues in Delhi, palms in Dubai) ----------
   const rand = seeded(tile.tx * 73856093 ^ tile.tz * 19349663 ^ cityId.length * 83492791);
+  const leafyTile = tileLeafy(cityId, tile.tx * tileSize, tile.tz * tileSize, tileSize);
   const maxTrees = cityId === "bengaluru" ? 560 : cityId === "delhi" ? 400 : 140;
   const treeSpots: number[] = [];
 
@@ -1166,6 +1230,45 @@ export function buildTileGeometry(
         const z = pts[i + 1] + (dz * s) / len + (dx / len) * off * side;
         if (clearOfBuildings(x, z) && !wet(x, z)) {
           treeSpots.push(x, z, 0.8 + rand() * 0.55, rand() * 6.283, Math.floor(rand() * 8));
+        }
+      }
+    }
+  }
+
+  // Leafy districts: an extra avenue row on both sides of every street there,
+  // main roads included, from a budget and random stream of its own so the
+  // trees placed above stay exactly where they were. Skips spots that already
+  // have a tree close by.
+  if (leafyTile) {
+    const lrand = seeded(tile.tx * 19349663 ^ tile.tz * 73856093 ^ 0x5eed);
+    const base = treeSpots.length;
+    const cap = base / 5 + maxTrees;
+    const step = spacing * 0.6;
+    const near = (x: number, z: number) => {
+      for (let k = 0; k < treeSpots.length; k += 5) {
+        const ddx = treeSpots[k] - x, ddz = treeSpots[k + 1] - z;
+        if (ddx * ddx + ddz * ddz < step * step * 0.25) return true;
+      }
+      return false;
+    };
+    for (const road of roads) {
+      if (treeSpots.length / 5 >= cap) break;
+      if (road.deck > 0) continue;
+      const pts = road.points;
+      if (pts.length < 4 || !inLeafy(cityId, pts[0], pts[1])) continue;
+      for (let i = 0; i + 3 < pts.length && treeSpots.length / 5 < cap; i += 2) {
+        const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1];
+        const len = Math.hypot(dx, dz);
+        if (len < step) continue;
+        for (let s = lrand() * step; s < len && treeSpots.length / 5 < cap; s += step) {
+          for (const side of [-1, 1]) {
+            const off = road.width * 0.5 + 3.8;
+            const x = pts[i] + (dx * s) / len + (-dz / len) * off * side;
+            const z = pts[i + 1] + (dz * s) / len + (dx / len) * off * side;
+            if (clearOfBuildings(x, z) && !wet(x, z) && !near(x, z)) {
+              treeSpots.push(x, z, 0.95 + lrand() * 0.55, lrand() * 6.283, Math.floor(lrand() * 8));
+            }
+          }
         }
       }
     }

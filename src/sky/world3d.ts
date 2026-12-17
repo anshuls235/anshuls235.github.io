@@ -447,6 +447,12 @@ function buildLandmarks(landmarks: CityLandmark[], atmo: Atmosphere, modelled: S
       // Emirates Towers: two triangular towers and the Boulevard between them
       for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(r * 0.08, r * 0.5, h, 3).translate(sx * r, h / 2, 0));
       add(new THREE.BoxGeometry(r * 2, 10, 30).translate(0, 5, 0));
+    } else if (lm.kind === "block") {
+      // A long four-storey range with a domed tower in the middle
+      const d = lm.depth ?? r * 0.3;
+      add(new THREE.BoxGeometry(r * 2, h * 0.42, d * 2).translate(0, h * 0.21, 0), lm.color);
+      add(new THREE.BoxGeometry(26, h * 0.2, 26).translate(0, h * 0.52, 0), lm.color);
+      add(new THREE.SphereGeometry(11, 16, 10).translate(0, h * 0.75, 0), lm.color);
     } else {
       // Landmark Spire Tower
       add(new THREE.BoxGeometry(r * 1.3, h * 0.55, r * 1.3).translate(0, h * 0.275, 0), lm.color);
