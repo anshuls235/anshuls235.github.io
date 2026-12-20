@@ -44,7 +44,7 @@ test("a run's wind and gusts are the same on every device", () => {
   assert.ok(a.length > 15 && a[0].at >= 10);
   const g = a[0];
   const peak = gustAt(a, base, g.at + g.dur / 2);
-  assert.ok(peak.level > 0.99 && Math.hypot(peak.x, peak.z) > 4);
+  assert.ok(peak.level > 0.99 && Math.hypot(peak.x, peak.z) > 2.5 && Math.hypot(peak.x, peak.z) <= 4);
   assert.equal(gustAt(a, base, g.at - 1).level, 0);
 });
 

@@ -327,7 +327,8 @@
   .credits .sky-boost-button span {display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: #f2f3ed;}
   .credits .sky.is-boosting .sky-boost-button span {background: #ffb02e; transform: scale(0.94);}
   .credits .sky.is-boost-empty .sky-boost-button span {background: rgb(242 243 237 / 55%); color: rgb(9 19 16 / 60%);}
-  .credits .sky[data-sky-mode="play"] .sky-coach {bottom: 124px; font-size: 13.5px; padding: 8px 14px;}
+  /* Above the wind badge, which sits on the corner map. */
+  .credits .sky[data-sky-mode="play"] .sky-coach {bottom: calc(max(20px, env(safe-area-inset-bottom)) + 186px); font-size: 13.5px; padding: 8px 14px;}
   .credits .sky-credit {right: auto; left: 10px; font-size: 8.5px;}
   .credits .sky[data-sky-mode="play"] .sky-credit {bottom: 3px;}
   .credits .sky[data-sky-mode="play"] .sky-minimap:not([hidden]) {left: max(10px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: 116px; height: 116px; border-width: 1.5px;}

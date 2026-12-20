@@ -47,16 +47,20 @@ export function planGusts(seed: number, span = 400): Gust[] {
   let at = 10 + rand() * 6;
   while (at < span) {
     const dur = 2.6 + rand() * 1.6;
-    gusts.push({ at, dur, gain: 0.5 + rand() * 0.4, turn: (rand() - 0.5) * ((60 * Math.PI) / 180) });
+    gusts.push({ at, dur, gain: 0.25 + rand() * 0.2, turn: (rand() - 0.5) * ((60 * Math.PI) / 180) });
     at += dur + 9 + rand() * 7;
   }
   return gusts;
 }
 
-/** Floor for a gust, m/s: even a calm day has a few puffs. */
-export const GUST_FLOOR = 2.5;
+/**
+ * Floor for a gust, m/s: even a calm day has a few puffs. With the gain above,
+ * a gust peaks at about 1.4 to 1.6 times the breeze, the usual gust factor
+ * over towns.
+ */
+export const GUST_FLOOR = 1.5;
 /** Ceiling for a gust, m/s, so a gusty headwind slows the plane but never stops it. */
-export const GUST_MAX = 5;
+export const GUST_MAX = 4;
 
 /**
  * The gust blowing at a moment of the flight: extra horizontal wind (m/s, at

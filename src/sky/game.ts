@@ -1378,7 +1378,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (mode === "play" && countdown <= 0 && !crashed) {
       if (flightTime > 8 && flightTime < 13 && city) {
         const where = run.kind === "daily" ? "Today's route wind" : run.kind === "mission" ? "This mission's wind" : pick === "live" && breezeFrom(weather) ? `Today's real wind over ${city.data.name}` : `The usual wind over ${city.data.name}`;
-        hint("wind-push", `${where}: ${windWords()}. It carries the plane, so aim upwind of a ring in a crosswind. The badge above the map shows it.`, 6);
+        hint("wind-push", `${where}: ${windWords()}. It drifts the plane, so aim a little upwind of each ring.`, 6);
       }
       if (run.kind === "daily" && flightTime > 0.3 && flightTime < 6) hint("daily", `Today's route: ${DAILY_RINGS} rings, the same for everyone. A missed ring adds ${MISS_PENALTY} seconds.${run.ghost ? " The see-through plane is your best run." : ""}`, 5.5);
       if (run.kind === "mission" && flightTime > 0.3 && flightTime < 6) hint(`mission-${run.mission?.id}`, `Photo stops: ${run.stops.map((s) => s.name).join(" → ")}. Fly close past each one.`, 6);
@@ -2013,7 +2013,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
           countdown = 0;
           glider.launch(px, py + 400, pz, 0, 0);
         },
-        run: () => ({ ...run, frames: run.frames.length, ghost: run.ghost ? { time: run.ghost.time, frames: run.ghost.frames.length / 7 } : null, flightTime, clock, crashed: !!crashed, gates: gates.map((g) => ({ x: Math.round(g.gate.x), y: Math.round(g.gate.y), z: Math.round(g.gate.z), kind: g.gate.kind })) }),
+        run: () => ({ ...run, wind: { breeze: city?.breeze, gust: gustNow, gusts: gusts.length }, frames: run.frames.length, ghost: run.ghost ? { time: run.ghost.time, frames: run.ghost.frames.length / 7 } : null, flightTime, clock, crashed: !!crashed, gates: gates.map((g) => ({ x: Math.round(g.gate.x), y: Math.round(g.gate.y), z: Math.round(g.gate.z), kind: g.gate.kind })) }),
         begin: (kind: RunKind, mission?: string) => begin({ kind, mission }),
         autofly: (on: boolean) => {
           autofly = on;
