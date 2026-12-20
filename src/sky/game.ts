@@ -13,7 +13,9 @@ import { createSound, type Sound } from "./sound";
 import { createMinimap, type MapState } from "./minimap";
 import { skylineRoofs } from "./skyline";
 import { breezeFrom, cityClock, compass, liveWeather, skyFor, SKY_PICKS, type SkyPick, type SkyState, type Weather } from "./skytime";
-import { atStop, DAILY_RINGS, dailySeed, decodeGhost, encodeGhost, formatDelta, formatTime, ghostAt, GHOST_HZ, MISS_PENALTY, missionsFor, missionStart, missionStops, ORB_CREDIT, parseShare, parTime, recordFrame, RUN_LIMIT, runKey, shareLink, utcDay, type Ghost, type Mission, type Place, type RunKind } from "./runs";
+import { createWindLines } from "./windlines";
+import { gustAt, planGusts, seededBreeze, shear, windSide, type Gust } from "./wind";
+import { atStop, DAILY_RINGS, dailySeed, decodeGhost, encodeGhost, formatDelta, formatTime, ghostAt, GHOST_HZ, MISS_PENALTY, missionsFor, missionStart, missionStops, ORB_CREDIT, parseShare, parTime, recordFrame, RUN_LIMIT, runKey, shareLink, utcDay, hashSeed, type Ghost, type Mission, type Place, type RunKind } from "./runs";
 
 export interface SkyOptions {
   base: string;
@@ -194,6 +196,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   const coach = q("[data-sky-coach]");
   const boostRing = q("[data-sky-boost]");
   const streakUnit = hud.get("rings")?.nextElementSibling;
+  const windBadge = q("[data-sky-wind]");
+  const windArrow = q<HTMLElement>("[data-sky-wind-arrow]");
+  const windSpeed = q("[data-sky-wind-speed]");
+  const windSideLabel = q("[data-sky-wind-side]");
+  let windTurn = 0; // the arrow's angle, unwrapped so it never spins the long way round
   let streak = 0;
   let flightStreak = 0;
   let bestStreak = 0;
@@ -202,6 +209,9 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   // Smooth tapering ribbon contrails from the wing tips
   const contrails = createContrails(96);
   scene.add(contrails.group);
+  // Streaks that drift with the wind around the plane while you fly.
+  const windLines = createWindLines(scene);
+  const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const bursts = createBursts();
   scene.add(bursts.points);
   let kick = 0; // a brief widening of the view when a ring is threaded
@@ -319,7 +329,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       for (const lm of c.landmarks) if (Math.hypot(x - lm.x, z - lm.z) <= radius + lm.radius) top = Math.max(top, c.groundAt(lm.x, lm.z) + lm.height);
       return top;
     };
-    return { ...c, roofAt, breeze: { ...BREEZE[c.data.id] } };
+    return { ...c, roofAt, breeze: runBreeze(c) ?? { ...BREEZE[c.data.id] } };
   };
   const placesOf = (c: City): Place[] => [...c.landmarks, ...(c.index.postcards ?? [])];
   // The ghost: the same paper plane, see-through and tinted, flying the best run.
@@ -513,13 +523,25 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     return best;
   }
 
-  /** The wind field: the city's usual breeze, or today's real wind under the live sky. */
+  /**
+   * The wind field. A daily route or a mission has its own seeded wind, the same
+   * for everyone flying it; a free flight has today's real wind under the live
+   * sky, or the city's usual breeze.
+   */
   let air: WindField = (_p, out) => out.set(0, 0, 0);
+  /** This flight's gusts, and the one blowing now (extra wind at 100 m, m/s). */
+  let gusts: Gust[] = [];
+  let gustNow = { x: 0, z: 0, level: 0 };
+  function runBreeze(c: City) {
+    if (run.kind === "daily") return seededBreeze(BREEZE[c.data.id], run.seed);
+    if (run.kind === "mission") return seededBreeze(BREEZE[c.data.id], hashSeed(run.key));
+    return null;
+  }
   function applyWind() {
     if (!city) return;
     const live = pick === "live" ? breezeFrom(weather) : null;
-    Object.assign(city.breeze, live ?? BREEZE[city.data.id]);
-    air = cityWind(city.breeze, city.thermals, city.obstacles);
+    Object.assign(city.breeze, runBreeze(city) ?? live ?? BREEZE[city.data.id]);
+    air = cityWind(city.breeze, city.thermals, city.obstacles, city.groundAt);
   }
   function windWords() {
     if (!city) return "";
@@ -538,6 +560,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     glider.setWind((p, out) => {
       air(p, out);
       if (gust > 0) out.y += 7 * Math.min(1, gust);
+      if (gustNow.level > 0 && city) {
+        const k = shear(p.y - city.groundAt(p.x, p.z));
+        out.x += gustNow.x * k;
+        out.z += gustNow.z * k;
+      }
       if (mode === "play" && countdown <= 0) {
         // Turbulence: smooth, layered gusts, stronger near the ground and among
         // towers (where the air is churned), gentle up high.
@@ -662,6 +689,16 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
   function launch() {
     if (!city) return;
     const start = startSpot(city);
+    // The run decides the wind, and the plane leaves the hand moving with that air.
+    if (mode === "play") setupRun(city);
+    else {
+      run = freeRun();
+      root.dataset.run = "free";
+    }
+    applyWind();
+    // Gusts by seconds into the flight: on a timed run the same ones for everyone.
+    gusts = mode === "play" ? planGusts(timed() ? (run.kind === "daily" ? run.seed : hashSeed(run.key)) : Math.floor(Math.random() * 1e9) + 1) : [];
+    gustNow = { x: 0, z: 0, level: 0 };
     // cannon's yaw turns the nose left; headings here turn right.
     glider.launch(start.x, start.y, start.z, -start.heading, 20);
     crashed = 0;
@@ -690,7 +727,6 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       streak = flightStreak = 0;
       bestStreak = stored(`sky-streak-${city.data.id}`);
       streakTarget = Math.max(3, bestStreak + 1);
-      setupRun(city);
       rand = seeded(run.kind === "daily" ? run.seed : Math.floor(Math.random() * 1e9));
       if (timed()) clock = 0;
       lastSkip = -10;
@@ -698,11 +734,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       tailFrom = { x: start.x, z: start.z };
       fillGates();
       countdown = COUNTDOWN;
-    } else {
-      countdown = 0;
-      run = freeRun();
-      root.dataset.run = "free";
-    }
+    } else countdown = 0;
   }
 
   function setupRun(c: City) {
@@ -985,6 +1017,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       readInput();
     }
     prev.set(glider.body.position.x, glider.body.position.y, glider.body.position.z);
+    gustNow = gustAt(gusts, city.breeze, flightTime);
     world.step(dt);
     flightTime += dt;
     const p = glider.body.position;
@@ -1343,7 +1376,10 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     if (coach && coach.classList.contains("is-shown") && elapsed > coachUntil) coach.classList.remove("is-shown");
     // Hints for a first flight.
     if (mode === "play" && countdown <= 0 && !crashed) {
-      if (flightTime > 9 && flightTime < 14 && pick === "live" && breezeFrom(weather) && city) hint("wind", `Today's real wind over ${city.data.name}: ${windWords()}. Headwinds slow you, tailwinds carry you.`);
+      if (flightTime > 8 && flightTime < 13 && city) {
+        const where = run.kind === "daily" ? "Today's route wind" : run.kind === "mission" ? "This mission's wind" : pick === "live" && breezeFrom(weather) ? `Today's real wind over ${city.data.name}` : `The usual wind over ${city.data.name}`;
+        hint("wind-push", `${where}: ${windWords()}. It carries the plane, so aim upwind of a ring in a crosswind. The badge above the map shows it.`, 6);
+      }
       if (run.kind === "daily" && flightTime > 0.3 && flightTime < 6) hint("daily", `Today's route: ${DAILY_RINGS} rings, the same for everyone. A missed ring adds ${MISS_PENALTY} seconds.${run.ghost ? " The see-through plane is your best run." : ""}`, 5.5);
       if (run.kind === "mission" && flightTime > 0.3 && flightTime < 6) hint(`mission-${run.mission?.id}`, `Photo stops: ${run.stops.map((s) => s.name).join(" → ")}. Fly close past each one.`, 6);
       if (flightTime > 0.3 && flightTime < 6) hint("steer", touchFirst ? "Drag anywhere to steer. Follow the arrow to the next ring." : "Steer with the arrow keys or the mouse. Follow the arrow to the next ring.");
@@ -1353,18 +1389,23 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       if (flightTime > 6 && gates[0]?.gate.kind === "climb") hint("climb", "Mint ring: circle inside the rising air to climb, then fly through.");
     }
     set("combo", `×${multiplier()}`);
-    if (city) {
-      // The wind against the nose: up is a tailwind, down a headwind.
-      const b = city.breeze;
-      const kmh = Math.round(Math.hypot(b.x, b.z) * 3.6);
+    if (city && windBadge) {
+      // The wind where the plane is, gusts included, against its track: the arrow
+      // points the way the air is pushing, so up (as on the heading-up map) is a tailwind.
+      const p = glider.body.position;
+      const k = shear(p.y - city.groundAt(p.x, p.z));
+      const w = { x: (city.breeze.x + gustNow.x) * k, z: (city.breeze.z + gustNow.z) * k };
+      const kmh = Math.round(Math.hypot(w.x, w.z) * 3.6);
       const v = glider.body.velocity;
-      const rel = Math.atan2(b.x, -b.z) - Math.atan2(v.x, -v.z);
-      const octant = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
-      set("wind", kmh < 1 ? "Calm" : `${"↑↗→↘↓↙←↖"[octant]} ${kmh}`);
-      const side = octant === 0 || octant === 1 || octant === 7 ? "tailwind" : octant >= 3 && octant <= 5 ? "headwind" : "crosswind";
-      const unit = hud.get("wind")?.nextElementSibling;
-      const label = kmh < 1 ? "" : `km/h ${side}`;
-      if (unit && unit.textContent !== label) unit.textContent = label;
+      const { rel, side } = windSide(w, countdown > 0 ? flightStart?.heading ?? 0 : Math.atan2(v.x, -v.z));
+      windTurn += Math.atan2(Math.sin(rel - windTurn), Math.cos(rel - windTurn));
+      if (windArrow) windArrow.style.transform = `rotate(${((windTurn * 180) / Math.PI).toFixed(1)}deg)`;
+      if (windSpeed && windSpeed.textContent !== `${kmh}`) windSpeed.textContent = `${kmh}`;
+      const gusting = gustNow.level > 0.2 && countdown <= 0 && !crashed;
+      const word = kmh < 2 ? "Calm" : gusting ? `Gust · ${side}` : side;
+      if (windSideLabel && windSideLabel.textContent !== word) windSideLabel.textContent = word;
+      windBadge.dataset.side = kmh < 2 ? "calm" : side === "Tailwind" ? "tail" : side === "Headwind" ? "head" : "cross";
+      windBadge.classList.toggle("is-gust", gusting);
     }
     if (count) {
       const n = Math.ceil(countdown);
@@ -1428,6 +1469,11 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       plane.quaternion.copy(prevQuat.slerp(plane.quaternion, t));
     }
     if (!crashed && countdown <= 0) updateTrails();
+    if (city) {
+      const k = shear(plane.position.y - city.groundAt(plane.position.x, plane.position.z));
+      const w = { x: (city.breeze.x + gustNow.x) * k, z: (city.breeze.z + gustNow.z) * k };
+      windLines.update(Math.min(raw, 0.1), plane.position, w, gustNow.level, mode === "play" && !crashed && countdown <= 0 && !pin && !stillMotion.matches, night);
+    }
     ghostPlane.visible = mode === "play" && timed() && !!run.ghost && !crashed && ghostAt(run.ghost, countdown > 0 ? 0 : flightTime + acc, ghostPlane.position, ghostPlane.quaternion);
     updateCamera(false, Math.min(raw, 0.1));
     // Debug views stream around the near part of the frame, as play does around the plane.
@@ -2019,6 +2065,7 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       sound?.stop();
       clearGates();
       contrails.dispose();
+      windLines.dispose();
       bursts.dispose();
       labels.forEach(({ sprite }) => {
         sprite.material.map?.dispose();

@@ -5,6 +5,7 @@
 // self-righting. Every force is computed against the air, not the ground, so
 // wind, thermals and ridge lift change the flight the way they do outdoors.
 import * as CANNON from "cannon-es";
+import { shear } from "./wind";
 
 export const AIR_DENSITY = 1.225; // kg/m³, sea level
 export const GRAVITY = 9.81; // m/s²
@@ -192,8 +193,11 @@ export function createGlider(world: CANNON.World) {
     body.quaternion.setFromEuler(0, heading, 0, "YXZ");
     const dir = new CANNON.Vec3();
     body.quaternion.vmult(FORWARD, dir);
-    // Released slightly nose-up so it settles into its trimmed glide.
-    body.velocity.set(dir.x * speed, -0.6, dir.z * speed);
+    // Released slightly nose-up so it settles into its trimmed glide, and
+    // already moving with the air around it: a crosswind then carries the plane
+    // sideways from the first second instead of swinging its nose round.
+    wind(body.position, air);
+    body.velocity.set(dir.x * speed + air.x, -0.6, dir.z * speed + air.z);
     body.angularVelocity.set(0, 0, 0);
     body.force.set(0, 0, 0);
     body.torque.set(0, 0, 0);
@@ -266,7 +270,7 @@ export function thermalCore(t: Thermal, y: number, breeze: { x: number; z: numbe
  * lift at windward faces and a smaller band of sinking air in their lee. Vertical speeds stay within
  * what glider pilots meet in practice (≤ 4 m/s).
  */
-export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], obstacles: Obstacle[]): WindField {
+export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], obstacles: Obstacle[], groundAt?: (x: number, z: number) => number): WindField {
   const speed = Math.hypot(breeze.x, breeze.z);
   const bx = speed ? breeze.x / speed : 0;
   const bz = speed ? breeze.z / speed : 0;
@@ -310,6 +314,8 @@ export function cityWind(breeze: { x: number; z: number }, thermals: Thermal[], 
       const height = py < o.h ? 1 : Math.exp(-(py - o.h) / 8);
       lift += speed * 0.7 * Math.exp(-gap / 14) * height;
     }
-    return out.set(breeze.x, Math.max(-1.5, Math.min(lift, 4.5)), breeze.z);
+    // The breeze is the wind at 100 m: lighter near the ground, stronger higher up.
+    const k = groundAt ? shear(p.y - groundAt(p.x, p.z)) : 1;
+    return out.set(breeze.x * k, Math.max(-1.5, Math.min(lift, 4.5)), breeze.z * k);
   };
 }

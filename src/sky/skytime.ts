@@ -155,13 +155,15 @@ export function compass(from: number) {
 }
 
 /**
- * The breeze the plane flies in, from today's real wind: the 10 m reading picks
- * up a little with height, and stays within what a paper plane can fly against.
+ * The breeze the plane flies in, from today's real wind. The forecast gives the
+ * wind at 10 m; the breeze is the wind at 100 m, about 1.58 times stronger by the
+ * power law for towns (wind.ts shear), and capped at about 31 km/h so a paper
+ * plane can still make way against it, gusts and height included.
  * North is -z and east is +x in the game, and the wind blows away from where it comes from.
  */
 export function breezeFrom(weather: Weather | null): { x: number; z: number } | null {
   if (!weather || !Number.isFinite(weather.windKmh) || !Number.isFinite(weather.windFrom)) return null;
-  const speed = Math.min(9, (weather.windKmh! / 3.6) * 1.25);
+  const speed = Math.min(8.5, (weather.windKmh! / 3.6) * 10 ** 0.2);
   const to = ((weather.windFrom! + 180) * Math.PI) / 180;
   return { x: Math.sin(to) * speed, z: -Math.cos(to) * speed };
 }
