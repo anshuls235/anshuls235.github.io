@@ -121,15 +121,11 @@ function cabinProbe() {
 
 /* The captain and his chair: ordinary lit surfaces, with the low sun catching their
    edges. Skin also lets a little light through, redder where it turns away. */
-type Look = { self?: number; rim?: number; edge?: number; round?: number; second?: { map: THREE.Texture; k: { value: number } }; cloth?: boolean; skin?: boolean };
-function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, second, cloth = false, skin = false }: Look = {}) {
+type Look = { self?: number; rim?: number; edge?: number; round?: number; cloth?: boolean; skin?: boolean };
+function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, cloth = false, skin = false }: Look = {}) {
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
     inCabin(s, air);
-    if (second) {
-      s.uniforms.map2 = { value: second.map }; s.uniforms.k2 = second.k;
-      s.fragmentShader = `uniform sampler2D map2; uniform float k2;\n${s.fragmentShader}`.replace("#include <map_fragment>", "diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map2, vMapUv), k2);");
-    }
     // His clothes: x and y of the fold in red and green, the shade inside it in blue.
     if (cloth) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
@@ -153,7 +149,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
          totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}; }`,
     );
   };
-  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${second ? 2 : 1}${cloth}${skin}`;
+  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}`;
   return m;
 }
 
@@ -205,9 +201,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
   };
   const size = small ? "-1024" : "";
-  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex("face.webp"), laugh = tex("smile.webp"), iris = tex("eye.webp");
-  face.wrapS = laugh.wrapS = pores.wrapS = THREE.RepeatWrapping;
-  const smiling = { value: 0 }; // crossfades the straight face and the smile, both painted from his photos
+  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex("face.webp"), iris = tex("eye.webp");
+  face.wrapS = pores.wrapS = THREE.RepeatWrapping;
 
   // Displays: one plane each, dark until the deck has power.
   const paint = (d: (g: CanvasRenderingContext2D, w: number, h: number) => void) => canvasTex(512, 512, d);
@@ -263,9 +258,9 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3, second: { map: laugh, k: smiling } }); }
-        else if (o.name.startsWith("teeth")) { m.material = drawnMaterial({ map: laugh, color: new THREE.Color(0.82, 0.8, 0.78), roughness: 0.7, side: THREE.DoubleSide }, { edge: 0, rim: 0 }); m.castShadow = false; }
-        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.58, 0.82, 1.4), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.6 });
+        if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
+        else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
+        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.58, 0.82, 1.4), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
         else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
         else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
         body.push(m);
@@ -370,7 +365,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         if (f) {
           const blink = Math.max(0, 1 - Math.abs(turn - 0.5) / 0.07);
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
-          f[0] = smiling.value = ss(0.55, 0.74, q); // he is already smiling as he comes round
+          f[0] = ss(0.55, 0.74, q); // he is already smiling as he comes round
           f[1] = blink; f[2] = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0);
         }
       }
