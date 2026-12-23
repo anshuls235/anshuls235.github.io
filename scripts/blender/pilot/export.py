@@ -19,7 +19,7 @@ if __name__=='__main__':
         m=o.modifiers.new('d','DECIMATE'); m.ratio=r; bpy.ops.object.modifier_move_to_index(modifier='d',index=0); bpy.ops.object.modifier_apply(modifier='d')
     def cut(o,test):
         bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm,geom=[f for f in bm.faces if test(f.calc_center_median())],context='FACES'); bm.to_mesh(o.data); bm.free()
-    cut(O['tee'],lambda c:c.y>-.02 or abs(c.x)>(.075 if c.z<.54 else .11)); cut(O['pants'],lambda c:c.z>.10 or (c.z>.06 and c.y>.02) or c.z<-.745 or (c.z<-.70 and c.y<-.06))
+    cut(O['tee'],lambda c:c.y>(-.02 if c.z<.55 else -.052) or abs(c.x)>(.075 if c.z<.54 else .11) or c.z<.13 or (c.z>.575 and abs(c.x)>.068)); cut(O['pants'],lambda c:(c.z>.10 and c.y>.06) or c.z<-.745 or (c.z<-.70 and c.y<-.06))
     # the fine cloth keeps every fold; the page gets a light mesh with those folds painted on
     parts=[O['jacket'],O['tee'],O['pants'],O['hands'],O['bits']]; hi=[]
     for o in parts:
@@ -39,6 +39,11 @@ if __name__=='__main__':
     m=bpy.data.materials.new('body'); body.data.materials.clear(); body.data.materials.append(m)
     for p in body.data.polygons: p.material_index=0
     import cloth; cloth.bake(sc,body,hi,1024)
+    # how the jacket hangs with his hands on the controls, as a shape the page can fade out
+    at=body.data.attributes['hang'].data; d=np.zeros(len(at)*3,np.float32); at.foreach_get('vector',d); d=d.reshape(-1,3); print('hang mm',np.abs(d).max(0)*1000)
+    body.shape_key_add(name='Basis'); sk=body.shape_key_add(name='controls'); sk.value=0
+    for i,v in enumerate(body.data.vertices): sk.data[i].co=v.co+Vector(d[i])
+    body.data.attributes.remove(body.data.attributes['hang'])
     eyes_=[p for p in O['parts'] if p.name.startswith('eye')]; hairp=[p for p in O['parts'] if not p.name.startswith('eye')]
     hr=join(hairp,'hair'); m=bpy.data.materials.new('hair'); hr.data.materials.clear(); hr.data.materials.append(m)
     for p in hr.data.polygons: p.material_index=0
@@ -46,7 +51,7 @@ if __name__=='__main__':
     O['teeth'].data.materials.clear(); O['teeth'].data.materials.append(bpy.data.materials.new('teeth'))
     for e in eyes_: e.data.materials.clear(); e.data.materials.append(bpy.data.materials.new('eye'))
     O['head'].data.materials.clear(); O['head'].data.materials.append(bpy.data.materials.new('face'))
-    N=25; sc.render.fps=24; sc.frame_start=0; sc.frame_end=N-1; ro.animation_data_clear()
+    N=37; sc.render.fps=24; sc.frame_start=0; sc.frame_end=N-1; ro.animation_data_clear()
     for i in range(N):
         pose(ro,i/(N-1)); 
         for p in ro.pose.bones: p.keyframe_insert('rotation_quaternion',frame=i)

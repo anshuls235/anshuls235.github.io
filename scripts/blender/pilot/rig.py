@@ -50,15 +50,15 @@ def hand(o,s,fingers,palm):
     side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); n=side.cross(f) if s=='R' else f.cross(side); n.normalize()
     # split the twist with the forearm so the wrist does not candy-wrap
     p=Vector(palm); p-=f*p.dot(f); p.normalize(); ang=math.atan2(n.cross(p).dot(f),n.dot(p)); 
-    axis=(head(o,w)-head(o,f'lowerarm02.{s}')).normalized(); rot(o,f'lowerarm02.{s}',Quaternion(axis,ang*.6))
+    axis=(head(o,w)-head(o,f'lowerarm02.{s}')).normalized(); rot(o,f'lowerarm01.{s}',Quaternion(axis,ang*.34)); rot(o,f'lowerarm02.{s}',Quaternion(axis,ang*.42))
     f1=(head(o,f'finger3-1.{s}')-head(o,w)).normalized(); aim(o,w,f1,Vector(fingers))
     f=(head(o,f'finger3-1.{s}')-head(o,w)).normalized(); side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); n=side.cross(f) if s=='R' else f.cross(side); n.normalize()
     p=Vector(palm); p-=f*p.dot(f); p.normalize(); rot(o,w,Quaternion(f,math.atan2(n.cross(p).dot(f),n.dot(p))))
 def curl(o,s,amt,thumb=.3):
     side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); sg=1 if s=='R' else -1
+    am=[amt*(1+.08*(k-3)) for k in range(2,6)] if np.isscalar(amt) else amt
     for k in range(2,6):
-        for j,a in enumerate((.9,1.1,.8)):
-            rot(o,f'finger{k}-{j+1}.{s}',Quaternion(side,sg*amt*a*(1+.08*(k-3))))
+        for j,a in enumerate((.9,1.1,.8)): rot(o,f'finger{k}-{j+1}.{s}',Quaternion(side,sg*am[k-2]*a))
     f=(head(o,f'finger3-1.{s}')-head(o,f'wrist.{s}')).normalized()
     for j in(2,3): rot(o,f'finger1-{j}.{s}',Quaternion(f,-sg*thumb*.6))
 def twist(o,bones,deg,axis=(0,0,1)):

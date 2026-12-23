@@ -57,12 +57,12 @@ def make(H,sim=True):
     ishand=lambda b:b.startswith(('wrist','finger'))
     torso=lambda b:b.startswith(('spine','root','pelvis','neck01','clavicle','shoulder'))
     # —— skin that shows
-    hd=[f for f in F if c(f)[2]>.585 and abs(c(f)[0])<.125 and ((c(f)[2]>.648 and (abs(c(f)[0])<.062 or c(f)[2]>.692)) or (abs(c(f)[0])<.060 and c(f)[1]<-.03)) and not any(dm[i].startswith('upperarm') for i in f)]
+    hd=[f for f in F if c(f)[2]>.585 and abs(c(f)[0])<.125 and ((c(f)[2]>.587 and (np.hypot(c(f)[0],c(f)[1]+.018)<.067 or c(f)[2]>.692)) or (abs(c(f)[0])<.060 and c(f)[1]<-.03)) and not any(dm[i].startswith('upperarm') for i in f)]
     out['head']=skinned('head',Q,hd,W,comic('skinhead','head_tex.png'),ro,headuv,UP=H['Q0'])
     hn=[f for f in F if all(ishand(dm[i]) or dm[i].startswith('lowerarm02') for i in f)]
     out['hands']=skinned('hands',Q,hn,W,comic('skin',col=tuple(np.load('skin_lin.npy'))),ro)
     # —— tee
-    tf=[f for f in F if .30<c(f)[2]<.615 and abs(c(f)[0])<.16 and all(torso(dm[i]) for i in f)]
+    tf=[f for f in F if .06<c(f)[2]<.615 and abs(c(f)[0])<.16 and all(torso(dm[i]) for i in f)]
     n=normals(Q,F); T=lsmooth(Q,tf,3)+n*.005
     out['tee']=skinned('tee',T,tf,W,comic('tee',col=TEE,rough=.9),ro)
     # —— jacket: torso and sleeves, eased off the body
@@ -104,8 +104,8 @@ def make(H,sim=True):
     s=jk.modifiers.new('sub','SUBSURF'); s.levels=1; s.render_levels=1
     a=jk.modifiers.new('arm','ARMATURE'); a.object=ro
     out['jacket']=jk; out['jk_ids']=ids
-    pf=[f for f in F if c(f)[2]<.12 and not any(ishand(dm[i]) or dm[i].startswith('lowerarm') for i in f)]
-    PJ=lsmooth(Q,pf,4)+normals(Q,F)*.010
+    pf=[f for f in F if c(f)[2]<.20 and not any(ishand(dm[i]) or dm[i].startswith('lowerarm') for i in f)]
+    PJ=lsmooth(Q,pf,4)+normals(Q,F)*(.010-.0095*np.clip((Q[:,2:3]-.045)/.03,0,1))
     out['pants']=skinned('pants',PJ,pf,W,comic('pants',col=PANTS,rough=.9),ro)
     # head parts ride on the head bone
     fsH=[f for f in F if Q[f][:,2].min()>.60 and np.abs(Q[f][:,0]).max()<.125]

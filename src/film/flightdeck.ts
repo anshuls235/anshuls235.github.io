@@ -9,7 +9,7 @@
 // Inside `room` the units are metres with the Blender axes turned to three's:
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
-import { aimHead, DEG, headAngle, headTurn, lifeAt, lookAtPoint, PoseKeeper, turnBy } from "./pose";
+import { aimHead, BLINK_S, DEG, headAngle, headTurn, lidAt, lifeAt, lookAtPoint, PoseKeeper, SMILE_AT, SMILE_S, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
@@ -26,6 +26,8 @@ const LIGHT_RANGE = 3;
 const SCREENS = [-0.79, -0.545, -0.165, 0.165, 0.545, 0.79];
 /** The captain's hips, at the controls and with the chair run back. */
 const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = 0.1, SEAT_BACK = -0.34;
+/** How far the folds of his smile show, 0 to 1. */
+const creases = { value: 0 };
 
 const air = deckLight();
 /* A still surface: its baked look, plus the bright windshield mirrored in it. No
@@ -126,6 +128,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
     inCabin(s, air);
+    if (skin) s.uniforms.uCrease = creases;
     // His clothes: x and y of the fold in red and green, the shade inside it in blue.
     if (cloth) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
@@ -134,19 +137,26 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
     if (!cloth) s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", THREE.ShaderChunk.lights_physical_pars_fragment.replace("vec3 irradiance = dotNL * directLight.color;", "vec3 irradiance = dotNL * directLight.color;\n irradiance *= smoothstep(.05, .4, dot(geometryNormal, geometryViewDir));"));
     // His skin: relief in red and green, how matt it is in blue.
     if (skin) s.fragmentShader = s.fragmentShader
-      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularF90 = .3;")
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularF90 = .3; { float hairy = smoothstep(.05, .16, dot(diffuseColor.rgb, vec3(.33))); material.specularColor *= hairy; material.specularF90 *= hairy; }")
       .replace("#include <roughnessmap_fragment>", "vec3 pore = texture2D(normalMap, vNormalMapUv).xyz; float roughnessFactor = pore.b;")
-      .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        // The folds of a smile, from nose to mouth and under the eyes, drawn in his own skin's coordinates.
+        float fx = abs(vMapUv.x - .5), fc = .070 + .045 * smoothstep(.53, .71, vMapUv.y), fd = (fx - fc) / .0075;
+        float foldA = exp(-fd * fd) * smoothstep(.520, .560, vMapUv.y) * smoothstep(.735, .690, vMapUv.y) * uCrease;
+        float ue = (vMapUv.y - (.4475 - .010 * pow((fx - .080) / .032, 2.))) / .0036, foldB = exp(-ue * ue) * smoothstep(.040, .055, fx) * smoothstep(.122, .105, fx) * uCrease;
+        diffuseColor.rgb *= 1. - vec3(.20, .30, .32) * foldA - vec3(.10, .16, .17) * foldB;`)
+      .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; tilt.x += sign(vMapUv.x - .5) * fd * foldA * .55; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
       .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
-    // Hair is lit as one soft mass, with only a hint of each lock.
+    // Hair is lit as one soft mass, with only a hint of each lock; the dark layer under the locks has no shine.
+    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
     if (round) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position), ${round.toFixed(2)}));`);
-    s.fragmentShader = `uniform vec3 uSunV;\n${s.fragmentShader}`.replace(
+    s.fragmentShader = `uniform vec3 uSunV; ${skin ? "uniform float uCrease;" : ""}\n${s.fragmentShader}`.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
        { float f = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
          totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(vec3(.10,.42,.40), vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
          // the low sun behind him, catching his edge
-         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}; }`,
+         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${round ? "" : " * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.)"}; }`,
     );
   };
   m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}`;
@@ -239,7 +249,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, chest: THREE.Bone | null = null;
   const headRest = new THREE.Quaternion();
   const eyes: { o: THREE.Object3D; rest: THREE.Quaternion; ahead: THREE.Vector3 }[] = [], shoulders: THREE.Bone[] = [];
-  let faceMesh: THREE.SkinnedMesh | null = null;
+  let faceMesh: THREE.SkinnedMesh | null = null, jacket: THREE.SkinnedMesh | null = null;
   const pilot = new THREE.Group();
   const body: THREE.Object3D[] = [];
   let ready = false;
@@ -262,11 +272,11 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
+        if (m.morphTargetInfluences && !o.name.startsWith("body")) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
-        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.58, 0.82, 1.4), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
+        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.70, 0.80, 1.05), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
         else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
-        else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
+        else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
@@ -304,8 +314,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       ];
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
-  let last = 0, wink = -1, alive = true;
-  const gazeAt = V(0, 0, 0), spot = V(0, 0, 0), between = V(0, 0, 0);
+  let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileFrom = 0, smileAt = 0, blinkAt = -1e9;
+  const gazeAt = V(0, 0, 0);
   const e = new THREE.Euler(), pilotQ = new THREE.Quaternion();
   const eyeP = V(0, 0, 0), lookP = V(0, 0, 0);
 
@@ -329,13 +339,16 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       group.visible = true; group.position.copy(eye);
       const t = performance.now(), dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016; last = t;
 
-      const back = ss(0.04, 0.42, q), close = ss(0.44, 0.76, q), turn = ss(0.42, 0.78, q);
+      const back = ss(0.04, 0.42, q), close = ss(0.44, 0.76, q);
+      // One clock for the whole turn. His eyes go first, then head, neck, chest and arms
+      // (each starts a few frames later in the clip), and the chair swings round last.
+      const turn = Math.min(1, Math.max(0, (q - 0.42) / 0.36));
       const lit = ss(0.05, 0.3, q);
       power.value = lit;
       screens.forEach((m, i) => { m.uniforms.uOn.value = Math.min(1, Math.max(0, lit * 1.7 - Math.abs(i - 2.5) * 0.14)) * 0.92; });
 
       // The chair runs back on its rails, then swivels toward the aisle.
-      const slide = ss(0.0, 0.42, turn), spin = ss(0.16, 1, turn);
+      const slide = ss(0.0, 0.5, turn), spin = ss(0.22, 1, turn);
       swivel.position.z = -lerp(SEAT_AHEAD, SEAT_BACK, slide);
       swivel.rotation.y = -2.05 * spin;
 
@@ -348,7 +361,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       camera.position.copy(room.localToWorld(eyeP)); camera.lookAt(room.localToWorld(lookP)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       air.sunView.value.copy(DECK_SUN).transformDirection(room.matrixWorld).transformDirection(camera.matrixWorldInverse);
 
-      sun.intensity = 3.6; cabin.intensity = lerp(0.7, 1.9, turn); room9.intensity = 1.5;
+      sun.intensity = 3.6; cabin.intensity = lerp(0.7, 2.35, turn); room9.intensity = lerp(1.5, 1.2, turn);
       const mid = room.localToWorld(V(SEAT_X, 1.0, 0.1)), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
       for (const l of [sun, cabin]) { l.target.position.copy(mid); l.target.updateMatrixWorld(); }
       sun.position.copy(mid).addScaledVector(dir(DECK_SUN.clone()), 0.35);
@@ -356,7 +369,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
 
       let busy = false;
       if (ready && keeper) {
-        keeper.begin(Math.min(0.9999, spin * 0.75 + slide * 0.25) * clip);
+        keeper.begin(Math.min(0.9999, turn) * clip);
         // His head and eyes follow the pointer once he has turned round.
         const see = ss(0.72, 0.86, q), k = 1 - Math.exp(-dt * 7);
         const want = target.on * see;
@@ -368,30 +381,30 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         // Breathing, blinking and the small shifts of someone sitting still, each set fresh from his pose.
         const life = lifeAt(t / 1000), calm = alive ? 1 : 0;
         const air2 = life.breath * calm;
-        if (chest) turnBy(chest as THREE.Bone, new THREE.Quaternion().setFromEuler(e.set(-0.014 * air2, 0, 0)), pilotQ);
-        for (const s of shoulders) turnBy(s, new THREE.Quaternion().setFromEuler(e.set(0, 0, (/L/.test(s.name.slice(-2)) ? 1 : -1) * 0.022 * air2)), pilotQ);
+        if (chest) turnBy(chest as THREE.Bone, new THREE.Quaternion().setFromEuler(e.set(-0.02 * air2, 0, 0)), pilotQ);
+        for (const s of shoulders) turnBy(s, new THREE.Quaternion().setFromEuler(e.set(0, 0, (/L/.test(s.name.slice(-2)) ? 1 : -1) * 0.03 * air2)), pilotQ);
         const settle = ss(0.6, 0.8, q), tilt = 0.035 * settle - 0.02 * Math.sin(Math.PI * ss(0.6, 0.95, q));
-        const go = headTurn(yaw * 0.26 + 0.31 * spin, pitch * 0.14 + 0.06 * settle + (life.nod + 0.01 * life.breath) * calm); // meet the camera's eye, then follow the pointer
+        const go = headTurn(yaw * 0.26 + 0.31 * ss(0.02, 0.5, turn) + life.drift * calm, pitch * 0.14 + 0.06 * settle + (life.nod + 0.01 * life.breath) * calm); // meet the camera's eye, then follow the pointer
         aimHead(neck, head, go, pilotQ, tilt + life.lean * calm);
-        // The eyes reach the camera a little before the head does.
-        const lead = ss(0.45, 0.7, turn) - ss(0.7, 1, turn);
         gazeAt.copy(camera.position); const right = V(1, 0, 0).applyQuaternion(camera.quaternion), up = V(0, 1, 0).applyQuaternion(camera.quaternion), far = head ? (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).distanceTo(camera.position) : 0.1;
         gazeAt.addScaledVector(right, far * (yaw * 0.35 + life.gazeX * calm)).addScaledVector(up, far * (-pitch * 0.3 + life.gazeY * calm));
-        const meet = ss(0.5, 0.72, turn);
-        between.set(0, 0, 0); for (const y of eyes) between.add(y.o.getWorldPosition(spot)); between.multiplyScalar(1 / Math.max(1, eyes.length));
-        for (const y of eyes) {
-          // Side by side, a hair apart: eyes that both aim at a lens this close look crossed.
-          y.o.getWorldPosition(spot).sub(between).multiplyScalar(1.7).add(gazeAt);
-          lookAtPoint(y.o, y.rest, y.ahead, spot, meet, 24 * DEG);
-          if (meet < 1) turnBy(y.o, new THREE.Quaternion().setFromEuler(e.set(0, -lead * 0.35 * (1 - meet), 0, "YXZ")), pilotQ);
-        }
+        const meet = ss(0, 0.14, turn); // the eyes set off first
+        for (const y of eyes) lookAtPoint(y.o, y.rest, y.ahead, gazeAt, meet, 24 * DEG); // both at one point, so they converge as eyes do
         if (head) { const h = (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).applyMatrix4(air.toRoom.value); air.head.value.set(h.x, h.y + 0.11, h.z, 0.105); air.chest.value.set(h.x, h.y - 0.22, h.z, 0.20); }
+        const hang = (jacket as THREE.SkinnedMesh | null)?.morphTargetInfluences; if (hang) hang[0] = 1 - ss(0.1, 0.75, turn); // his jacket falls differently with his hands on the controls
         const f = (faceMesh as THREE.SkinnedMesh | null)?.morphTargetInfluences;
         if (f) {
-          const blink = Math.max(0, 1 - Math.abs(turn - 0.5) / 0.07, life.blink * calm);
+          // He is serious at the controls. The smile starts as his head arrives and takes 0.4 s, however the page is scrolled.
+          const glad = q > SMILE_AT;
+          if (glad !== smiling) { smiling = glad; smileFrom = smile; smileAt = t; if (glad) blinkAt = t + 40; }
+          smile = Math.min(1, Math.max(0, smileFrom + ((smiling ? 1 : -1) * (t - smileAt)) / 1000 / SMILE_S)); // by the clock, so a slow device gets there too
+          if (smile > 0 && smile < 1) busy = true;
+          const since = (t - blinkAt) / 1000; if (since >= 0 && since < BLINK_S) busy = true;
+          const blink = Math.max(lidAt(since), since > 1.6 ? life.blink * calm : 0); // no second blink on top of the smile's own
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
-          f[0] = ss(0.55, 0.74, q); // he is already smiling as he comes round
+          f[0] = smile * smile * (3 - 2 * smile);
           f[1] = blink; f[2] = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0);
+          creases.value = f[0];
         }
       }
       if (!busy) last = 0;

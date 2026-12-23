@@ -19,12 +19,12 @@ def eyes(H,Q,look=(0,0)):
             q=Q[k]-c; gap=(np.linalg.norm(q,axis=1)-r1)[q[:,1]<-.35*r1]
             if np.percentile(gap,12)>-.0002: break
             c=c+[0,.0002,0]
-        out.append((c,r1))
+        c=c+[0,.0009,0]; out.append((c,r1))      # and a touch deeper under the brow
     return out
 def eyetex(path='eye_tex.png',n=256):
     # azimuthal map around the gaze axis; disc radius n/2 = 90 degrees
     im=np.zeros((n,n,3),np.float32); y,x=np.mgrid[0:n,0:n]; X=(x-n/2+.5)/(n/2); Y=(y-n/2+.5)/(n/2); r=np.hypot(X,Y)*90
-    scl=np.array([196,206,216.]); im[:]=scl; im*= ((1-.34*np.clip((-Y+.02)/.22,0,1))*(1-.28*np.clip((np.abs(X)-.30)/.35,0,1)))[...,None]        # lid shadow
+    scl=np.array([158,172,186.]); im[:]=scl; im*= ((1-.58*np.clip((-Y+.05)/.24,0,1)**.8)*(1-.34*np.clip((np.abs(X)-.26)/.35,0,1)))[...,None]        # lid shadow
     I=27.5; r0=r; r=np.hypot(X,Y-1.0/90)*90      # his gaze sits a touch below the middle of the eyeball
     aa=lambda e,w=1.2: np.clip((e-r)/w+.5,0,1)[...,None]
     ir=np.array([17,28,47.]); im=im*(1-aa(I+1.6))+np.array([14,16,22.])*aa(I+1.6)

@@ -66,11 +66,17 @@ export function lookAtPoint(eye: THREE.Object3D, rest: THREE.Quaternion, forward
 // for every frame, so nothing can build up however long he sits there.
 const roll = (n: number) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
 const ease = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
-export interface Life { breath: number; blink: number; gazeX: number; gazeY: number; nod: number; lean: number }
+/** Where in the scene the smile starts, and how long it takes to arrive. */
+export const SMILE_AT = 0.735, SMILE_S = 0.4;
+/** A blink: two frames down, one shut, about four to ease open, at 24 a second. */
+const DOWN = 0.07, SHUT = 0.082;
+export const BLINK_S = 0.262;
+export const lidAt = (u: number) => (u <= 0 || u >= BLINK_S ? 0 : u < DOWN ? (u / DOWN) ** 1.6 : u < SHUT ? 1 : (1 - (u - SHUT) / (BLINK_S - SHUT)) ** 2);
+export interface Life { breath: number; blink: number; gazeX: number; gazeY: number; nod: number; lean: number; drift: number }
 export function lifeAt(t: number): Life {
   // One blink in every stretch of 3.7 s, at no fixed moment, and now and then a second straight after.
   const slot = Math.floor(t / 3.7), s = t - slot * 3.7, first = 0.3 + roll(slot) * 2.5;
-  const lid = (from: number) => { const u = s - from; return u < 0 || u > 0.3 ? 0 : u < 0.09 ? ease(u / 0.09) : 1 - ease((u - 0.12) / 0.18); };
+  const lid = (from: number) => lidAt(s - from);
   const blink = Math.max(lid(first), roll(slot + 0.5) > 0.8 ? lid(first + 0.34) : 0);
   // The eyes settle on a new spot every second or two, a degree at most from the viewer.
   const g = Math.floor(t / 1.3), u = ease((t / 1.3 - g) / 0.05), spot = (n: number, c: number) => (roll(n * 2 + c) - 0.5) * (roll(n + 0.3) > 0.45 ? 1 : 0.15);
@@ -79,6 +85,7 @@ export function lifeAt(t: number): Life {
     breath: 0.5 - 0.5 * Math.cos((t / 4.4) * Math.PI * 2),
     blink, gazeX: gaze(0), gazeY: gaze(0.5) * 0.6,
     nod: (Math.sin(t * 0.61) * 0.45 + Math.sin(t * 1.13 + 1) * 0.25) * DEG,
+    drift: (Math.sin(t * 0.37 + 1) * 0.8 + Math.sin(t * 0.83) * 0.4) * DEG,
     lean: (Math.sin(t * 0.43 + 2) * 0.5 + Math.sin(t * 0.97) * 0.2) * DEG,
   };
 }

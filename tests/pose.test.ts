@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { aimHead, DEG, headAngle, headTurn, HEAD_LIMIT, lifeAt, lookAtPoint, PoseKeeper } from "../src/film/pose";
+import { aimHead, DEG, headAngle, headTurn, HEAD_LIMIT, lidAt, lifeAt, lookAtPoint, PoseKeeper } from "../src/film/pose";
 
 const file = readFileSync("public/assets/film/deck/pilot.glb");
 const man = await new Promise<GLTF>((ok, no) => new GLTFLoader().parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer, "", ok, no));
@@ -47,7 +47,7 @@ test("breathing, blinking and glancing stay small, never build up and never fall
   for (let i = 0; i < 30 * 600; i++) {
     const t = i / 30, l = lifeAt(t);
     assert.ok(l.breath >= 0 && l.breath <= 1 && l.blink >= 0 && l.blink <= 1);
-    assert.ok(Math.abs(l.gazeX) <= 1.2 * DEG && Math.abs(l.gazeY) <= 1.2 * DEG && Math.abs(l.nod) <= DEG && Math.abs(l.lean) <= DEG);
+    assert.ok(Math.abs(l.gazeX) <= 1.2 * DEG && Math.abs(l.gazeY) <= 1.2 * DEG && Math.abs(l.nod) <= DEG && Math.abs(l.lean) <= DEG && Math.abs(l.drift) <= 1.5 * DEG);
     if (l.blink > 0.6 && open) { blinks.push(t); open = false; } else if (l.blink < 0.1) open = true;
     if (i % 10 === 0) { const a = frame(0.9999, 0.29, 0.06 + l.nod, -0.065 + l.lean); least = Math.min(least, a); most = Math.max(most, a); }
   }
@@ -65,4 +65,14 @@ test("the eyes reach the viewer, and stop at their limit", () => {
   assert.ok(facing().angleTo(near.clone().normalize()) < 1e-4);
   lookAtPoint(eye, rest, ahead, new THREE.Vector3(-1, 0, -0.2), 1, 24 * DEG);
   assert.ok(facing().angleTo(ahead.clone().applyQuaternion(head.quaternion)) < 24.01 * DEG);
+});
+
+test("a blink is quick: two frames down, one shut at most, three or four to open", () => {
+  for (let start = 0; start < 1; start += 0.1) {
+    const lid = Array.from({ length: 12 }, (_, i) => lidAt((i - 1 + start) / 24)), shut = lid.filter((x) => x > 0.97).length, top = lid.indexOf(Math.max(...lid));
+    assert.ok(lid[top] > 0.75, "the lids meet");
+    assert.ok(shut <= 1, `held shut for ${shut} frames`);
+    assert.ok(lid.slice(0, top).filter((x) => x > 0.01).length <= 2, "closes in two frames");
+    const open = lid.slice(top + 1).filter((x) => x > 0.03).length; assert.ok(open >= 2 && open <= 4, `opens over ${open} frames`);
+  }
 });
