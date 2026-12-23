@@ -33,8 +33,8 @@ def build_all():
     bpy.data.objects.remove(O['jacket']); N=N+['foot.L','foot.R','lowerleg02.L','lowerleg02.R']; w=np.concatenate([w,np.zeros((len(w),4))],1)
     F=S['f']
     for sx in(-1,1):      # iron the two dense spots on the chest
-        d=np.linalg.norm((R-[sx*.095,-.12,.405])*[1,.6,1],axis=1); ks=set(np.where(d<.055)[0].tolist()); ff=[f for f in F if any(i in ks for i in f)]
-        R=lsmooth(R,ff,160,fix=set(i for f in ff for i in f)-ks)
+        d=np.linalg.norm((R-[sx*.095,-.12,.405])*[1,.6,1],axis=1); ks=set(np.where(d<.062)[0].tolist()); ff=[f for f in F if any(i in ks for i in f)]
+        R=lsmooth(R,ff,420,fix=set(i for f in ff for i in f)-ks)
     loops=boundary(F); kd=cKDTree(R)
     near=lambda P,k=4: (lambda d,i: w[i].mean(1) if k>1 else w[i])(*kd.query(P,k=k))
     # main opening loop: the one that runs over the neck and down the front

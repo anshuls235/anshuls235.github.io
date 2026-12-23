@@ -15,8 +15,8 @@ def font(px):
     except Exception: pass
     return f
 BONE=(226,220,204); TEAL=(112,255,223); AMB=(255,186,84); DIM=(150,158,156)
-C=dict(shell=(.105,.135,.15),trim=(.045,.058,.066),pad=(.075,.095,.105),black=(.012,.014,.016),dark=(.028,.034,.038),panel=(.06,.075,.083),metal=(.38,.38,.37),knob=(.05,.055,.058),bone=(.55,.52,.46),
- leather=(.23,.165,.115),fleece=(.42,.36,.29),belt=(.03,.035,.04),floor=(.035,.038,.042),teal=(.10,.72,.55),amber=(1.,.46,.09),red=(.55,.03,.02),white=(.9,.86,.78),off=(.03,.035,.035),green=(.1,.6,.25))
+C=dict(shell=(.27,.28,.275),trim=(.13,.145,.15),pad=(.10,.13,.14),black=(.012,.014,.016),dark=(.028,.034,.038),panel=(.085,.10,.108),metal=(.38,.38,.37),knob=(.05,.055,.058),bone=(.55,.52,.46),
+ leather=(.27,.155,.085),fleece=(.50,.43,.35),belt=(.03,.035,.04),floor=(.055,.058,.062),teal=(.10,.72,.55),amber=(1.,.46,.09),red=(.55,.03,.02),white=(.9,.86,.78),off=(.03,.035,.035),green=(.1,.6,.25))
 class Acc:
     def __init__(s): s.v=[];s.f=[];s.c=[];s.e=[]
     def add(s,M,vs,fs,col,em=0.):
@@ -87,7 +87,7 @@ SHELL=[]
 def mat(name): 
     m=bpy.data.materials.get(name) or bpy.data.materials.new(name); return m
 def mobj(name,me,col,coll=SHELL,smooth=True,ang=40):
-    o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); o['col']=C[col] if isinstance(col,str) else col; coll.append(o)
+    o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); o['col']=C[col] if isinstance(col,str) else col; o['mat']=col if isinstance(col,str) else 'pad'; coll.append(o)
     if smooth:
         for p in me.polygons: p.use_smooth=True
     return o
@@ -315,6 +315,46 @@ def extras():
     rbox('cmp',T(0,.955,1.375)@RX(-.2),.075,.07,.065,'black',.014); cyl(T(0,.918,1.405)@RX(math.pi/2-.2),.024,.024,.004,C['bone'],18)
     # wiper arms outside the glass, sun visors folded up
     for s in(-1,1): rbox('visor',T(s*.50,.80,1.50)@RX(-.95),.62,.012,.17,(.02,.05,.055),.005)
+def fittings():
+    """the small things a real cockpit is full of, where the camera comes to rest"""
+    import random as R; r=R.Random(4)
+    for sx in(-1,1):
+        a=V((sx*1.02,1.16,0)); b=V((sx*1.24,-.55,0)); d=(b-a).normalized()
+        M=basis((a.x,a.y,.98),d,V((-sx*.20,0,1))); s=1 if sx<0 else -1   # local z points into the cabin on the left, out on the right
+        # fasteners round the side windows
+        for x,y in((-.02,.03),(.38,.025),(.79,.03),(.79,.27),(.79,.50),(1.34,.05),(1.36,.25),(1.27,.46),(1.0,.505),(.5,.525),(.18,.535)):
+            cyl(M@T(x,y,s*.034)@(Matrix() if s>0 else RX(math.pi)),.0075,.0065,.0030,C['metal'],10); box(M@T(x,y,s*.0372)@RZ(r.uniform(0,3)),.0085,.0014,.0004,C['black'])
+        # a roller blind cassette over each window and its pull
+        rbox('blind',M@T(.42,.565,s*.045),.62,.034,.03,'dark',.012,coll=SHELL,cz=True); rbox('blind',M@T(1.06,.535,s*.045),.42,.034,.03,'dark',.012,coll=SHELL,cz=True)
+        box(M@T(.42,.542,s*.052),.05,.012,.004,C['bone']); box(M@T(1.06,.512,s*.052),.05,.012,.004,C['bone'])
+        # reading lamp on a gooseneck, map pocket and a mask box below the sill
+        q=M@V((.79,.60,s*.03)); tube('neck',[tuple(q),tuple(q+V((-sx*.05,-.03,-.01))),tuple(q+V((-sx*.10,-.05,-.05)))],.0045,'black',1)
+        cyl(T(*(q+V((-sx*.10,-.05,-.055))))@RX(math.pi)@RY(sx*.35),.013,.020,.030,C['black'],14,0,True,C['white'])
+        rbox('mask',T(sx*1.175,-.10,.70)@RZ(-sx*.13),.035,.26,.17,'dark',.012); rbox('maskl',T(sx*1.155,-.10,.715)@RZ(-sx*.13),.012,.22,.14,'panel',.006)
+        box(T(sx*1.148,-.10,.79)@RZ(-sx*.13)@RY(-sx*math.pi/2),.03,.09,.001,C['red'])
+        # louvres high on the wall
+        for k in range(6): rbox('louv',T(sx*(1.075+.004*k),-.62-.0*k,1.10+.022*k)@RY(sx*.3),.02,.30,.008,'black',.003)
+    # air outlets and speaker grilles in the ceiling
+    for sx in(-1,1):
+        for y in(.42,-.30):
+            c=V((sx*.64,y,1.60+.30*math.sin(math.acos(min(1,.64/1.12)))-.012)); n=RY(sx*.52)@RX(math.pi); cyl(T(*c)@n,.040,.036,.012,C['dark'],22); cyl(T(*c)@n@T(0,0,.012),.020,.014,.014,C['black'],16)
+        for k in range(-4,5):
+            for j in range(-4,5):
+                if k*k+j*j<=17: 
+                    x=sx*(.80+j*.011); z=1.60+.30*math.sin(math.acos(min(1,abs(x)/1.14)))-.006; cyl(T(x,.06+k*.013,z)@RY(sx*.75)@RX(math.pi),.0036,.0036,.002,C['black'],6)
+    # handset on its cradle and a coiled cord down the back of the pedestal
+    rbox('hs',T(.0,-.135,.36)@RX(.10),.055,.030,.17,'black',.012); 
+    tube('coil',[(.03+.011*math.cos(t),-.150+.011*math.sin(t),.35-.0032*t) for t in np.linspace(0,60,240)],.0022,'black',0,n=1)
+    # the headset lead, plugged in below
+    tube('lead',[(-1.07,-.30,1.10),(-1.085,-.27,.98),(-1.10,-.18,.93),(-1.09,-.08,.86)],.0032,'black',1)
+    # wipers parked across the glass, outside
+    s=math.radians(34); M=basis((0,1.30,.98),(1,0,0),(0,-math.sin(s),math.cos(s)))
+    for q in(-1,1):
+        tube('wip',[tuple(M@V((q*.13,.0,-.05))),tuple(M@V((q*.40,.075,-.05))),tuple(M@V((q*.66,.10,-.045)))],.006,'black',1); tube('blade',[tuple(M@V((q*.30,.085,-.040))),tuple(M@V((q*.84,.11,-.040)))],.0055,'black',1)
+    # screws across the front frame
+    for x in np.linspace(-.98,.98,9):
+        for y in(-.045,.80): cyl(M@T(x*(1 if y<0 else .95),y,.037),.008,.007,.003,C['metal'],10)
+    for y in(.12,.28,.44): cyl(M@T(0,y,.037),.007,.006,.003,C['metal'],10)
 def seat(name,coll,sx):
     """pilot's seat in its own frame: hip centre at the origin, facing +Y, floor at -z"""
     S=lambda n,M,a,b,c,col,r=.03,g=4: rbox(name+n,M,a,b,c,col,r,g,coll)
@@ -336,6 +376,11 @@ def seat(name,coll,sx):
     # rear shell with a pocket and stitched lines
     S('shell',R@T(0,-.284,-.08),.36,.03,.42,'dark',.013); S('pocket',R@T(0,-.310,-.04),.30,.022,.19,'black',.01)
     for z in(.17,.27): tube(name+'st',[tuple(R@V((x,-.3045,z))) for x in(-.17,0,.17)],.0022,'teal',1,coll)
+    # piping down both edges of the back, round the headrest, and rows of stitches
+    def edge(z,s,w,d): x=s*w/2*.93; return tuple(R@V((x,-.215+d*.62+.035*.93**3,z)))
+    prof=((-.10,.43,.08),(-.02,.452,.086),(.12,.465,.090),(.28,.42,.085),(.37,.35,.075))
+    for s in(-1,1): tube(name+'pipe',[edge(z,s,w,d) for z,w,d in prof],.0045,'dark',1,coll)
+    q=[(-.115,.50)]+[(-.082-.033*math.cos(t),.556+.034*math.sin(t)) for t in np.linspace(0,math.pi/2,6)]; q=q+[(-x,z) for x,z in q[::-1]]; tube(name+'pipe',[tuple(R@V((x,-.225+hy,z+hz))) for x,z in q],.0030,'dark',1,coll,n=1)
     # armrests on their pivots
     for s in(-1,1):
         S('arm',T(s*.285,.055,.075),.065,.36,.04,'leather',.018); S('armb',T(s*.285,-.15,-.03),.035,.05,.13,'dark',.012); S('piv',T(s*.262,-.15,.05),.03,.07,.07,'dark',.014)
@@ -345,7 +390,7 @@ def seat(name,coll,sx):
     S('base',T(0,.03,-.42),.30,.34,.24,'dark',.03); S('foot',T(0,.03,-.485),.40,.52,.06,'metal',.015)
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    room(); SC=main_panel(); fcu(); overhead(); ped=pedestal(); side(-1); side(1); pedals(); extras()
+    room(); SC=main_panel(); fcu(); overhead(); ped=pedestal(); side(-1); side(1); pedals(); extras(); fittings()
     return SC,ped
 def panel_mesh():
     vs=[];fs=[];uv=[]

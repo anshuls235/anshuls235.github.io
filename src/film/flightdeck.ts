@@ -1,85 +1,91 @@
 // 02 At the controls: the flight deck and its pilot. Both are modelled in
-// Blender (scripts/blender/flight_deck.py and pilot.py). The room's light is
+// Blender (scripts/blender/cockpit). The room's light is
 // baked, so it costs one texture read per pixel; the pilot, his chair and the
 // displays are live. Everything here is a function of the scroll position,
-// plus his head following the pointer, so nothing moves on its own.
+// plus his head following the pointer, so nothing moves on its own. Colour,
+// creases, worn edges and light are baked from procedural materials in Cycles;
+// deck-light.ts adds what changes with the camera.
 //
 // Inside `room` the units are metres with the Blender axes turned to three's:
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
 import { aimHead, headAngle, headTurn, PoseKeeper, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Light in the light map is stored divided by this, so it can go past white. */
-const LIGHT_RANGE = 6;
-/** Where the sun stands for the baked light: ahead, to the left and low. */
-export const DECK_SUN = V(-0.4975, 0.2588, -0.828).normalize();
+export { DECK_SUN };
+/** Light in the baked picture is stored divided by this, so it can go past white,
+    and to the power 2/3, so the dark corners keep their steps. */
+const LIGHT_RANGE = 3;
 /** The six displays: centre x, in metres. They share one plane. */
 const SCREENS = [-0.79, -0.545, -0.165, 0.165, 0.545, 0.79];
 /** The captain's hips, at the controls and with the chair run back. */
 const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = 0.1, SEAT_BACK = -0.34;
 
-const eyeU = { value: new THREE.Vector3() }; // the camera, in room metres
-/* A still surface: colour times baked light, plus a cheap sheen from a sky that is
-   warm where the sun is. No live lights, so phones draw it quickly. */
-function stillMaterial(kind: "shell" | "panel" | "prop", maps: { light?: THREE.Texture; art?: THREE.Texture }, power: { value: number }) {
+const air = deckLight();
+/* A still surface: its baked look, plus the bright windshield mirrored in it. No
+   live lights, so phones draw it quickly. The vertex colour holds how rough and
+   how shiny each part is; on props it is the light itself. */
+function stillMaterial(kind: "shell" | "panel" | "prop", maps: { light?: THREE.Texture; art?: THREE.Texture }) {
   return new THREE.ShaderMaterial({
     vertexColors: kind !== "panel",
     side: THREE.DoubleSide,
-    uniforms: { uLight: { value: maps.light ?? null }, uArt: { value: maps.art ?? null }, uSun: { value: DECK_SUN }, uPower: power, uEye: eyeU },
+    uniforms: { uLight: { value: maps.light ?? null }, uArt: { value: maps.art ?? null }, ...lightUniforms(air) },
     defines: kind === "shell" ? { SHELL: 1 } : kind === "panel" ? { PANEL: 1 } : { PROP: 1 },
-    vertexShader: /* glsl */ `
-      varying vec3 vC; varying vec2 vL; varying vec2 vA; varying vec3 vN; varying vec3 vP;
+    vertexShader: /* glsl */ `${LIGHT_VERTEX}
+      varying vec3 vC; varying vec2 vL; varying vec2 vA; varying vec3 vN;
       #ifdef PANEL
         attribute vec2 uv1;
       #endif
       void main(){
         #ifdef PANEL
-          vA = uv; vL = uv1; vC = vec3(1.);
+          vA = uv; vL = uv1; vC = vec3(.42, .5, 0.);
         #elif defined(SHELL)
           vL = uv; vC = color.rgb;
         #else
           vC = color.rgb;
         #endif
-        vN = normalize(normal); vP = position;
+        vN = mat3(uToRoom) * mat3(modelMatrix) * normal;
+        vRoom = (uToRoom * modelMatrix * vec4(position, 1.)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uLight, uArt; uniform vec3 uSun; uniform float uPower; uniform vec3 uEye;
-      varying vec3 vC; varying vec2 vL; varying vec2 vA; varying vec3 vN; varying vec3 vP;
+    fragmentShader: /* glsl */ `${LIGHT_GLSL}
+      uniform sampler2D uLight, uArt; uniform float uPower;
+      varying vec3 vC; varying vec2 vL; varying vec2 vA; varying vec3 vN;
       void main(){
-        vec3 base = vC, lit = vec3(1.);
-        #ifdef PANEL
-          base = texture2D(uArt, vA).rgb;
-        #endif
+        vec3 n = normalize(vN), v = normalize(uEye - vRoom), c; if (dot(n, v) < 0.) n = -n;
+        float rough = vC.r, shiny = vC.g, open = 1.;
         #ifdef PROP
-          base = vC * 2.;
+          c = vC * 2.; rough = .38; shiny = .45; open = min(1., .25 + dot(c, vec3(2.)));
         #else
-          lit = texture2D(uLight, vL).rgb * ${LIGHT_RANGE.toFixed(1)};
+          vec3 lit = pow(texture2D(uLight, vL).rgb, vec3(1.5)) * ${LIGHT_RANGE.toFixed(1)}; float y = dot(lit, vec3(.3, .55, .15));
+          #ifdef PANEL
+            vec3 base = texture2D(uArt, vA).rgb;
+            lit = lit / (1. + .5 * lit); c = base * mix(vec3(dot(lit, vec3(.3, .55, .15))), lit, .55);
+            // printed legends are lit from behind once the deck has power
+            c += base * smoothstep(.30, .75, max(base.r, max(base.g, base.b))) * (.55 * uPower);
+            open = min(1., .3 + 2. * y);
+          #else
+            c = lit;
+            // Every crease and scuff in the picture also breaks up the sheen.
+            vec3 px = dFdx(vRoom), py = dFdy(vRoom); float hx = dFdx(y), hy = dFdy(y), k = .010 / (y + .02);
+            vec3 r1 = cross(py, n), r2 = cross(n, px); float det = dot(px, r1);
+            n = normalize(n - (hx * r1 + hy * r2) * k / (abs(det) + 1e-9) * sign(det) * step(1e-9, abs(det)) * .5);
+            open = min(1., .15 + 5. * y);
+          #endif
         #endif
-        #ifdef PANEL
-          lit = lit / (1. + .7 * lit); lit = mix(vec3(dot(lit, vec3(.3, .55, .15))), lit, .3);
-        #endif
-        vec3 c = base * lit;
-        #ifdef PANEL
-          // printed legends are lit from behind once the deck has power
-          float ink = smoothstep(.30, .75, max(base.r, max(base.g, base.b)));
-          c += base * ink * (.55 * uPower);
-        #endif
-        #ifndef PROP
-          // a soft sheen from the sky ahead and the lamp behind
-          vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-          vec3 v = normalize(uEye - vP), r = reflect(-v, n);
-          float fr = .03 + .11 * pow(1. - max(dot(n, v), 0.), 5.);
-          vec3 env = mix(vec3(.10,.12,.13), vec3(1.5,1.0,.68), smoothstep(.25, .95, dot(r, uSun))) + vec3(.35,.45,.5) * smoothstep(.2, .8, -r.z) * step(0., r.y);
-          c += env * fr * (.35 + .65 * min(1., dot(lit, vec3(.4))));
-        #endif
+        if (shiny > .02) {
+          float fr = .045 + .40 * pow(1. - max(dot(n, v), 0.), 5.);
+          c += windowIn(vRoom, reflect(-v, n), rough) * fr * shiny * open * (1.5 - rough);
+        }
         c *= .55 + .45 * uPower;
+        c += cabinAir();
+        c += (dh(gl_FragCoord.xy * .37) - .5) * .006 * (.25 + c); // finer than the picture's own steps
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -87,27 +93,50 @@ function stillMaterial(kind: "shell" | "panel" | "prop", maps: { light?: THREE.T
   });
 }
 
+/* A lit display under glass: the lamp behind the seats and a few fingerprints show on it. */
+const displayMaterial = (map: THREE.Texture) => new THREE.ShaderMaterial({
+  uniforms: { map: { value: map }, uOn: { value: 0 }, ...lightUniforms(air) }, toneMapped: false,
+  vertexShader: `${LIGHT_VERTEX} varying vec2 vS; void main(){ vS = uv; vRoom = (uToRoom * modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: /* glsl */ `uniform sampler2D map; uniform float uOn; varying vec2 vS; ${LIGHT_GLSL}
+    void main(){
+      vec3 v = normalize(vRoom - uEye), r = vec3(v.x, v.y, -v.z); // the room behind, mirrored
+      vec2 q = vRoom.xy * 38.; float print = smoothstep(.55, .9, dn(q)) * (.5 + .5 * sin(length(fract(q * .5) - .5) * 60.));
+      float lamp = exp(-14. * dot(r.xy - vec2(.05, .16), r.xy - vec2(.05, .16)));
+      vec3 c = texture2D(map, vS).rgb * uOn + vec3(1., .80, .60) * lamp * (.035 + .05 * print) + vec3(.012, .013, .014);
+      vec2 e = abs(vS - .5); c *= 1. - .35 * smoothstep(.44, .5, max(e.x, e.y));
+      gl_FragColor = vec4(c + cabinAir() * .5, 1.);
+      #include <colorspace_fragment>
+    }`,
+});
+
 /* The pilot is drawn like his portrait on the site: his own colours carry most of
    the light, the cockpit's sun and glow shape him, and a rim lifts him off the deck. */
 const SKIN = new THREE.Color(0.68, 0.655, 0.66); // takes the drawn face down to the light of the cabin
-function drawnMaterial(params: THREE.MeshStandardMaterialParameters, self: number, rim: number, round = 0, second?: { map: THREE.Texture; k: { value: number } }) {
+function drawnMaterial(params: THREE.MeshStandardMaterialParameters, self: number, rim: number, round = 0, second?: { map: THREE.Texture; k: { value: number } }, painted = !!second, cloth = false) {
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
-  if (second || params.map) m.toneMapped = false; // his painted colours stay as painted
+  if (painted) m.toneMapped = false; // his painted colours stay as painted
   m.onBeforeCompile = (s) => {
+    inCabin(s, air, painted ? 0.6 : 1);
     if (second) {
       s.uniforms.map2 = { value: second.map }; s.uniforms.k2 = second.k;
       s.fragmentShader = `uniform sampler2D map2; uniform float k2;\n${s.fragmentShader}`.replace("#include <map_fragment>", "diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map2, vMapUv), k2);");
     }
+    // His clothes: x and y of the fold in red and green, the shade inside it in blue.
+    if (cloth) s.fragmentShader = s.fragmentShader
+      .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
+      .replace("#include <normal_fragment_maps>", "vec2 tilt = (fold.xy * 2. - 1.) * normalScale; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));");
     // Hair is lit as one soft mass, with only a hint of each lock.
     if (round) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position), ${round.toFixed(2)}));`);
-    s.fragmentShader = s.fragmentShader.replace(
+    s.fragmentShader = `uniform vec3 uSunV;\n${s.fragmentShader}`.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
        { float f = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
-         totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(vec3(.10,.42,.40), vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)}; }`,
+         totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(vec3(.10,.42,.40), vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
+         // the low sun behind him, catching his edge
+         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${(round ? 0.1 : painted ? 0.55 : 0.8).toFixed(2)}; }`,
     );
   };
-  m.customProgramCacheKey = () => `drawn${self}${rim}${round}${second ? 2 : 1}`;
+  m.customProgramCacheKey = () => `drawn${self}${rim}${round}${second ? 2 : 1}${painted}${cloth}`;
   return m;
 }
 
@@ -138,11 +167,9 @@ export interface FlightDeck {
   hide(): void;
   /** Pointer in -1..1 across the stage, or null when it leaves. */
   point(x: number, y: number, on: boolean): void;
+  /** Degrees his head is turned from his chest, for the tests. */
+  headAngle(): number | null;
   /** True when a tap lands on him: he winks back. */
-  /** Degrees his head is turned from his chest, for the tests. */
-  headAngle(): number | null;
-  /** Degrees his head is turned from his chest, for the tests. */
-  headAngle(): number | null;
   tap(ndcX: number, ndcY: number, camera: THREE.PerspectiveCamera): boolean;
 }
 
@@ -154,14 +181,14 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   group.scale.setScalar(0.1);          // the film's unit is 10 m
   group.visible = false;
 
-  const power = { value: 0 };
+  const power = air.power; power.value = 0;
   const texLoader = new THREE.TextureLoader();
   const tex = (file: string, srgb = true) => {
     const t = texLoader.load(`${base}assets/film/deck/${file}`, changed);
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
   };
   const size = small ? "-1024" : "";
-  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), face = tex("face.webp"), laugh = tex("smile.webp"), iris = tex("eye.webp");
+  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), face = tex("face.webp"), laugh = tex("smile.webp"), iris = tex("eye.webp");
   face.wrapS = laugh.wrapS = THREE.RepeatWrapping;
   const smiling = { value: 0 }; // crossfades the straight face and the smile, both painted from his photos
 
@@ -169,12 +196,14 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   const paint = (d: (g: CanvasRenderingContext2D, w: number, h: number) => void) => canvasTex(512, 512, d);
   const pfd = paint(drawPFD), nd = paint(drawND), eicas = paint(drawEICAS), sys = paint(drawSYS);
   const screens = [pfd, nd, eicas, sys, nd, pfd].map((map, i) => {
-    const m = new THREE.MeshBasicMaterial({ map, toneMapped: false, color: 0 });
+    const m = displayMaterial(map);
     const s = new THREE.Mesh(new THREE.PlaneGeometry(0.215, 0.215), m);
     s.position.set(SCREENS[i], 0.7289, -0.8157); s.rotation.x = -Math.atan2(0.0292, 0.213);
     room.add(s);
     return m;
   });
+
+  room.add(buildGlass(air));
 
   const swivel = new THREE.Group(); // the captain's chair and the captain
   swivel.position.set(SEAT_X, SEAT_Y, -SEAT_AHEAD);
@@ -203,8 +232,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     const [deck, man] = await Promise.all([glb(loader, `${base}assets/film/deck/deck.glb`), glb(loader, `${base}assets/film/deck/pilot.glb`)]);
     deck.scene.updateMatrixWorld(true);
     const mats: Record<string, THREE.Material> = {
-      shell: stillMaterial("shell", { light }, power), panels: stillMaterial("panel", { light, art }, power), props: stillMaterial("prop", {}, power),
-      seat: drawnMaterial({ vertexColors: true, roughness: 0.62 }, 0.42, 0.05),
+      shell: stillMaterial("shell", { light }), panels: stillMaterial("panel", { light, art }), props: stillMaterial("prop", {}),
+      seat: drawnMaterial({ map: hide, color: new THREE.Color(0.62, 0.55, 0.5), roughness: 0.6 }, 0.12, 0.04),
     };
     for (const name of ["shell", "panels", "props", "seat"]) {
       const m = deck.scene.getObjectByName(name) as THREE.Mesh;
@@ -217,10 +246,10 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
         if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, color: SKIN, roughness: 0.75 }, 0.5, 0.06, 0, { map: laugh, k: smiling }); }
-        else if (o.name.startsWith("teeth")) { m.material = drawnMaterial({ map: laugh, color: SKIN, roughness: 0.6, side: THREE.DoubleSide }, 0.5, 0); m.castShadow = false; }
+        else if (o.name.startsWith("teeth")) { m.material = drawnMaterial({ map: laugh, color: SKIN, roughness: 0.6, side: THREE.DoubleSide }, 0.5, 0, 0, undefined, true); m.castShadow = false; }
         else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.42, 0.5, 0.68), roughness: 0.72, side: THREE.DoubleSide }, 0.16, 0.07, 0.6);
-        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.2 }, 0.34, 0); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
-        else m.material = drawnMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }, 0.20, 0.08);
+        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.2 }, 0.34, 0, 0, undefined, true); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
+        else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, 0.14, 0.10, 0, undefined, false, true);
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
@@ -280,7 +309,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const back = ss(0.04, 0.42, q), close = ss(0.44, 0.76, q), turn = ss(0.42, 0.78, q);
       const lit = ss(0.05, 0.3, q);
       power.value = lit;
-      screens.forEach((m, i) => m.color.setScalar(Math.min(1, Math.max(0, lit * 1.7 - Math.abs(i - 2.5) * 0.14)) * 0.92));
+      screens.forEach((m, i) => { m.uniforms.uOn.value = Math.min(1, Math.max(0, lit * 1.7 - Math.abs(i - 2.5) * 0.14)) * 0.92; });
 
       // The chair runs back on its rails, then swivels toward the aisle.
       const slide = ss(0.0, 0.42, turn), spin = ss(0.16, 1, turn);
@@ -290,10 +319,11 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       // Camera: at the glass, back between the seats, then in on him.
       const [a, b, c] = shots(narrow, aspect);
       eyeP.copy(a.eye).lerp(b.eye, back).lerp(c.eye, close); lookP.copy(a.look).lerp(b.look, back).lerp(c.look, close);
-      eyeU.value.copy(eyeP);
+      air.eye.value.copy(eyeP);
       camera.up.set(0, 1, 0); camera.fov = lerp(lerp(a.fov, b.fov, back), c.fov, close);
-      group.updateMatrixWorld(true);
+      group.updateMatrixWorld(true); air.toRoom.value.copy(room.matrixWorld).invert();
       camera.position.copy(room.localToWorld(eyeP)); camera.lookAt(room.localToWorld(lookP)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+      air.sunView.value.copy(DECK_SUN).transformDirection(room.matrixWorld).transformDirection(camera.matrixWorldInverse);
 
       sun.intensity = 3.6; cabin.intensity = lerp(0.9, 2.1, turn); glow.intensity = 0.3;
       const mid = room.localToWorld(V(SEAT_X, 1.0, 0.1)), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
@@ -318,6 +348,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         // The eyes reach the camera a little before the head does.
         const lead = ss(0.45, 0.7, turn) - ss(0.7, 1, turn);
         for (const y of eyes) { y.o.quaternion.copy(y.rest); y.o.updateMatrixWorld(true); turnBy(y.o, new THREE.Quaternion().setFromEuler(e.set(pitch * 0.12, yaw * 0.26 - lead * 0.35, 0, "YXZ")), pilotQ); }
+        if (head) { const h = (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).applyMatrix4(air.toRoom.value); air.head.value.set(h.x, h.y + 0.11, h.z, 0.105); air.chest.value.set(h.x, h.y - 0.22, h.z, 0.20); }
         const f = (faceMesh as THREE.SkinnedMesh | null)?.morphTargetInfluences;
         if (f) {
           const blink = Math.max(0, 1 - Math.abs(turn - 0.5) / 0.07);
