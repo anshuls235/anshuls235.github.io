@@ -46,9 +46,14 @@ export interface Mission {
   title: string;
   /** Photo stops in order, by the names the city's map gives them. */
   stops: string[];
+  /** A landing mission: the pad to put it down on (landing.ts). It has no photo stops. */
+  land?: string;
 }
 
 export const MISSIONS: Mission[] = [
+  { id: "dubai-helipad", city: "dubai", title: "Land on the Burj Al Arab", stops: [], land: "burj-al-arab" },
+  { id: "delhi-lawns", city: "delhi", title: "Land on Kartavya Path", stops: [], land: "kartavya" },
+  { id: "bengaluru-pitch", city: "bengaluru", title: "Land at the Chinnaswamy", stops: [], land: "chinnaswamy" },
   { id: "dubai-downtown", city: "dubai", title: "Downtown towers", stops: ["Burj Khalifa", "Museum of the Future", "Index Tower", "Gevora Hotel"] },
   { id: "dubai-marina", city: "dubai", title: "Marina to Ain Dubai", stops: ["Princess Tower", "Cayan Tower", "Ain Dubai"] },
   { id: "delhi-kartavya", city: "delhi", title: "Kartavya Path", stops: ["Rashtrapati Bhavan", "Parliament House", "National Museum", "India Gate"] },

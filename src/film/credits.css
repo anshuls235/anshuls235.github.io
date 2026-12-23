@@ -249,6 +249,7 @@
 .credits .sky-credit {position: absolute; z-index: 3; right: 14px; bottom: 8px; margin: 0; font-size: 10px; color: rgb(255 250 240 / 70%); text-shadow: 0 1px 3px rgb(0 0 0 / 60%);}
 .credits .sky-credit a {color: inherit; text-decoration: underline; text-underline-offset: 2px;}
 .credits .sky-over {position: absolute; z-index: 6; top: 50%; left: 50%; width: min(440px, calc(100% - 32px)); padding: 26px 28px 28px; color: #f2f3ed; border-color: rgb(221 238 233 / 22%); background: linear-gradient(160deg, rgb(28 29 38 / 82%), rgb(9 14 18 / 74%)); transform: translate(-50%, -50%);}
+.credits .sky-over {max-height: calc(100% - 24px); overflow: hidden auto; scrollbar-width: none;}
 .credits .sky-over[hidden] {display: none;}
 .credits .sky-over > .mono {color: #7fdfd4;}
 .credits .sky-over h3 {margin: 4px 0 16px; font: italic 400 60px/0.9 var(--k-serif);}
@@ -257,6 +258,18 @@
 .credits .sky-over dt {font-size: 10px; color: #a9a196;}
 .credits .sky-over dd {margin: 0; font: 400 28px/1 var(--k-serif);}
 .credits .sky-over dl div:first-child dd {font-size: 72px; color: #7fdfd4;}
+.credits .sky-photos {margin: -4px 0 16px;}
+.credits .sky-photos[hidden] {display: none;}
+.credits .sky-photos > .mono {margin: 0 0 10px; font-size: 10.5px; color: #a9a196;}
+.credits .sky-photos > div {display: flex; gap: 10px; margin: 0 -28px; padding: 4px 28px 8px; overflow-x: auto; scrollbar-width: none;}
+.credits .sky-photos button {flex: 0 0 148px; display: grid; gap: 6px; padding: 6px 6px 8px; border: 0; border-radius: 3px; background: #e9e4d8; color: #0e161b; font: italic 400 16px/1.05 var(--k-serif); text-align: left; cursor: pointer; rotate: -1.2deg; transition: rotate 0.3s, translate 0.3s;}
+.credits .sky-photos button:nth-child(even) {rotate: 1deg;}
+.credits .sky-photos button:is(:hover, :focus-visible) {rotate: 0deg; translate: 0 -3px;}
+.credits .sky-photos canvas {position: static; display: block; width: 100%; height: auto; aspect-ratio: 3 / 2;}
+.credits .sky-photos span {overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.credits .sky.is-snap::after {content: ""; position: absolute; z-index: 5; inset: 0; pointer-events: none; background: #fff; opacity: 0; animation: sky-snap 0.45s ease-out;}
+@keyframes sky-snap { from { opacity: 0.42; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {.credits .sky.is-snap::after {animation: none;}}
 .credits .sky-stamps {margin: -6px 0 16px; font-size: 10.5px; line-height: 1.7; color: #a9a196;}
 .credits .sky-stamps:empty {display: none;}
 .credits .sky-stamps b {color: #7fdfd4; font-weight: 600;}
@@ -379,6 +392,9 @@
 /* Mid-size screens: the readouts stay clear of the clock in the middle. */
 @media (min-width: 761px) and (max-width: 1280px) {
   .credits .sky-hud > div:has([data-hud="vario"]) {display: none;}
+}
+@media (min-width: 761px) and (max-width: 1140px) {
+  .credits .sky[data-sky-mode="play"] :is(.sky-when, .sky-cities) {display: none;}
 }
 @media (min-width: 761px) and (max-width: 1080px) {
   .credits .sky-hud > div:has([data-hud="combo"]), .credits .sky-hud > div:has([data-hud="alt"]) {display: none;}

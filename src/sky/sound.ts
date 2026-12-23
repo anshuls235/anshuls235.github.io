@@ -8,6 +8,7 @@ export interface Sound {
   pickup(kind: "boost" | "lift" | "time"): void;
   miss(): void;
   land(): void;
+  shutter(): void;
   setMuted(muted: boolean): void;
   stop(): void;
 }
@@ -89,6 +90,11 @@ export function createSound(): Sound | null {
       tone(80, at, 0.4, 0.4);
       tone(55, at + 0.02, 0.6, 0.3);
       windGain.gain.setTargetAtTime(0, at, 0.1);
+    },
+    shutter() {
+      const at = ctx.currentTime;
+      tone(2400, at, 0.03, 0.1, "square");
+      tone(1500, at + 0.07, 0.04, 0.09, "square");
     },
     setMuted(muted) {
       master.gain.setTargetAtTime(muted ? 0 : 0.7, ctx.currentTime, 0.05);

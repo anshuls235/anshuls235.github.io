@@ -147,7 +147,12 @@ export function prepareCity(index: CityIndex, ground: GroundGrid | null = null, 
   function hits(x: number, y: number, z: number): boolean {
     for (let l = 0; l < index.landmarks.length; l++) {
       const lm = index.landmarks[l];
-      if (lm.kind === "stadium") continue; // open field at the centre
+      if (lm.kind === "stadium") {
+        // The stands and their roof stand all round; the pitch in the middle is open sky.
+        const r = Math.hypot(x - lm.x, z - lm.z);
+        if (r > lm.radius * 0.74 && r < lm.radius && y - lmBase[l] < 33) return true;
+        continue;
+      }
       if (lm.kind === "connaught") {
         // Connaught Place: the ring of low blocks round Central Park (the park and
         // its flag are open to fly over)

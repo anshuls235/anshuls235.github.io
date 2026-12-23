@@ -74,6 +74,18 @@ export function assist(glider: Glider, stick: { roll: number; pitch: number }, b
   glider.controls.pitch = clamp(pitch, -0.8, 0.8);
 }
 
+/**
+ * On final approach the assist flies the speed: airbrakes out down to about
+ * 68 km/h, then fully open over the mark, so the plane settles instead of floating on.
+ */
+export function landingBrakes(glider: Glider, height: number, away: number, reach: number) {
+  if (away > 420) return;
+  const t = glider.telemetry, over = away < reach + 6 && height < 6;
+  glider.controls.brake = Math.max(glider.controls.brake, over ? 1 : clamp((t.airspeed - 18.5) / 4, 0, 1));
+  // Hold the nose where a round-out would: a hand's width of sink, never a balloon back up.
+  if (over && t.vario > -0.9) glider.controls.pitch = Math.min(glider.controls.pitch, 0.02);
+}
+
 export interface PilotState {
   leg: number;
   climbing: boolean;

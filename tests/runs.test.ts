@@ -22,7 +22,7 @@ test("times read as minutes, seconds and tenths", () => {
 });
 
 test("every mission's stops are on its city's map, and each tour is a short flight", () => {
-  for (const m of MISSIONS) {
+  for (const m of MISSIONS.filter((x) => !x.land)) {
     const index = JSON.parse(readFileSync(`public/assets/sky/${m.city}/index.json`, "utf8")) as { landmarks: Place[]; postcards?: Place[] };
     const stops = missionStops(m, [...index.landmarks, ...(index.postcards ?? [])]);
     assert.ok(stops, `${m.title}: every stop is on the ${m.city} map`);

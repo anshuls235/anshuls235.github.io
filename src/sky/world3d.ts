@@ -1180,6 +1180,7 @@ interface ActiveTile {
 }
 
 export interface BuiltWorld {
+  atmo: Atmosphere;
   group: THREE.Group;
   sun: THREE.DirectionalLight;
   sunDirection: THREE.Vector3;
@@ -1267,7 +1268,7 @@ export async function buildWorld(
 
   const atmo = createAtmosphere();
   // ?skytoon=0 shows the earlier, photographic shading, for comparison.
-  if (typeof location !== "undefined" && new URLSearchParams(location.search).get("skytoon") === "0") atmo.uToon.value = 0;
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("skytoon")) atmo.uToon.value = Number(new URLSearchParams(location.search).get("skytoon")) || 0;
   atmo.uFogDensity.value = look.fog;
   atmo.uFogFalloff.value = look.falloff;
   const uNight = atmo.uNight;
@@ -1970,6 +1971,7 @@ export async function buildWorld(
   }
 
   return {
+    atmo,
     group,
     sun,
     sunDirection,
