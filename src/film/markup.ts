@@ -2,6 +2,8 @@
 // prerenders this from the saved snapshot, so the first frame, search engines,
 // reduced-motion visitors and browsers without WebGL all get the whole story.
 // WebGL and canvas layers are added on top by the other modules here.
+import { noteArt } from "./notes-art";
+import { runwayArt } from "./runway";
 import type { Content, Project } from "../lib/types";
 import { escapeHtml as e, safeUrl } from "../lib/content";
 import { CASES, CITIES, cityOf } from "./cases";
@@ -93,10 +95,6 @@ function departures(content: Content, base: string) {
       <div class="cockpit" id="controls">
         <picture class="cockpit-still"><source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/deck/still-phone.webp" width="720" height="960"><img src="${base}assets/film/deck/still.webp" width="1600" height="900" alt="${e(p.name)}, drawn as the captain, turning round in the pilot's seat with a smile" loading="lazy" decoding="async"></picture>
         <div class="cockpit-panel">
-          <figure class="crew-card">
-            <img src="${base}assets/portrait.webp" srcset="${base}assets/portrait-small.webp 400w, ${base}assets/portrait.webp 655w" sizes="(max-width: 700px) 30vw, 180px" width="655" height="840" alt="Portrait of ${e(p.name)}" loading="lazy" decoding="async">
-            <figcaption><span>${e(p.name)}</span><span>${e(p.location)}</span></figcaption>
-          </figure>
           <div class="cockpit-copy">
             <p class="eyebrow">02 · At the controls</p>
             <h2>${e(p.title)}</h2>
@@ -381,7 +379,7 @@ function arrivals(content: Content, base: string) {
         <header class="notes-head"><h3 id="notes-h">Notes from the road</h3><p>Things I wrote down so others could skip the detour.</p></header>
         <ul class="notes-list">${notes
           .map(
-            (n, i) => `<li class="note"><p class="note-meta"><span>Note ${pad(i + 1)}</span><span>${e(n.platform)}${n.published_on ? ` · ${yr(n.published_on)}` : ""}</span></p><h4>${link(n.url, e(n.title), base, "", 'data-event="social_click" data-platform="medium"')}</h4><p>${e(n.summary)}</p></li>`,
+            (n, i) => `<li class="note">${noteArt(n.title)}<div class="note-back"><p class="note-meta"><span>Note ${pad(i + 1)}</span><span>${e(n.platform)}${n.published_on ? ` · ${yr(n.published_on)}` : ""}</span></p><h4>${link(n.url, e(n.title), base, "", 'data-event="social_click" data-platform="medium"')}</h4><p>${e(n.summary)}</p></div></li>`,
           )
           .join("")}</ul>
         <p class="notes-more">${link(medium, "All writing on Medium", base, "text-link", 'data-event="social_click" data-platform="medium"')}${link(kaggle, "Notebooks on Kaggle", base, "text-link", 'data-event="social_click" data-platform="kaggle"')}${link(github, "Code on GitHub", base, "text-link", 'data-event="social_click" data-platform="github"')}</p>
@@ -416,7 +414,7 @@ function contact(content: Content, base: string) {
         ["Something to build together", "A prototype, a pilot or a product"],
         ["Just saying hello", "No agenda needed"],
       ]
-        .map(([subject, say]) => `<a class="starter" href="${e(address)}?subject=${encodeURIComponent(subject)}" data-event="contact_action"><span>${e(subject)}</span><small>${e(say)}</small></a>`)
+        .map(([subject, say], i) => `<a class="starter" href="${e(address)}?subject=${encodeURIComponent(subject)}" data-event="contact_action"><b aria-hidden="true">${"ABC"[i]}</b><span>${e(subject)}</span><small>${e(say)}</small></a>`)
         .join("")
     : "";
   const social = content.social_links
@@ -430,6 +428,7 @@ function contact(content: Content, base: string) {
       <div class="starters">${starters}</div>
       <div class="contact-bottom">${link(`mailto:${p.email}`, e(p.email), base, "contact-email", 'data-event="contact_action"')}${link(p.resume_url, "Download CV", base, "contact-cv", 'data-event="cv_download" download')}<div class="socials">${social}</div></div>
     </div>
+    ${runwayArt(base)}
   </section>`;
 }
 

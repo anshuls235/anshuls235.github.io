@@ -246,7 +246,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     ? [
         { eye: V(-0.1, 1.27, -0.5), look: V(-0.12, 1.16, -5), fov: 66 },
         { eye: V(-0.1, 1.33, 1.78), look: V(-0.27, 1.0, -0.6), fov: 62 },
-        { eye: V(-0.24, 1.28, 1.62), look: V(-0.5, 0.88, 0.3), fov: 56 },
+        { eye: V(-0.24, 1.28, 1.62), look: V(-0.5, 0.95, 0.3), fov: 58 },
       ]
     : [
         { eye: V(-0.1, 1.27, -0.5), look: V(-0.14, 1.16, -5), fov: 54 },

@@ -18,6 +18,7 @@ import { renderFilm } from "./markup";
 import { CITIES } from "./cases";
 import { bindWork } from "./work";
 import { bindCabin } from "./cabin";
+import { bindRunway } from "./runway";
 import { bindArrivals } from "./arrivals";
 import { bindHold } from "./hold";
 import { CONTROLS_AT, setGlider, yAt } from "./scroll";
@@ -206,6 +207,8 @@ function bindLight() {
   if (cabin) unbind.push(bindCabin(cabin, still));
   if (arrivals) unbind.push(bindArrivals(arrivals, still));
   if (hold) unbind.push(bindHold(hold, still));
+  const onward = document.getElementById("contact");
+  if (onward) unbind.push(bindRunway(onward, still));
 }
 
 /* ---------- The heavy layers: WebGL film, passport and Lenis ---------- */
