@@ -8,7 +8,7 @@ def paint(o,c):
     a=o.data.color_attributes.get('Col') or o.data.color_attributes.new('Col','FLOAT_COLOR','POINT'); a.data.foreach_set('color',np.tile([*c,1.],len(o.data.vertices)).astype(np.float32))
 if __name__=='__main__':
     sc=setup(700,12); H,O=build_all(); ro=O['rig']
-    SK=(.52,.245,.125)
+    SK=tuple(np.load('skin_lin.npy')*[.96,.96,.96])
     paint(O['jacket'],NAVY); paint(O['tee'],TEE); paint(O['pants'],PANTS); paint(O['hands'],SK)
     # nails and knuckles stay plain at this size; feet become shoes
     P=O['pants']; col=P.data.color_attributes['Col']; 

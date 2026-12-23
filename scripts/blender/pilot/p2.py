@@ -8,23 +8,31 @@ def colobj(name,V,F,C,rough=.45,emit=.35):
     nt.links.new(t.outputs[0],b.inputs['Base Color']); nt.links.new(t.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=emit; b.inputs['Roughness'].default_value=rough; b.inputs['Specular IOR Level'].default_value=.4
     me.materials.append(m); o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); return o
 def eyes(H,Q,look=(0,0)):
-    out=[]
+    """eyeballs that sit behind his lids exactly as they do on the base head"""
+    out=[]; P=H['P']; B=np.arange(13380)
     for s in('l','r'):
-        vi=sorted(set(i for f,x in zip(H['fs'],H['g']) if x==f'helper-{s}-eye' for i in f)); c=(Q[vi].max(0)+Q[vi].min(0))/2; r=(Q[vi,2].max()-Q[vi,2].min())/2
-        out.append((c,r))
+        vi=sorted(set(i for f,x in zip(H['fs'],H['g']) if x==f'helper-{s}-eye' for i in f)); c0=(P[vi].max(0)+P[vi].min(0))/2; r=(P[vi,2].max()-P[vi,2].min())/2
+        d=np.linalg.norm(P[B]-c0,axis=1); k=B[(d<1.16*r)&(P[B,1]<c0[1])]; w=np.linalg.norm(Q[k].max(0)-Q[k].min(0))/np.linalg.norm(P[k].max(0)-P[k].min(0)); r1=r*min(1.,w)
+        c=Q[k].mean(0)+(c0-P[k].mean(0))*r1/r
+        # never through a lid: move back until every nearby lid point clears it
+        for _ in range(60):
+            q=Q[k]-c; gap=(np.linalg.norm(q,axis=1)-r1)[q[:,1]<-.35*r1]
+            if np.percentile(gap,12)>-.0002: break
+            c=c+[0,.0002,0]
+        out.append((c,r1))
     return out
 def eyetex(path='eye_tex.png',n=256):
     # azimuthal map around the gaze axis; disc radius n/2 = 90 degrees
     im=np.zeros((n,n,3),np.float32); y,x=np.mgrid[0:n,0:n]; X=(x-n/2+.5)/(n/2); Y=(y-n/2+.5)/(n/2); r=np.hypot(X,Y)*90
-    scl=np.array([186,194,206.]); im[:]=scl; im*= ((1-.45*np.clip((-Y+.02)/.22,0,1))*(1-.28*np.clip((np.abs(X)-.30)/.35,0,1)))[...,None]        # lid shadow
+    scl=np.array([168,178,192.]); im[:]=scl; im*= ((1-.45*np.clip((-Y+.02)/.22,0,1))*(1-.28*np.clip((np.abs(X)-.30)/.35,0,1)))[...,None]        # lid shadow
     I=33.; r0=r; r=np.hypot(X,Y-6.5/90)*90      # his gaze sits a touch below the middle of the eyeball
     aa=lambda e,w=1.2: np.clip((e-r)/w+.5,0,1)[...,None]
     ir=np.array([15,23,37.]); im=im*(1-aa(I+1.6))+np.array([14,16,22.])*aa(I+1.6)
     rad=np.cos(np.arctan2(Y,X)*22)*.5+.5
     ic=ir*(1.05-.45*np.clip(-Y/.25,-.2,1))[...,None]*(1+.10*rad[...,None]); im=im*(1-aa(I-1.2))+ic*aa(I-1.2)
     im=im*(1-aa(14))+np.array([9,9,10.])*aa(14)
-    hl=np.clip((5.0-np.hypot(X*90+9,Y*90+4))/1.2+.5,0,1)[...,None]; im=im*(1-hl)+250*hl
-    hl=np.clip((2.2-np.hypot(X*90-9,Y*90-15))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.6)+210*hl*.6
+    hl=np.clip((3.4-np.hypot(X*90+9,Y*90+4))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.8)+215*hl*.8
+    hl=np.clip((2.2-np.hypot(X*90-9,Y*90-15))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.3)+190*hl*.3
     cv2.imwrite(path,im.clip(0,255).astype(np.uint8))
 def eyeball(name,c,r,mat):
     seg,ring=24,12; V=[];F=[];UV=[]

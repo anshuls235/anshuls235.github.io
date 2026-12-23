@@ -109,14 +109,23 @@ const displayMaterial = (map: THREE.Texture) => new THREE.ShaderMaterial({
     }`,
 });
 
-/* The pilot is drawn like his portrait on the site: his own colours carry most of
-   the light, the cockpit's sun and glow shape him, and a rim lifts him off the deck. */
-const SKIN = new THREE.Color(0.68, 0.655, 0.66); // takes the drawn face down to the light of the cabin
-function drawnMaterial(params: THREE.MeshStandardMaterialParameters, self: number, rim: number, round = 0, second?: { map: THREE.Texture; k: { value: number } }, painted = !!second, cloth = false) {
+/* What the captain's seat sees of the cockpit, rendered in Blender and kept as nine
+   numbers a colour (scripts/blender/flight-deck/probe.py), in room axes. He, his
+   clothes and his chair are lit by it, so they belong to the room they sit in. */
+const PROBE = [[0.7882, 0.5344, 0.3825], [-0.0364, -0.0387, -0.0437], [-0.1101, -0.0534, 0.0094], [0.0042, 0.0138, 0.0194], [-0.0308, -0.0235, -0.0205], [-0.1374, -0.0532, -0.0309], [0.7841, 0.4885, 0.3138], [0.225, 0.1242, 0.0732], [0.2889, 0.1762, 0.1169]].map((c) => V(c[0], c[1], c[2]));
+/** The same light with the room turned a quarter, as it stands in the film. */
+function cabinProbe() {
+  const [c, y, z, x, xy, yz, z2, xz, x2] = PROBE, k = Math.sqrt(3) / 2, mix = (a: THREE.Vector3, p: number, b: THREE.Vector3, q: number) => a.clone().multiplyScalar(p).addScaledVector(b, q);
+  return new THREE.LightProbe(new THREE.SphericalHarmonics3().set([c.clone(), y.clone(), x.clone(), z.clone().negate(), yz.clone().negate(), xy.clone(), mix(z2, -0.5, x2, k), xz.clone().negate(), mix(z2, k, x2, 0.5)]), 0);
+}
+
+/* The captain and his chair: ordinary lit surfaces, with the low sun catching their
+   edges. Skin also lets a little light through, redder where it turns away. */
+type Look = { self?: number; rim?: number; edge?: number; round?: number; second?: { map: THREE.Texture; k: { value: number } }; cloth?: boolean; skin?: boolean };
+function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, second, cloth = false, skin = false }: Look = {}) {
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
-  if (painted) m.toneMapped = false; // his painted colours stay as painted
   m.onBeforeCompile = (s) => {
-    inCabin(s, air, painted ? 0.6 : 1);
+    inCabin(s, air);
     if (second) {
       s.uniforms.map2 = { value: second.map }; s.uniforms.k2 = second.k;
       s.fragmentShader = `uniform sampler2D map2; uniform float k2;\n${s.fragmentShader}`.replace("#include <map_fragment>", "diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map2, vMapUv), k2);");
@@ -125,6 +134,14 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, self: numbe
     if (cloth) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
       .replace("#include <normal_fragment_maps>", "vec2 tilt = (fold.xy * 2. - 1.) * normalScale; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));");
+    // Low sun from behind leaves white sparks on lids, lips and hair tips seen edge on; `edge` draws that light instead.
+    if (!cloth) s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", THREE.ShaderChunk.lights_physical_pars_fragment.replace("vec3 irradiance = dotNL * directLight.color;", "vec3 irradiance = dotNL * directLight.color;\n irradiance *= smoothstep(.05, .4, dot(geometryNormal, geometryViewDir));"));
+    // His skin: relief in red and green, how matt it is in blue.
+    if (skin) s.fragmentShader = s.fragmentShader
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularF90 = .3;")
+      .replace("#include <roughnessmap_fragment>", "vec3 pore = texture2D(normalMap, vNormalMapUv).xyz; float roughnessFactor = pore.b;")
+      .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
+      .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
     // Hair is lit as one soft mass, with only a hint of each lock.
     if (round) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position), ${round.toFixed(2)}));`);
     s.fragmentShader = `uniform vec3 uSunV;\n${s.fragmentShader}`.replace(
@@ -133,10 +150,10 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, self: numbe
        { float f = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
          totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(vec3(.10,.42,.40), vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
          // the low sun behind him, catching his edge
-         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${(round ? 0.1 : painted ? 0.55 : 0.8).toFixed(2)}; }`,
+         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}; }`,
     );
   };
-  m.customProgramCacheKey = () => `drawn${self}${rim}${round}${second ? 2 : 1}${painted}${cloth}`;
+  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${second ? 2 : 1}${cloth}${skin}`;
   return m;
 }
 
@@ -188,8 +205,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
   };
   const size = small ? "-1024" : "";
-  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), face = tex("face.webp"), laugh = tex("smile.webp"), iris = tex("eye.webp");
-  face.wrapS = laugh.wrapS = THREE.RepeatWrapping;
+  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex("face.webp"), laugh = tex("smile.webp"), iris = tex("eye.webp");
+  face.wrapS = laugh.wrapS = pores.wrapS = THREE.RepeatWrapping;
   const smiling = { value: 0 }; // crossfades the straight face and the smile, both painted from his photos
 
   // Displays: one plane each, dark until the deck has power.
@@ -215,8 +232,9 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   const cam = sun.shadow.camera as THREE.OrthographicCamera;
   cam.left = cam.bottom = -0.085; cam.right = cam.top = 0.085; cam.near = 0.02; cam.far = 0.6;
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.0012; sun.shadow.radius = 3;
-  const cabin = new THREE.DirectionalLight("#ffd9b8", 0), glow = new THREE.DirectionalLight("#7fe9dc", 0);
-  const lights = [sun, sun.target, cabin, cabin.target, glow, glow.target];
+  const cabin = new THREE.DirectionalLight("#ffd9b8", 0);
+  const room9 = cabinProbe();
+  const lights = [room9, sun, sun.target, cabin, cabin.target];
 
   let mixer: THREE.AnimationMixer | null = null, keeper: PoseKeeper | null = null, clip = 0;
   let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, chest: THREE.Bone | null = null;
@@ -233,7 +251,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     deck.scene.updateMatrixWorld(true);
     const mats: Record<string, THREE.Material> = {
       shell: stillMaterial("shell", { light }), panels: stillMaterial("panel", { light, art }), props: stillMaterial("prop", {}),
-      seat: drawnMaterial({ map: hide, color: new THREE.Color(0.62, 0.55, 0.5), roughness: 0.6 }, 0.12, 0.04),
+      seat: drawnMaterial({ map: hide, color: new THREE.Color(0.62, 0.55, 0.5), roughness: 0.6 }, { rim: 0.03 }),
     };
     for (const name of ["shell", "panels", "props", "seat"]) {
       const m = deck.scene.getObjectByName(name) as THREE.Mesh;
@@ -245,11 +263,11 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, color: SKIN, roughness: 0.75 }, 0.5, 0.06, 0, { map: laugh, k: smiling }); }
-        else if (o.name.startsWith("teeth")) { m.material = drawnMaterial({ map: laugh, color: SKIN, roughness: 0.6, side: THREE.DoubleSide }, 0.5, 0, 0, undefined, true); m.castShadow = false; }
-        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.42, 0.5, 0.68), roughness: 0.72, side: THREE.DoubleSide }, 0.16, 0.07, 0.6);
-        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.2 }, 0.34, 0, 0, undefined, true); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
-        else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, 0.14, 0.10, 0, undefined, false, true);
+        if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3, second: { map: laugh, k: smiling } }); }
+        else if (o.name.startsWith("teeth")) { m.material = drawnMaterial({ map: laugh, color: new THREE.Color(0.82, 0.8, 0.78), roughness: 0.7, side: THREE.DoubleSide }, { edge: 0, rim: 0 }); m.castShadow = false; }
+        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.58, 0.82, 1.4), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.6 });
+        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
+        else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
@@ -291,7 +309,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   return {
     group, lights,
     get ready() { return ready; },
-    hide() { group.visible = false; sun.intensity = cabin.intensity = glow.intensity = 0; now.on = now.x = now.y = 0; },
+    hide() { group.visible = false; sun.intensity = cabin.intensity = room9.intensity = 0; now.on = now.x = now.y = 0; },
     point(x, y, on) { target.x = x; target.y = y; target.on = on ? 1 : 0; changed(); },
     headAngle() { if (!head || !chest) return null; head.updateWorldMatrix(true, false); chest.updateWorldMatrix(true, false); return headAngle(head, chest, headRest); },
     tap(nx, ny, camera) {
@@ -325,12 +343,11 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       camera.position.copy(room.localToWorld(eyeP)); camera.lookAt(room.localToWorld(lookP)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       air.sunView.value.copy(DECK_SUN).transformDirection(room.matrixWorld).transformDirection(camera.matrixWorldInverse);
 
-      sun.intensity = 3.6; cabin.intensity = lerp(0.9, 2.1, turn); glow.intensity = 0.3;
+      sun.intensity = 3.6; cabin.intensity = lerp(0.7, 1.9, turn); room9.intensity = 1.5;
       const mid = room.localToWorld(V(SEAT_X, 1.0, 0.1)), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
-      for (const l of [sun, cabin, glow]) { l.target.position.copy(mid); l.target.updateMatrixWorld(); }
+      for (const l of [sun, cabin]) { l.target.position.copy(mid); l.target.updateMatrixWorld(); }
       sun.position.copy(mid).addScaledVector(dir(DECK_SUN.clone()), 0.35);
-      cabin.position.copy(mid).addScaledVector(dir(V(0.7, 0.55, 1).normalize()), 0.3);
-      glow.position.copy(mid).addScaledVector(dir(V(0.35, -0.5, -0.8).normalize()), 0.3);
+      cabin.position.copy(mid).addScaledVector(dir(V(1, 0.6, 0.85).normalize()), 0.3);
 
       let busy = false;
       if (ready && keeper) {

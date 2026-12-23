@@ -60,7 +60,7 @@ def make(H,sim=True):
     hd=[f for f in F if c(f)[2]>.585 and abs(c(f)[0])<.125 and ((c(f)[2]>.648 and (abs(c(f)[0])<.062 or c(f)[2]>.692)) or (abs(c(f)[0])<.060 and c(f)[1]<-.03)) and not any(dm[i].startswith('upperarm') for i in f)]
     out['head']=skinned('head',Q,hd,W,comic('skinhead','head_tex.png'),ro,headuv)
     hn=[f for f in F if all(ishand(dm[i]) or dm[i].startswith('lowerarm02') for i in f)]
-    out['hands']=skinned('hands',Q,hn,W,comic('skin',col=(.71,.255,.105)),ro)
+    out['hands']=skinned('hands',Q,hn,W,comic('skin',col=tuple(np.load('skin_lin.npy'))),ro)
     # —— tee
     tf=[f for f in F if .30<c(f)[2]<.615 and abs(c(f)[0])<.16 and all(torso(dm[i]) for i in f)]
     n=normals(Q,F); T=lsmooth(Q,tf,3)+n*.005

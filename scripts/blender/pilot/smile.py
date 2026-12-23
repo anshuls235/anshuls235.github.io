@@ -34,7 +34,16 @@ def fit(H=None):
     zc=np.interp(q[:,0],Xd[[ul[0],ul[16-5],ul[-1]],0] if False else np.sort(Xd[ul][:,0]),Xd[ul][np.argsort(Xd[ul][:,0]),2])
     near=(np.abs(q[:,0])<.034)&(np.abs(q[:,2]-Xd[ul][:,2].mean())<.03)
     isl=np.where(near,low>.45*np.percentile(low[near],95),q[:,2]<Xd[ul][:,2].mean()); du,dl=fu(q),fl(q)
-    fall=np.clip((q[:,2]-.655)/.02,0,1)[:,None]*np.clip((-.0-q[:,1])/.03,0,1)[:,None]; lids=np.exp(-(((np.abs(q[:,0])-.031)/.019)**2+((q[:,2]-.783)/.012)**2)**2)[:,None]; d=np.zeros((13380,3)); d[ids]=np.where(isl[:,None],dl,du)*fall*(1-.5*lids)      # eyes a little more open than in the bright sun
+    fall=np.clip((q[:,2]-.655)/.02,0,1)[:,None]*np.clip((-.0-q[:,1])/.03,0,1)[:,None]; lids=np.exp(-(((np.abs(q[:,0])-.031)/.019)**2+((q[:,2]-.783)/.012)**2)**2)[:,None]; d=np.zeros((13380,3)); d[ids]=np.where(isl[:,None],dl,du)*fall*(1-.12*lids)      # eyes a little more open than in the bright sun
+    # the eyes narrow as the cheeks come up: rims by the photo's own amount, fading into brow and cheek
+    import p2; Q0=Q.copy(); balls=p2.eyes(H,Q)
+    for (c,r1),(up,lo) in zip(sorted(balls,key=lambda b:b[0][0]),(((159,158,160),(145,153,144)),((386,385,387),(374,380,373))) if np.mean([Xd[list(idx).index(159)][0]])<0 else (((386,385,387),(374,380,373)),((159,158,160),(145,153,144)))):
+        g=lambda A:np.mean([abs(A[list(idx).index(a)][1]-A[list(idx).index(b)][1]) for a,b in zip(up,lo)]); sc=lambda A:np.linalg.norm(A[list(idx).index(33)][:2]-A[list(idx).index(263)][:2])
+        zu=np.mean([Xd[list(idx).index(a)][2] for a in up]); zl=np.mean([Xd[list(idx).index(a)][2] for a in lo]); k=(g(S3)/sc(S3))/(g(N3)/sc(N3)); cl=(zu-zl)*(1-max(.45,min(1,k)))*.80
+        q=Q[ids]; nw=q+d[ids]; ux=np.clip(1-((q[:,0]-c[0])/.0185)**2,0,1)**.7; mid=zl+(zu-zl)*.35
+        wu=np.where(q[:,2]>=mid,1-np.clip((q[:,2]-zu)/.0125,0,1),0)*ux; wl=np.where(q[:,2]<mid,1-np.clip((zl-q[:,2])/.012,0,1),0)*ux; wu=wu*wu*(3-2*wu); wl=wl*wl*(3-2*wl)
+        on=np.linalg.norm(q-c,axis=1)<.034; have=np.median(d[ids][on&(wu>.9)][:,2])-np.median(d[ids][on&(wl>.9)][:,2]); need=max(0,cl+have); print('eye gap keeps',round(float(k),2),'close mm',round(cl*1000,2),'already',round(float(-have*1000),2))
+        dz=np.where(on,-need*.72*wu+need*.28*wl,0); nw[:,2]+=dz; v=nw-c; R_=np.linalg.norm(v,axis=1); was=np.linalg.norm(q-c,axis=1); mv=on&(np.abs(dz)>1e-5)&(q[:,1]<c[1]); want=np.maximum(R_,np.minimum(was,r1+.0011)); nw[mv]=c+v[mv]*(want/R_)[mv][:,None]; d[ids]=nw-q
     # small ridges out, lips kept as they are
     Qs=Q.copy(); Qs[:13380]+=d
     # what is left between the moved mesh and the photo, spread smoothly
@@ -45,9 +54,11 @@ TX,TY,TW,TH=140,880,220,120      # where the teeth are drawn in the head picture
 def teeth(F):
     """a curved strip behind the lips, carrying his own teeth"""
     L=F['S']; idx=list(F['idx']); g=lambda i:F['Xs'][idx.index(i)]; inner=[i for i in(78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95) if i in idx]
-    q=np.array([g(i) for i in inner]); x0,x1=q[:,0].min()-.003,q[:,0].max()+.003; z0,z1=q[:,2].min()-.004,q[:,2].max()+.005; yf=np.median(q[np.abs(q[:,0])<.008][:,1])+.0045
+    q=np.array([g(i) for i in inner]); x0,x1=q[:,0].min()+.0015,q[:,0].max()-.0015; z0,z1=q[:,2].min()-.004,q[:,2].max()+.005; yf=np.median(q[np.abs(q[:,0])<.008][:,1])+.0085
     nx,nz=15,5; V=np.array([(x,yf+17*x*x,z) for z in np.linspace(z0,z1,nz) for x in np.linspace(x0,x1,nx)]); a,_=F['proj'](V); lo,hi=a.min(0),a.max(0); uv=(a-lo)/(hi-lo)
     uv=np.stack([(TX+1+uv[:,0]*(TW-2))/1024,1-(TY+1+uv[:,1]*(TH-2))/1024],1); f=[[r*nx+c,r*nx+c+1,(r+1)*nx+c+1,(r+1)*nx+c] for r in range(nz-1) for c in range(nx-1)]
+    # the dark of the mouth behind them, so no daylight shows through at the corners
+    b=len(V); bx=np.linspace(x0-.008,x1+.008,9); V=np.concatenate([V,[(x,yf+.014+9*x*x,z) for z in(z0-.007,z1+.004) for x in bx]]); f=f+[[b+c,b+c+1,b+c+10,b+c+9] for c in range(8)]; uv=np.concatenate([uv,np.tile([[136.5/1024,1-875.5/1024]],(18,1))])
     return V,f,uv,lo,hi,np.array([L[idx.index(i)] for i in inner])
 def teeth_picture(F):
     V,f,uv,lo,hi,poly=teeth(F); im=cv2.imread('photo/spaint.png')[...,:3]; m=np.zeros(im.shape[:2],np.uint8); cv2.fillPoly(m,[poly.astype(np.int32)],1); m=cv2.erode(m,np.ones((3,3)))

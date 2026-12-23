@@ -285,8 +285,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       skyGroup.children.forEach((o, i) => { o.renderOrder = inside ? 6 - i : i - 1; });
       if (city.at) city.at.group.children.forEach((o) => o.traverse((m) => { m.renderOrder = inside ? 4 : 0; }));
       SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0.62;
-      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0.35 : 0.6;
-      sceneB.environmentIntensity = inside ? 0.3 : 0.55;
+      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0 : 0.6;
+      sceneB.environmentIntensity = inside ? 0.14 : 0.55;
       renderer.render(sceneB, camB);
       // Iris on the cockpit side window (match cut)
       const w = winLocal.clone().applyEuler(bank.rotation).project(camB);

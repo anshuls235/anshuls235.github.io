@@ -13,10 +13,16 @@ def uvof(p,seam=0):
     return np.stack([u,v],-1),th
 def lin(c): c=c/255.; return np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
 def srgb(c): c=np.clip(c,0,1); return np.where(c<=.0031308,c*12.92,1.055*c**(1/2.4)-.055)*255
-def make(smiling=False):
-    H=build(); Q0=Q=H['Q']; av=cv2.imread('photo/spaint.png' if smiling else 'photo/paint.png',cv2.IMREAD_UNCHANGED).astype(float); see,cam=H['av2d'],H['cam']
+def make(smiling=False,view=None):
+    H=build(); Q0=Q=H['Q']; av=cv2.imread('photo/sraw.png' if smiling else 'photo/raw.png',cv2.IMREAD_UNCHANGED).astype(float); see,cam=H['av2d'],H['cam']
     if smiling:
         import smile; F=smile.fit(H); Q=F['Qs']; see,cam=F['proj'],F['cam']
+    if view is not None:      # the restaurant photo, sharp from the side
+        from scipy.interpolate import RBFInterpolator
+        z=np.load('fit.npz'); qc=z[f'cam{view}']; R_=cv2.Rodrigues(qc[:3])[0]; t_=qc[3:6]; T_=cam['T']; av=cv2.imread('photo/side.png',cv2.IMREAD_UNCHANGED).astype(float)
+        def pj(p): c=(p@T_.T)@R_.T+t_; return np.stack([qc[6]*c[:,0]/c[:,2]+qc[7],qc[6]*c[:,1]/c[:,2]+qc[8]],1)
+        L=np.load('photo/p4295_lm.npy')[z['idx']][:,:2]; Xd=z['X']+H['rbf'](z['X']); e=L-pj(Xd); k=(Xd[:,0]<.012)&(L[:,0]<745)&(np.abs(e).max(1)<26); far=Xd[Xd[:,0]>.03][::9]; print('side points',k.sum(),'rms',np.sqrt((e[k]**2).sum(1).mean()))
+        rr=RBFInterpolator(np.concatenate([Xd[k],far]),np.concatenate([e[k],far[:,:2]*0]),kernel='linear',smoothing=2e-3,neighbors=80); see=lambda p:(pj(p)+rr(p),None); cam=dict(R=R_,t=t_.reshape(3,1),T=T_)
     fsH=[]; 
     for f,x in zip(H['fs'],H['g']):
         if x=='body' and tuple(f) not in H['lining']:
@@ -40,7 +46,7 @@ def make(smiling=False):
                 if h[0] is not None: w[k]=0
         return np.clip(w,0,1)
     p=Q[vid]; n=nrm[vid]; mir=np.array([-1,1,1])
-    aO,_=see(p); aM,_=see(p*mir)
+    aO=see(p)[0]; aM=see(p*mir)[0]
     wO=facing(p,n)
     # mirrored weight: facing of the mirrored point (the head is symmetric)
     wM=facing(p*mir,n*mir)
@@ -90,6 +96,6 @@ def bake(d,out='head.png'):
     known=(s>.04)&cov
     return col,known,cov,maps,s
 if __name__=='__main__':
-    import sys; sm='smile' in sys.argv; n='sbake' if sm else 'bake'
-    d=make(sm); col,known,cov,maps,s=bake(d); np.savez(n+'.npz',col=col,known=known,cov=cov,maps=maps,s=s)
+    import sys; sm='smile' in sys.argv; vw=3 if 'side' in sys.argv else None; n='vbake' if vw else 'sbake' if sm else 'bake'
+    d=make(sm,vw); col,known,cov,maps,s=bake(d); np.savez(n+'.npz',col=col,known=known,cov=cov,maps=maps,s=s)
     im=srgb(col); im[~known]=(255,0,255); cv2.imwrite(n+'.png',im)

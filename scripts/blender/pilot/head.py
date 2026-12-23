@@ -33,6 +33,23 @@ def build(earK=.85):
     def av2d(p): 
         a,c=proj(p); return a+rr(p),c
     return dict(lining=mouth_inside(P,fs,g),ears={i for f in ear_faces(P,fs,g) for i in f},sil=sil,P=P,Q=Q,fs=fs,g=g,uvs=uvs,fuv=fuv,V=V,av2d=av2d,cam=cam,rbf=rbf)
+def depth(Xs,idx,k=.75):
+    """the profile: how far forward each landmark stands in his two photos, against the head so far"""
+    def sim(A,B,w):
+        a=(A*w[:,None]).sum(0)/w.sum(); b=(B*w[:,None]).sum(0)/w.sum(); U,S,V=np.linalg.svd(((A-a)*w[:,None]).T@(B-b)); d=np.sign(np.linalg.det(V.T@U.T)); Q=np.diag([1,1,d]); R=V.T@Q@U.T; s=(S*np.diag(Q)).sum()/(w[:,None]*(A-a)**2).sum(); return s*(A-a)@R.T+b
+    M=Xs*[-1,1,1]; pr=((M[:,None]-Xs[None])**2).sum(-1).argmin(1); mouth=(np.abs(Xs[:,0])<.034)&(Xs[:,2]<.752); out=[]
+    for f in('photo/lm.npy','photo/slm.npy'):
+        L=np.load(f)[idx]; B=np.stack([L[:,0],L[:,2],-L[:,1]],1); w=np.where(mouth,.0 if 'slm' in f else .6,1.)
+        A=sim(B,Xs,w); 
+        # line the brow and the outer eye corners up, so only shape differs
+        st=(Xs[:,2]>.775)&(np.abs(Xs[:,0])<.05)&(Xs[:,2]<.815); d=A[:,1]-Xs[:,1]; out.append(d-np.median(d[st]))
+    d=np.where(mouth,out[0],(out[0]+out[1])/2); d=(d+d[pr])/2; side=np.clip((np.abs(Xs[:,0])-.045)/.02,0,1); d=d*k*(1-.7*side); d=np.clip(d,-.009,.009)
+    for sx in(-1,1):      # the eyes stay with their eyeballs
+        c=np.array([sx*.032,.785]); e=np.array([Xs[list(idx).index(i)] for i in((33,133) if sx<0 else (362,263)) if i in idx]).mean(0); r=np.hypot((Xs[:,0]-e[0]),1.25*(Xs[:,2]-e[2])); t=np.clip((r-.013)/.014,0,1); d=d*t*t*(3-2*t)
+    r=np.zeros((len(d),3)); r[:,1]=d
+    for i,nm in((4,'nose tip'),(2,'under nose'),(0,'upper lip'),(17,'lower lip'),(199,'chin'),(10,'forehead'),(168,'bridge')):
+        if i in idx: print('depth mm',nm,round(d[list(idx).index(i)]*1000,1))
+    return r
 def flare(Q,ev,sil):
     """swing each ear out about its front edge until it stands as wide as in the photo"""
     raw=sil['raw']; want=np.median(np.sort(np.abs(raw[(raw[:,2]>.752)&(raw[:,2]<.808)][:,0]))[-24:]); x=np.abs(Q[ev,0]); y=Q[ev,1]; r0=np.percentile(x,6); y0=np.percentile(y,4)
