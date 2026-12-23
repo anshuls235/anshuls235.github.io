@@ -13,10 +13,8 @@ def uvof(p,seam=0):
     return np.stack([u,v],-1),th
 def lin(c): c=c/255.; return np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
 def srgb(c): c=np.clip(c,0,1); return np.where(c<=.0031308,c*12.92,1.055*c**(1/2.4)-.055)*255
-def make(smiling=False,view=None):
-    H=build(); Q0=Q=H['Q']; av=cv2.imread('photo/sraw.png' if smiling else 'photo/raw.png',cv2.IMREAD_UNCHANGED).astype(float); see,cam=H['av2d'],H['cam']
-    if smiling:
-        import smile; F=smile.fit(H); Q=F['Qs']; see,cam=F['proj'],F['cam']
+def make(view=None):
+    H=build(); Q0=Q=H['Q']; av=cv2.imread('photo/raw.png',cv2.IMREAD_UNCHANGED).astype(float); see,cam=H['av2d'],H['cam']
     if view is not None:      # the restaurant photo, sharp from the side
         from scipy.interpolate import RBFInterpolator
         z=np.load('fit.npz'); qc=z[f'cam{view}']; R_=cv2.Rodrigues(qc[:3])[0]; t_=qc[3:6]; T_=cam['T']; av=cv2.imread('photo/side.png',cv2.IMREAD_UNCHANGED).astype(float)
@@ -96,6 +94,6 @@ def bake(d,out='head.png'):
     known=(s>.04)&cov
     return col,known,cov,maps,s
 if __name__=='__main__':
-    import sys; sm='smile' in sys.argv; vw=3 if 'side' in sys.argv else None; n='vbake' if vw else 'sbake' if sm else 'bake'
-    d=make(sm,vw); col,known,cov,maps,s=bake(d); np.savez(n+'.npz',col=col,known=known,cov=cov,maps=maps,s=s)
+    import sys; vw=3 if 'side' in sys.argv else None; n='vbake' if vw else 'bake'
+    d=make(vw); col,known,cov,maps,s=bake(d); np.savez(n+'.npz',col=col,known=known,cov=cov,maps=maps,s=s)
     im=srgb(col); im[~known]=(255,0,255); cv2.imwrite(n+'.png',im)

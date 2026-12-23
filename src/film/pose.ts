@@ -40,8 +40,45 @@ export function turnBy(o: THREE.Object3D, R: THREE.Quaternion, pilotQ: THREE.Qua
   o.parent!.getWorldQuaternion(q1); q1.premultiply(q2.copy(pilotQ).invert()); // parent in the pilot's frame
   o.quaternion.premultiply(new THREE.Quaternion().copy(q1).invert().multiply(R).multiply(q1)); o.updateMatrixWorld(true);
 }
+/** The furthest his head may lean to a side. */
+export const TILT_LIMIT = 6 * DEG;
 /** Share a turn between neck and head. */
-export function aimHead(neck: THREE.Object3D | null, head: THREE.Object3D | null, go: { yaw: number; pitch: number }, pilotQ: THREE.Quaternion) {
-  if (neck) turnBy(neck, new THREE.Quaternion().setFromEuler(e.set(go.pitch * 0.35, go.yaw * 0.35, 0, "YXZ")), pilotQ);
-  if (head) turnBy(head, new THREE.Quaternion().setFromEuler(e.set(go.pitch * 0.65, go.yaw * 0.65, 0, "YXZ")), pilotQ);
+export function aimHead(neck: THREE.Object3D | null, head: THREE.Object3D | null, go: { yaw: number; pitch: number }, pilotQ: THREE.Quaternion, tilt = 0) {
+  const lean = Number.isFinite(tilt) ? Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, tilt)) : 0;
+  if (neck) turnBy(neck, new THREE.Quaternion().setFromEuler(e.set(go.pitch * 0.35, go.yaw * 0.35, lean * 0.4, "YXZ")), pilotQ);
+  if (head) turnBy(head, new THREE.Quaternion().setFromEuler(e.set(go.pitch * 0.65, go.yaw * 0.65, lean * 0.6, "YXZ")), pilotQ);
+}
+
+const spin = new THREE.Vector3(), way = new THREE.Vector3(), at = new THREE.Vector3(), slerped = new THREE.Quaternion();
+/** Roll an eye so that `forward` (its own axis) points at a place in the world, never past `limit`. */
+export function lookAtPoint(eye: THREE.Object3D, rest: THREE.Quaternion, forward: THREE.Vector3, target: THREE.Vector3, k: number, limit: number) {
+  eye.quaternion.copy(rest); eye.updateMatrixWorld(true);
+  eye.matrixWorld.decompose(at, q1, spin);
+  way.copy(target).sub(at).normalize(); spin.copy(forward).applyQuaternion(q1).normalize();
+  const turn = spin.angleTo(way);
+  if (!(turn > 1e-5) || !(k > 0)) return;
+  slerped.identity().slerp(q2.setFromUnitVectors(spin, way), k * Math.min(1, limit / turn));
+  eye.parent!.getWorldQuaternion(q1);
+  eye.quaternion.premultiply(q2.copy(q1).invert().multiply(slerped).multiply(q1)); eye.updateMatrixWorld(true);
+}
+
+// Small signs of life. Each is a plain function of the clock, worked out afresh
+// for every frame, so nothing can build up however long he sits there.
+const roll = (n: number) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
+const ease = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+export interface Life { breath: number; blink: number; gazeX: number; gazeY: number; nod: number; lean: number }
+export function lifeAt(t: number): Life {
+  // One blink in every stretch of 3.7 s, at no fixed moment, and now and then a second straight after.
+  const slot = Math.floor(t / 3.7), s = t - slot * 3.7, first = 0.3 + roll(slot) * 2.5;
+  const lid = (from: number) => { const u = s - from; return u < 0 || u > 0.3 ? 0 : u < 0.09 ? ease(u / 0.09) : 1 - ease((u - 0.12) / 0.18); };
+  const blink = Math.max(lid(first), roll(slot + 0.5) > 0.8 ? lid(first + 0.34) : 0);
+  // The eyes settle on a new spot every second or two, a degree at most from the viewer.
+  const g = Math.floor(t / 1.3), u = ease((t / 1.3 - g) / 0.05), spot = (n: number, c: number) => (roll(n * 2 + c) - 0.5) * (roll(n + 0.3) > 0.45 ? 1 : 0.15);
+  const gaze = (c: number) => (spot(g - 1, c) + (spot(g, c) - spot(g - 1, c)) * u) * 2.2 * DEG;
+  return {
+    breath: 0.5 - 0.5 * Math.cos((t / 4.4) * Math.PI * 2),
+    blink, gazeX: gaze(0), gazeY: gaze(0.5) * 0.6,
+    nod: (Math.sin(t * 0.61) * 0.45 + Math.sin(t * 1.13 + 1) * 0.25) * DEG,
+    lean: (Math.sin(t * 0.43 + 2) * 0.5 + Math.sin(t * 0.97) * 0.2) * DEG,
+  };
 }

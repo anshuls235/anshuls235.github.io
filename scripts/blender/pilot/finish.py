@@ -29,7 +29,7 @@ class Bits:
     def add(s,V,F,c,W): 
         V=np.asarray(V); s.V.append(V); s.F+=[[i+s.n for i in f] for f in F]; s.C.append(np.broadcast_to(np.asarray(c,float),(len(V),3))); s.W.append(W); s.n+=len(V)
 def build_all():
-    H=build(); O=make(H); ro=O['rig']; S=pickle.load(open('sim.pkl','rb')); R,w,N=unpose(S)
+    H=build(); O=make(H); ro=O['rig']; S=pickle.load(open('sim2.pkl','rb')); R,w,N=unpose(S)
     bpy.data.objects.remove(O['jacket']); N=N+['foot.L','foot.R','lowerleg02.L','lowerleg02.R']; w=np.concatenate([w,np.zeros((len(w),4))],1)
     F=S['f']
     for sx in(-1,1):      # iron the two dense spots on the chest
@@ -134,19 +134,19 @@ def build_all():
     jm=comic('jacket',col=NAVY,rough=.62); O['jacket']=mk('jacket',R,F,w,jm)
     O['bits']=mk('bits',np.concatenate(B.V),B.F,np.concatenate(B.W),None,np.concatenate(B.C))
     # no aviators: his own hair shows
-    import smile as _s; tv,tf,tuv,*_=_s.teeth(_s.fit(H)); tk={tuple(np.round(p,6)):u for p,u in zip(tv,tuv)}; tm=comic('teeth','smile_tex.png',rough=.4)
+    # a dark strip well behind the lips, so no daylight shows between them
+    import sculpt; lk=sculpt.marks(H); c0,zl=(lk(13)+lk(14))/2,(lk(13)[2]+lk(14)[2])/2; xs=np.linspace(-.021,.021,9); tv=np.array([(x,c0[1]+.0125+14*x*x,z) for z in(zl-.0045,zl+.0055) for x in xs]); tf=[[c,c+1,c+10,c+9] for c in range(8)]; tuv=np.tile([[112/1024,1-960/1024]],(18,1)); tm=comic('teeth','head_tex.png',rough=.4)
     te=obj('teeth',tv,tf,tm,lambda q,f:np.array([tuv[i] for i in f])); mw=te.matrix_world.copy(); te.parent=ro; te.parent_type='BONE'; te.parent_bone='head'; upd(); te.matrix_world=mw; O['teeth']=te
     # face shapes, from the CC0 expression units
     ex=mh.expression_deltas(base.SPEC,['mouth-corner-puller','mouth-retraction','mouth-upward-retraction','eye-left-slit','eye-right-slit','eye-left-closure','eye-right-closure','eyebrows-left-up','eyebrows-right-up','nose-left-elevation','nose-right-elevation'])
     hd=O['head']; ids=sorted(set(i for f in [f for f in hd_faces(H)] for i in f)); at={v:k for k,v in enumerate(ids)}
     hd.shape_key_add(name='Basis')
-    import smile; SF=smile.fit(H)
     def key_(name,mix):
         sk=hd.shape_key_add(name=name); sk.value=0
         d=np.zeros((13380,3))
         for n,x in mix.items():
             i,dv=ex[n]; k=i<13380; d[i[k]]+=base.bl(dv[k])*x
-        if name=='smile': d=SF['d']
+        if name=='smile': d=sculpt.calm(H)
         for i,k in at.items(): sk.data[k].co=Vector(hd.data.vertices[k].co)+Vector(d[i])
     key_('smile',{'mouth-corner-puller':.95,'mouth-retraction':.55,'eye-left-slit':.24,'eye-right-slit':.24,'eyebrows-left-up':.12,'eyebrows-right-up':.12})
     key_('blinkL',{'eye-left-closure':1.}); key_('blinkR',{'eye-right-closure':1.})

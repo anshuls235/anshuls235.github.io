@@ -9,7 +9,7 @@
 // Inside `room` the units are metres with the Blender axes turned to three's:
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
-import { aimHead, headAngle, headTurn, PoseKeeper, turnBy } from "./pose";
+import { aimHead, DEG, headAngle, headTurn, lifeAt, lookAtPoint, PoseKeeper, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
@@ -175,6 +175,10 @@ export interface FlightDeck {
   group: THREE.Group;
   lights: THREE.Object3D[];
   readonly ready: boolean;
+  /** He breathes and blinks while this is true, so the scene wants redrawing. */
+  readonly alive: boolean;
+  /** Hold him still, on a device that draws the scene too slowly. */
+  rest(): void;
   /** q runs 0..1 through the scene. Sets the camera too. Returns true while something still settles. */
   update(q: number, camera: THREE.PerspectiveCamera, aspect: number, eye: THREE.Vector3): boolean;
   hide(): void;
@@ -234,7 +238,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   let mixer: THREE.AnimationMixer | null = null, keeper: PoseKeeper | null = null, clip = 0;
   let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, chest: THREE.Bone | null = null;
   const headRest = new THREE.Quaternion();
-  const eyes: { o: THREE.Object3D; rest: THREE.Quaternion }[] = [];
+  const eyes: { o: THREE.Object3D; rest: THREE.Quaternion; ahead: THREE.Vector3 }[] = [], shoulders: THREE.Bone[] = [];
   let faceMesh: THREE.SkinnedMesh | null = null;
   const pilot = new THREE.Group();
   const body: THREE.Object3D[] = [];
@@ -261,7 +265,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         if (m.morphTargetInfluences) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
         else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.58, 0.82, 1.4), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
-        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone() }); }
+        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
         else m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
         body.push(m);
       }
@@ -269,6 +273,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       if ((o as THREE.Bone).isBone && /^head(_\d+)?$/.test(o.name)) head = o as THREE.Bone;
       if (o.name === "neck02") neck = o as THREE.Bone;
       if (o.name === "spine01") chest = o as THREE.Bone;
+      if (/^clavicle/.test(o.name) && (o as THREE.Bone).isBone) shoulders.push(o as THREE.Bone);
     });
     pilot.add(man.scene);
     pilot.rotation.y = Math.PI; pilot.position.set(0, -0.089, 0.007);
@@ -278,8 +283,10 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     // In the bind pose he faces straight ahead: remember what that looks like from the chest.
     man.scene.updateMatrixWorld(true);
     if (head && chest) headRest.copy((head as THREE.Bone).getWorldQuaternion(new THREE.Quaternion())).invert().multiply((chest as THREE.Bone).getWorldQuaternion(new THREE.Quaternion()));
+    pilot.updateMatrixWorld(true);
+    for (const y of eyes) y.ahead.set(0, 0, 1).applyQuaternion(pilot.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(y.o.getWorldQuaternion(new THREE.Quaternion()).invert());
     mixer.clipAction(man.animations[0]).play();
-    keeper = new PoseKeeper(mixer, [head, neck].flatMap((b) => (b ? [b as THREE.Bone] : [])));
+    keeper = new PoseKeeper(mixer, [head, neck, chest, ...shoulders].flatMap((b) => (b ? [b as THREE.Bone] : [])));
     ready = true;
     changed();
   })().catch(() => {});
@@ -297,13 +304,16 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       ];
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
-  let last = 0, wink = -1;
+  let last = 0, wink = -1, alive = true;
+  const gazeAt = V(0, 0, 0), spot = V(0, 0, 0), between = V(0, 0, 0);
   const e = new THREE.Euler(), pilotQ = new THREE.Quaternion();
   const eyeP = V(0, 0, 0), lookP = V(0, 0, 0);
 
   return {
     group, lights,
     get ready() { return ready; },
+    get alive() { return alive && ready && group.visible; },
+    rest() { alive = false; },
     hide() { group.visible = false; sun.intensity = cabin.intensity = room9.intensity = 0; now.on = now.x = now.y = 0; },
     point(x, y, on) { target.x = x; target.y = y; target.on = on ? 1 : 0; changed(); },
     headAngle() { if (!head || !chest) return null; head.updateWorldMatrix(true, false); chest.updateWorldMatrix(true, false); return headAngle(head, chest, headRest); },
@@ -327,7 +337,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       // The chair runs back on its rails, then swivels toward the aisle.
       const slide = ss(0.0, 0.42, turn), spin = ss(0.16, 1, turn);
       swivel.position.z = -lerp(SEAT_AHEAD, SEAT_BACK, slide);
-      swivel.rotation.y = -1.91 * spin;
+      swivel.rotation.y = -2.05 * spin;
 
       // Camera: at the glass, back between the seats, then in on him.
       const [a, b, c] = shots(narrow, aspect);
@@ -355,15 +365,30 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         if (head) (head as THREE.Bone).scale.setScalar(1.08); // a drawn figure reads better with a touch more head
         pilot.updateMatrixWorld(true); pilot.getWorldQuaternion(pilotQ);
         const yaw = now.x * now.on, pitch = -now.y * now.on;
-        const go = headTurn(yaw * 0.26 + 0.26 * spin, pitch * 0.14); // meet the camera's eye, then follow the pointer
-        aimHead(neck, head, go, pilotQ);
+        // Breathing, blinking and the small shifts of someone sitting still, each set fresh from his pose.
+        const life = lifeAt(t / 1000), calm = alive ? 1 : 0;
+        const air2 = life.breath * calm;
+        if (chest) turnBy(chest as THREE.Bone, new THREE.Quaternion().setFromEuler(e.set(-0.014 * air2, 0, 0)), pilotQ);
+        for (const s of shoulders) turnBy(s, new THREE.Quaternion().setFromEuler(e.set(0, 0, (/L/.test(s.name.slice(-2)) ? 1 : -1) * 0.022 * air2)), pilotQ);
+        const settle = ss(0.6, 0.8, q), tilt = 0.035 * settle - 0.02 * Math.sin(Math.PI * ss(0.6, 0.95, q));
+        const go = headTurn(yaw * 0.26 + 0.31 * spin, pitch * 0.14 + 0.06 * settle + (life.nod + 0.01 * life.breath) * calm); // meet the camera's eye, then follow the pointer
+        aimHead(neck, head, go, pilotQ, tilt + life.lean * calm);
         // The eyes reach the camera a little before the head does.
         const lead = ss(0.45, 0.7, turn) - ss(0.7, 1, turn);
-        for (const y of eyes) { y.o.quaternion.copy(y.rest); y.o.updateMatrixWorld(true); turnBy(y.o, new THREE.Quaternion().setFromEuler(e.set(pitch * 0.12, yaw * 0.26 - lead * 0.35, 0, "YXZ")), pilotQ); }
+        gazeAt.copy(camera.position); const right = V(1, 0, 0).applyQuaternion(camera.quaternion), up = V(0, 1, 0).applyQuaternion(camera.quaternion), far = head ? (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).distanceTo(camera.position) : 0.1;
+        gazeAt.addScaledVector(right, far * (yaw * 0.35 + life.gazeX * calm)).addScaledVector(up, far * (-pitch * 0.3 + life.gazeY * calm));
+        const meet = ss(0.5, 0.72, turn);
+        between.set(0, 0, 0); for (const y of eyes) between.add(y.o.getWorldPosition(spot)); between.multiplyScalar(1 / Math.max(1, eyes.length));
+        for (const y of eyes) {
+          // Side by side, a hair apart: eyes that both aim at a lens this close look crossed.
+          y.o.getWorldPosition(spot).sub(between).multiplyScalar(1.7).add(gazeAt);
+          lookAtPoint(y.o, y.rest, y.ahead, spot, meet, 24 * DEG);
+          if (meet < 1) turnBy(y.o, new THREE.Quaternion().setFromEuler(e.set(0, -lead * 0.35 * (1 - meet), 0, "YXZ")), pilotQ);
+        }
         if (head) { const h = (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).applyMatrix4(air.toRoom.value); air.head.value.set(h.x, h.y + 0.11, h.z, 0.105); air.chest.value.set(h.x, h.y - 0.22, h.z, 0.20); }
         const f = (faceMesh as THREE.SkinnedMesh | null)?.morphTargetInfluences;
         if (f) {
-          const blink = Math.max(0, 1 - Math.abs(turn - 0.5) / 0.07);
+          const blink = Math.max(0, 1 - Math.abs(turn - 0.5) / 0.07, life.blink * calm);
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
           f[0] = ss(0.55, 0.74, q); // he is already smiling as he comes round
           f[1] = blink; f[2] = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0);

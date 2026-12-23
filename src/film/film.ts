@@ -121,6 +121,26 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   };
   const progress = () => progressOf(root);
   const schedule = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  // While he sits there he breathes, blinks and looks about: about 30 drawings a
+  // second, only on screen, and none on a device that can't keep that up.
+  let onScreen = true, beat = 0, drawnAt = 0, slow = 0, fence: WebGLSync | null = null;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const seen = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) schedule(); }); seen.observe(stage);
+  const unfence = () => { if (fence) { gl.deleteSync(fence); fence = null; } };
+  const keepAlive = () => {
+    if (beat || !deck?.alive || !onScreen || document.hidden) return;
+    // The next drawing waits until the graphics chip has finished this one.
+    unfence(); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); drawnAt = performance.now();
+    const wait = () => {
+      beat = 0;
+      const done = !fence || gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED, took = performance.now() - drawnAt;
+      if (!done && took < 400) { beat = window.setTimeout(wait, 12); return; }
+      slow = Math.max(0, slow + (took >= 400 ? 6 : took > 75 ? 1 : -1));
+      if (slow > 11) deck?.rest();
+      unfence(); dirty = true; schedule();
+    };
+    beat = window.setTimeout(wait, 26);
+  };
 
   // On the poster frame the Earth turns on its tilted axis, west to east, and the
   // sunlight swings with the seasons as it goes round the Sun. It only moves
@@ -277,7 +297,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
         eye.set(1.62, 0.1, 0);
         const busy = deck?.update(q01, camB, W / H, eye);
         if (probe) { const a = deck?.headAngle(); if (a != null) { probe.angles.push(a); probe.q.push(q01); } }
-        if (busy) { dirty = true; schedule(); }
+        if (busy) { dirty = true; schedule(); } else keepAlive();
       }
       if (!inside) deck?.hide();
       if (inside) city.at?.place(640, 70, 1.9); else city.at?.place(138, -350, 1.9);
@@ -328,7 +348,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
     render: () => { dirty = true; schedule(); },
     ready: reveal,
     destroy: () => {
-      ro.disconnect(); removeEventListener("scroll", schedule); stage.removeEventListener("pointermove", onMove); stage.removeEventListener("pointerleave", onLeave); stage.removeEventListener("click", onTap); SUN.copy(sunOutside); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
+      ro.disconnect(); seen.disconnect(); clearTimeout(beat); unfence(); removeEventListener("scroll", schedule); stage.removeEventListener("pointermove", onMove); stage.removeEventListener("pointerleave", onLeave); stage.removeEventListener("click", onTap); SUN.copy(sunOutside); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
       for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
       pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
       root.classList.remove("is-live");

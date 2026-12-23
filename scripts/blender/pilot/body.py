@@ -41,8 +41,8 @@ def groups(o,ids,W):
             if x>1e-4:
                 if b not in vg: vg[b]=o.vertex_groups.new(name=b)
                 vg[b].add([k],x,'REPLACE')
-def skinned(name,P,F,W,mat,rigo,uv=None):
-    o=obj(name,P,F,mat,uv); ids=sorted(set(i for f in F for i in f)); groups(o,ids,W)
+def skinned(name,P,F,W,mat,rigo,uv=None,UP=None):
+    o=obj(name,P,F,mat,uv,UP=UP); ids=sorted(set(i for f in F for i in f)); groups(o,ids,W)
     m=o.modifiers.new('arm','ARMATURE'); m.object=rigo; return o
 def dom(W,i): return max(W[i].items(),key=lambda x:x[1])[0]
 NAVY=(.0125,.022,.066); TEAL=(.16,.93,.66); TEE=(.012,.015,.030); PANTS=(.010,.013,.022)
@@ -58,7 +58,7 @@ def make(H,sim=True):
     torso=lambda b:b.startswith(('spine','root','pelvis','neck01','clavicle','shoulder'))
     # —— skin that shows
     hd=[f for f in F if c(f)[2]>.585 and abs(c(f)[0])<.125 and ((c(f)[2]>.648 and (abs(c(f)[0])<.062 or c(f)[2]>.692)) or (abs(c(f)[0])<.060 and c(f)[1]<-.03)) and not any(dm[i].startswith('upperarm') for i in f)]
-    out['head']=skinned('head',Q,hd,W,comic('skinhead','head_tex.png'),ro,headuv)
+    out['head']=skinned('head',Q,hd,W,comic('skinhead','head_tex.png'),ro,headuv,UP=H['Q0'])
     hn=[f for f in F if all(ishand(dm[i]) or dm[i].startswith('lowerarm02') for i in f)]
     out['hands']=skinned('hands',Q,hn,W,comic('skin',col=tuple(np.load('skin_lin.npy'))),ro)
     # —— tee

@@ -19,14 +19,15 @@ def comic(name,img=None,col=(1,1,1),emit=.55,rough=.7):
     else: b.inputs['Base Color'].default_value=(*col,1); b.inputs['Emission Color'].default_value=(*col,1)
     b.inputs['Emission Strength'].default_value=emit
     return m
-def obj(name,P,F,mat,uv=None,smooth=True):
+def obj(name,P,F,mat,uv=None,smooth=True,UP=None):
+    UP=P if UP is None else UP
     used=sorted(set(i for f in F for i in f)); m={u:i for i,u in enumerate(used)}
     me=bpy.data.meshes.new(name); me.from_pydata([tuple(P[u]) for u in used],[],[[m[i] for i in f] for f in F]); me.update()
     if smooth: me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))
     if uv is not None:
         l=me.uv_layers.new(name='UVMap'); 
         for p,f in zip(me.polygons,F):
-            c=uv(np.array([P[i] for i in f]),f)
+            c=uv(np.array([UP[i] for i in f]),f)
             for k,li in enumerate(p.loop_indices): l.data[li].uv=c[k]
     me.materials.append(mat); o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); return o
 EAR=None
@@ -35,7 +36,7 @@ def ears():
     global EAR
     from head import build
     from head import ear_faces
-    H=build(); Q=H['Q']; S={tuple(f):1 for f in ear_faces(H['P'],H['fs'],H['g'])}
+    H=build(); Q=H['Q0']; S={tuple(f):1 for f in ear_faces(H['P'],H['fs'],H['g'])}
     ids=sorted({i for f in S for i in f}); p=Q[ids]; k=np.abs(p[:,0])+.25*(p[:,1]-p[:,1].mean()); EAR=dict(lin=H['lining'],f=S,x0=np.percentile(k,3),x1=k.max(),z0=p[:,2].min(),z1=p[:,2].max(),ym=p[:,1].mean()); print('ear faces',len(S),EAR['x0'],EAR['x1'],EAR['z0'],EAR['z1'])
 EX,EY,EW,EH=20,878,76,140      # where that picture sits in the head texture, pixels of 1024
 def headuv(q,f=None):
@@ -61,6 +62,6 @@ def shots(pref,tgt,dist,angs,lens=85,h=.02):
 if __name__=='__main__':
     H=build(); Q=H['Q']; setup(480)
     fs=[f for f,x in zip(H['fs'],H['g']) if x=='body' and Q[f][:,2].min()>.60 and np.abs(Q[f][:,0]).max()<.125]
-    obj('head',Q,fs,comic('h','head_tex.png'),headuv)
+    obj('head',Q,fs,comic('h','head_tex.png'),headuv,UP=H['Q0'])
     area((-.8,-1.2,1.3),(0,0,.8),18); area((1.2,-.6,1.0),(0,0,.8),8,c=(.7,.9,1))
     shots('h1',(0,-.04,.79),1.5,[0,-20,45,90,150],lens=140)

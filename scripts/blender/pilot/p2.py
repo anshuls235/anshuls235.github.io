@@ -24,14 +24,14 @@ def eyes(H,Q,look=(0,0)):
 def eyetex(path='eye_tex.png',n=256):
     # azimuthal map around the gaze axis; disc radius n/2 = 90 degrees
     im=np.zeros((n,n,3),np.float32); y,x=np.mgrid[0:n,0:n]; X=(x-n/2+.5)/(n/2); Y=(y-n/2+.5)/(n/2); r=np.hypot(X,Y)*90
-    scl=np.array([168,178,192.]); im[:]=scl; im*= ((1-.45*np.clip((-Y+.02)/.22,0,1))*(1-.28*np.clip((np.abs(X)-.30)/.35,0,1)))[...,None]        # lid shadow
-    I=33.; r0=r; r=np.hypot(X,Y-6.5/90)*90      # his gaze sits a touch below the middle of the eyeball
+    scl=np.array([196,206,216.]); im[:]=scl; im*= ((1-.34*np.clip((-Y+.02)/.22,0,1))*(1-.28*np.clip((np.abs(X)-.30)/.35,0,1)))[...,None]        # lid shadow
+    I=27.5; r0=r; r=np.hypot(X,Y-1.0/90)*90      # his gaze sits a touch below the middle of the eyeball
     aa=lambda e,w=1.2: np.clip((e-r)/w+.5,0,1)[...,None]
-    ir=np.array([15,23,37.]); im=im*(1-aa(I+1.6))+np.array([14,16,22.])*aa(I+1.6)
+    ir=np.array([17,28,47.]); im=im*(1-aa(I+1.6))+np.array([14,16,22.])*aa(I+1.6)
     rad=np.cos(np.arctan2(Y,X)*22)*.5+.5
     ic=ir*(1.05-.45*np.clip(-Y/.25,-.2,1))[...,None]*(1+.10*rad[...,None]); im=im*(1-aa(I-1.2))+ic*aa(I-1.2)
-    im=im*(1-aa(14))+np.array([9,9,10.])*aa(14)
-    hl=np.clip((3.4-np.hypot(X*90+9,Y*90+4))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.8)+215*hl*.8
+    im=im*(1-aa(12.5))+np.array([9,9,10.])*aa(12.5)
+    hl=np.clip((3.4-np.hypot(X*90+9,Y*90+4))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.95)+250*hl*.95
     hl=np.clip((2.2-np.hypot(X*90-9,Y*90-15))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.3)+190*hl*.3
     cv2.imwrite(path,im.clip(0,255).astype(np.uint8))
 def eyeball(name,c,r,mat):
@@ -51,7 +51,7 @@ def eyeball(name,c,r,mat):
     me.materials.append(mat); o=bpy.data.objects.new(name,me); o.location=c; bpy.context.collection.objects.link(o); return o
 def assemble(H):
     Q=H['Q']; fs=[f for f,x in zip(H['fs'],H['g']) if x=='body' and Q[f][:,2].min()>.60 and np.abs(Q[f][:,0]).max()<.125]
-    obj('head',Q,fs,comic('h','head_tex.png'),headuv)
+    obj('head',Q,fs,comic('h','head_tex.png'),headuv,UP=H['Q0'])
     h=hair.build(Q,fs,H['sil'],H['ears']); print('locks tris',len(h['F'])*2)
     colobj('cap',h['cap'],h['capF'],h['capC'],.8); colobj('locks',h['V'],h['F'],h['C'])
     eyetex(); m=comic('eye','eye_tex.png',rough=.15,emit=.4)

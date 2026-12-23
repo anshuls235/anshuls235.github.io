@@ -1,7 +1,12 @@
 import bpy, numpy as np, cv2, base
 from scipy.interpolate import RBFInterpolator
 W=1024
-def build(earK=.85):
+def build(earK=.85,touch=True):
+    H=_build(earK)
+    if touch:
+        import sculpt; H=sculpt.sculpt(H)
+    return H
+def _build(earK=.85):
     V0,V,fs,g,uvs,fuv=base.get(); P=base.bl(V)
     z=np.load('fit.npz'); X,Xs,idx,R,t,K=z['X'],z['Xs'],z['idx'],z['R'],z['t'],z['K']
     A=np.load('photo/lm.npy')[:,:2]
