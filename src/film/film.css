@@ -88,7 +88,7 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 @media (max-width: 420px) { #nav-name { font-size: 19px; } .nav { gap: 10px; } }
 
 /* —— 01 Departures: the film */
-.film { position: relative; height: 1100svh; }
+.film { position: relative; height: 1435svh; } /* OUTSIDE_SVH + DECK_SVH + one screen (scroll.ts) */
 .film-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; contain: paint; background: var(--ink); }
 .film-poster { position: absolute; inset: 0; display: block; }
 .film-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -138,9 +138,10 @@ html:not(.js) :is(.nav-fly, .fly-teaser), .no-gl :is(.nav-fly, .fly-teaser) { di
 .film-iris { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle at var(--ix, 50%) var(--iy, 50%), transparent var(--ir, 2000px), var(--ink) calc(var(--ir, 2000px) + 1.5px)); }
 
 /* —— 02 At the controls */
+.cockpit-still { display: none; } /* shown when the 3D deck can't be (static.css) */
 .cockpit { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform-origin: 50% 40%; }
 .cockpit::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 70%, rgb(5 8 10 / 45%)); }
-.cockpit-panel { position: absolute; left: max(16px, 3.5vw); bottom: max(4vh, 20px); width: min(640px, calc(100vw - 32px)); display: grid; grid-template-columns: clamp(110px, 10vw, 140px) 1fr; gap: clamp(18px, 3vw, 40px); align-items: end; padding: clamp(14px, 2vw, 24px); border-radius: 20px; background: linear-gradient(180deg, rgb(12 18 21 / 78%), rgb(8 12 15 / 88%)); border: 1px solid rgb(233 228 216 / 10%); box-shadow: 0 30px 60px -20px #000, inset 0 1px 0 rgb(255 255 255 / 6%); backdrop-filter: blur(14px) saturate(1.1); }
+.cockpit-panel { position: absolute; right: max(16px, 3.5vw); bottom: max(5vh, 20px); width: min(640px, calc(100vw - 32px)); display: grid; grid-template-columns: clamp(110px, 10vw, 140px) 1fr; gap: clamp(18px, 3vw, 40px); align-items: end; padding: clamp(14px, 2vw, 24px); border-radius: 20px; background: linear-gradient(180deg, rgb(12 18 21 / 78%), rgb(8 12 15 / 88%)); border: 1px solid rgb(233 228 216 / 10%); box-shadow: 0 30px 60px -20px #000, inset 0 1px 0 rgb(255 255 255 / 6%); backdrop-filter: blur(14px) saturate(1.1); }
 .crew-card { margin: 0; background: var(--bone); color: var(--ink); padding: 8px 8px 10px; border-radius: 4px; rotate: -2.5deg; box-shadow: 0 18px 40px #000a; }
 .crew-card img { display: block; width: 100%; height: auto; aspect-ratio: 655/840; object-fit: cover; }
 .crew-card figcaption { display: flex; justify-content: space-between; gap: 8px; font: 500 9.5px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; margin-top: 8px; }

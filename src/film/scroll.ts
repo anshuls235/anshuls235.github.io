@@ -16,3 +16,9 @@ export function progressOf(section: HTMLElement) {
 export function yAt(section: HTMLElement, p: number) {
   return section.getBoundingClientRect().top + scrollY + p * (section.offsetHeight - innerHeight);
 }
+
+// The film's length in small-viewport heights: the trip outside, then the
+// flight deck. film.css sets the section to their sum plus one screen.
+export const OUTSIDE_SVH = 865, DECK_SVH = 470;
+/** Where on the film the captain has turned round and the copy is up. */
+export const CONTROLS_AT = (OUTSIDE_SVH + DECK_SVH * 0.92) / (OUTSIDE_SVH + DECK_SVH);

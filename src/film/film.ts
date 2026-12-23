@@ -1,14 +1,15 @@
 // 01 Departures and 02 At the controls, as one scroll-driven shot list:
 // globe wide shot → BLR→DEL → DEL→DXB → cut through cloud → alongside the
-// aircraft → iris on the cockpit window → inside, looking out.
+// aircraft → iris on the cockpit window → inside, looking out → back between
+// the seats → the captain turns his chair and looks round at you.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Earth } from "./earth";
 import type { City } from "./cases";
-import { progressOf } from "./scroll";
+import { DECK_SVH, OUTSIDE_SVH, progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
-import { buildSky, SUN } from "./sky";
-import { buildCockpit } from "./cockpit3d";
+import { buildSky, DUSK, SUN } from "./sky";
+import { buildFlightDeck, DECK_SUN, type FlightDeck } from "./flightdeck";
 import type { Place } from "./countries";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -73,9 +74,18 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   const fill = new THREE.DirectionalLight("#c4d3d6", 1.15); fill.position.set(0.3, 0.6, 1);
   const hemi = new THREE.HemisphereLight("#9fb6bd", "#4a4038", 0.6);
   sceneB.add(sunLight, fill, hemi);
-  const deck = buildCockpit();
-  sceneB.add(deck.group, deck.light, deck.light.target);
-  deck.group.visible = false;
+  // The flight deck loads once the trip is under way, so the globe never waits for it.
+  let deck: FlightDeck | null = null, warmed = false;
+  const sunOutside = SUN.clone(), sunInside = new THREE.Vector3(-DECK_SUN.z, DECK_SUN.y, DECK_SUN.x);
+  function loadDeck() {
+    if (deck) return;
+    const small = Math.min(W, H) < 700 || (navigator as { deviceMemory?: number }).deviceMemory === 4;
+    deck = buildFlightDeck(base, small, () => {
+      if (deck?.ready && !warmed) { warmed = true; deck.group.visible = true; renderer.compile(sceneB, camB); deck.hide(); }
+      dirty = true; schedule();
+    });
+    sceneB.add(deck.group, ...deck.lights);
+  }
   const aircraft = buildAircraft(aniso);
   const bank = new THREE.Group(); bank.add(aircraft); sceneB.add(bank);
 
@@ -90,7 +100,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   const tags = [...root.querySelectorAll<HTMLElement>(".globe-tag")];
   let tagW: number[] = [], titleBox = { right: 0, bottom: 0 };
 
-  let W = 1, H = 1, p = -1, dirty = true, raf = 0, upgraded = false;
+  let W = 1, H = 1, p = -1, raw = -1, dirty = true, raf = 0, upgraded = false;
   // Label widths, read once per resize so the frame loop never forces layout.
   const labelW = new Map<string, number>();
   const size = () => {
@@ -160,7 +170,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
     raf = 0;
     const np = progress();
     const now = performance.now();
-    const free = 1 - ss(0.0, 0.06, np);
+    const free = 1 - ss(0.0, 0.06, (np * (OUTSIDE_SVH + DECK_SVH)) / 1000);
     if (free >= 0.999 && live && !document.hidden) {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       turn = (turn + (dt * 360) / DAY_S) % 360;
@@ -169,8 +179,10 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       dirty = true;
     }
     last = now;
-    if (np === p && !dirty) return;
-    p = np; dirty = false;
+    if (np === raw && !dirty) return;
+    // The outside keeps its own 0..0.865 clock; past that q runs 0..1 on the flight deck.
+    const svh = np * (OUTSIDE_SVH + DECK_SVH), q01 = Math.min(1, Math.max(0, (svh - OUTSIDE_SVH) / DECK_SVH));
+    raw = np; p = svh <= OUTSIDE_SVH ? svh / 1000 : 0.8651 + q01 * 0.1349; dirty = false;
     const narrow = W / H < 0.9;
     root.style.setProperty("--p", p.toFixed(4));
 
@@ -233,8 +245,10 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
         el.style.transform = `translate3d(${(flip ? pt.x - w : pt.x).toFixed(1)}px, ${pt.y.toFixed(1)}px, 0)`;
       }
       placeTags(free * ss(0.25, 0.75, grow));
+      if (p > 0.08) loadDeck();
       if (!upgraded && p > 0.02) { upgraded = true; earth.upgrade(loader, base, () => { dirty = true; schedule(); }); }
     } else {
+      loadDeck();
       for (const el of labels.values()) el.style.opacity = "0";
       placeTags(0);
       // Close-up: q runs 0..1 across the exterior shots
@@ -253,33 +267,28 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
         camB.position.copy(pos); camB.up.set(0, 1, 0); camB.lookAt(look);
         camB.fov = lerp(30, 34, tB) * (narrow ? 1.6 : 1); camB.updateProjectionMatrix();
       } else {
-        // Inside, in the captain's seat: start close to the glass looking out,
-        // then settle back as the displays power up and the sun lands on the panel.
-        const c = ss(0.865, 0.97, p);
+        // Inside: the deck owns the camera from here.
         eye.set(1.62, 0.1, 0);
-        camB.position.set(lerp(1.645, 1.618, c), lerp(0.1, 0.102, c), lerp(0.004, 0, c));
-        camB.up.set(0, 1, 0);
-        camB.lookAt(12, lerp(0.25, narrow ? -7.4 : -2.9, c), lerp(1.4, narrow ? 1.6 : 1.4, c));
-        camB.fov = narrow ? lerp(70, 80, c) : lerp(50, 58, c); camB.updateProjectionMatrix();
-        deck.update(eye, c, true);
+        if (deck?.update(q01, camB, W / H, eye)) { dirty = true; schedule(); }
       }
-      if (!inside) deck.update(eye, 0, false);
-      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0.12 : 1.15; hemi.intensity = inside ? 0.28 : 0.6;
-      sceneB.environmentIntensity = inside ? 0.18 : 0.55;
+      if (!inside) deck?.hide();
+      SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0;
+      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0.35 : 0.6;
+      sceneB.environmentIntensity = inside ? 0.3 : 0.55;
       renderer.render(sceneB, camB);
       // Iris on the cockpit side window (match cut)
       const w = winLocal.clone().applyEuler(bank.rotation).project(camB);
       const ix = (w.x * 0.5 + 0.5) * W, iy = (-w.y * 0.5 + 0.5) * H;
-      const close = ss(0.8, 0.865, p), open = ss(0.865, 0.905, p);
+      const close = ss(0.8, 0.865, p), open = deck?.ready ? ss(0, 0.1, q01) : 0, copy = ss(0.62, 0.76, q01);
       const maxR = Math.hypot(W, H);
       const r = inside ? 0 : lerp(maxR, 0, close);
       iris.style.setProperty("--ix", `${ix.toFixed(0)}px`); iris.style.setProperty("--iy", `${iy.toFixed(0)}px`);
       iris.style.setProperty("--ir", `${r.toFixed(0)}px`);
       iris.style.opacity = inside ? String(1 - open) : close > 0 ? "1" : "0";
-      cockpit.style.opacity = String(open);
-      cockpit.style.transform = `scale(${lerp(1.18, 1, open).toFixed(4)})`;
-      cockpit.style.visibility = open < 0.01 ? "hidden" : "visible";
-      cockpit.toggleAttribute("inert", open < 0.5);
+      cockpit.style.opacity = String(copy);
+      cockpit.style.transform = `translate3d(0, ${((1 - copy) * 26).toFixed(1)}px, 0)`;
+      cockpit.style.visibility = copy < 0.01 ? "hidden" : "visible";
+      cockpit.toggleAttribute("inert", copy < 0.5);
     }
     const fl = ss(0.44, 0.495, p) * (1 - ss(0.505, 0.55, p));
     flash.style.opacity = String(fl);
@@ -291,6 +300,14 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   const ro = new ResizeObserver(size); ro.observe(stage);
   addEventListener("scroll", schedule, { passive: true });
   document.addEventListener("visibilitychange", schedule);
+  // On the flight deck he looks where you point, and winks if you tap him.
+  const ndc = (ev: PointerEvent) => { const r = stage.getBoundingClientRect(); return [((ev.clientX - r.left) / r.width) * 2 - 1, 1 - ((ev.clientY - r.top) / r.height) * 2] as const; };
+  const onMove = (ev: PointerEvent) => { if (p > 0.95 && ev.pointerType === "mouse") { const [x, y] = ndc(ev); deck?.point(x, y, true); } };
+  const onLeave = () => { if (p > 0.95) deck?.point(0, 0, false); };
+  const onTap = (ev: MouseEvent) => { if (p > 0.95 && !(ev.target as Element).closest("a,button,.cockpit-panel")) { const [x, y] = ndc(ev as PointerEvent); deck?.tap(x, y, camB); } };
+  stage.addEventListener("pointermove", onMove, { passive: true });
+  stage.addEventListener("pointerleave", onLeave);
+  stage.addEventListener("click", onTap);
   // The poster stays up until the textures are in, so the globe never draws black.
   let live = false;
   size();
@@ -299,7 +316,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
     render: () => { dirty = true; schedule(); },
     ready: reveal,
     destroy: () => {
-      ro.disconnect(); removeEventListener("scroll", schedule); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
+      ro.disconnect(); removeEventListener("scroll", schedule); stage.removeEventListener("pointermove", onMove); stage.removeEventListener("pointerleave", onLeave); stage.removeEventListener("click", onTap); SUN.copy(sunOutside); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
       for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
       pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
       root.classList.remove("is-live");

@@ -20,7 +20,7 @@ import { bindWork } from "./work";
 import { bindCabin } from "./cabin";
 import { bindArrivals } from "./arrivals";
 import { bindHold } from "./hold";
-import { setGlider, yAt } from "./scroll";
+import { CONTROLS_AT, setGlider, yAt } from "./scroll";
 
 const root = document.documentElement;
 const reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
@@ -53,7 +53,7 @@ if (ALIASES[location.hash]) history.replaceState(null, "", ALIASES[location.hash
 function controlsY(hash: string) {
   const film = document.getElementById("departures");
   if (hash !== "#controls" || !film || still() || root.classList.contains("no-gl")) return null;
-  return yAt(film, 0.93);
+  return yAt(film, CONTROLS_AT);
 }
 {
   const y = controlsY(location.hash);

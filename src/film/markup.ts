@@ -91,6 +91,7 @@ function departures(content: Content, base: string) {
       <div class="film-flash" aria-hidden="true"></div>
       <div class="film-iris" aria-hidden="true"></div>
       <div class="cockpit" id="controls">
+        <picture class="cockpit-still"><source media="(max-aspect-ratio: 9/10)" srcset="${base}assets/film/deck/still-phone.webp" width="720" height="960"><img src="${base}assets/film/deck/still.webp" width="1600" height="900" alt="${e(p.name)}, drawn as the captain, turning round in the pilot's seat with a smile" loading="lazy" decoding="async"></picture>
         <div class="cockpit-panel">
           <figure class="crew-card">
             <img src="${base}assets/portrait.webp" srcset="${base}assets/portrait-small.webp 400w, ${base}assets/portrait.webp 655w" sizes="(max-width: 700px) 30vw, 180px" width="655" height="840" alt="Portrait of ${e(p.name)}" loading="lazy" decoding="async">
@@ -488,7 +489,7 @@ export function renderFilm(content: Content, base = "/") {
   <footer class="site-footer">
     <p class="footer-name">${e(p.name)}</p>
     <p>© ${new Date().getUTCFullYear()} · ${e(p.title)} · ${e(p.location)}</p>
-    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data © OpenStreetMap contributors. The cabin cutaway and the bags on the belt are 3D models built and rendered in Blender for this site; the aircraft in flight, passport and project art are drawn in code. All are illustrations, not photographs.</p>
+    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data © OpenStreetMap contributors. The cockpit, the cabin cutaway and the bags on the belt are 3D models built in Blender for this site, and the captain is modelled on me from the MakeHuman base mesh (CC0); the aircraft in flight, passport and project art are drawn in code. All are illustrations, not photographs.</p>
     <p class="footer-links"><a href="${base}privacy.html">Privacy &amp; analytics</a><a href="#departures">Back to the start ↑</a></p>
   </footer>`;
 }
