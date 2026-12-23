@@ -171,7 +171,7 @@ def pose(o,t):
     arm_ik(o,'R',tuple(L((-.455,-.225,.225),(-.300,-.215,.262),kr)+Vector((.02,.04,.07))*mid),(-.75,.45,-.1)); hand(o,'R',tuple(L((-.12,-1,-.35),(.30,-1,-.28),kr)),tuple(L((.15,0,-1),(.10,0,-1),kr))); curl(o,'R',.8-.35*kr)
     # the head leads the shoulders
     h=sst(.15,.80,t); up=Vector((0,0,1)); rot(o,'neck01',Quaternion((1,0,0),math.radians(5))); 
-    for bn,sh in(('neck01',.2),('neck02',.2),('neck03',.2),('head',.4)): rot(o,bn,Quaternion((0,0,1),math.radians(-46*h*sh)))
+    for bn,sh in(('neck01',.2),('neck02',.2),('neck03',.2),('head',.4)): rot(o,bn,Quaternion((0,0,1),math.radians(-32*h*sh)))
     if h: rot(o,'head',Quaternion((0,1,0),math.radians(5*h)))   # a small tilt, as in the portrait
 if __name__=='__main__':
     sc=setup(700,12); H,O=build_all(); ro=O['rig']

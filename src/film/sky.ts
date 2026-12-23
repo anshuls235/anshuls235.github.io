@@ -2,7 +2,9 @@
 // procedural; scrolling moves the noise, so the aircraft appears to fly.
 import * as THREE from "three";
 
-const noise = /* glsl */ `
+/** Height of the cloud deck under the aircraft. */
+export const DECK_Y = -9;
+export const noise = /* glsl */ `
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(h(i), h(i+vec2(1,0)), u.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), u.x), u.y); }
@@ -31,7 +33,7 @@ export function buildSky() {
         #include <colorspace_fragment>
       }`,
   });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 48, 24), skyMat);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1100, 48, 24), skyMat); sky.renderOrder = -1;
   group.add(sky);
   const deckMat = new THREE.ShaderMaterial({
     uniforms: { uSun: { value: SUN }, uDusk: DUSK, uOff: { value: new THREE.Vector2() } },
@@ -39,14 +41,21 @@ export function buildSky() {
     fragmentShader: /* glsl */ `uniform vec3 uSun; uniform float uDusk; uniform vec2 uOff; varying vec3 vW; ${noise}
       void main(){
         vec2 p = vW.xz * 0.045 + uOff;
-        float d = fbm(p); float d2 = fbm(p + vec2(0.06, 0.03) * 1.5);
-        float cov = smoothstep(0.40, 0.66, d);
-        float shade = clamp((d - d2) * 6.0 + 0.5, 0., 1.);
-        vec3 lit = mix(vec3(0.33, 0.36, 0.40), vec3(1.0, 0.82, 0.62), shade);
-        lit = mix(lit, mix(vec3(0.20, 0.17, 0.24), vec3(1.0, 0.56, 0.32), shade), uDusk);
-        vec3 gap = mix(vec3(0.03, 0.06, 0.075), vec3(0.07, 0.07, 0.12), uDusk);
-        vec3 c = mix(gap, lit * (0.6 + 0.6 * d), cov);
         float dist = length(vW - cameraPosition);
+        // Billows: a soft base, carved by folded noise that fades before it can shimmer.
+        vec2 w = vec2(vn(p * 1.7 + 3.1), vn(p * 1.7 + 9.4)) * .55;
+        float near = 1. - smoothstep(30., 170., dist);
+        vec2 sd = normalize(uSun.xz) * .075;
+        float d = fbm(p + w), puff = 1. - abs(2. * vn(p * 5.2 + w * 3.) - 1.), puff2 = 1. - abs(2. * vn((p + sd * .5) * 5.2 + w * 3.) - 1.);
+        float fine = 1. - abs(2. * vn(p * 15.) - 1.);
+        d += ((puff - .5) * .10 + (fine - .5) * .035) * near;
+        float d2 = fbm(p + w + sd) + (puff2 - .5) * .10 * near;
+        float cov = smoothstep(0.36, 0.60, d);
+        float shade = clamp((d - d2) * 5.0 + 0.5, 0., 1.);
+        vec3 lit = mix(vec3(0.33, 0.36, 0.40), vec3(1.0, 0.82, 0.62), shade);
+        lit = mix(lit, mix(vec3(0.22, 0.18, 0.25), vec3(1.0, 0.60, 0.36), shade), uDusk);
+        vec3 gap = mix(vec3(0.05, 0.08, 0.10), vec3(0.10, 0.09, 0.14), uDusk);
+        vec3 c = mix(gap, lit * (0.6 + 0.6 * d), cov);
         vec3 V = normalize(vW - cameraPosition);
         vec3 haze = mix(mix(vec3(0.36, 0.42, 0.45), vec3(0.62, 0.36, 0.26), uDusk), mix(vec3(1.0, 0.6, 0.32), vec3(1.0, 0.44, 0.15), uDusk), pow(max(dot(V, uSun), 0.), 3.) * 0.9);
         c = mix(c, haze, 1. - exp(-dist * 0.0075));
@@ -55,8 +64,8 @@ export function buildSky() {
         #include <colorspace_fragment>
       }`,
   });
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 1, 1), deckMat);
-  deck.rotation.x = -Math.PI / 2; deck.position.y = -9;
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(2100, 2100, 1, 1), deckMat);
+  deck.rotation.x = -Math.PI / 2; deck.position.y = DECK_Y;
   group.add(deck);
   return { group, deckMat, skyMat };
 }

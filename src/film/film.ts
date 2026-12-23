@@ -9,6 +9,7 @@ import type { City } from "./cases";
 import { DECK_SVH, OUTSIDE_SVH, progressOf } from "./scroll";
 import { buildAircraft } from "./aircraft";
 import { buildSky, DUSK, SUN } from "./sky";
+import { buildSkyline } from "./skyline";
 import { buildFlightDeck, DECK_SUN, type FlightDeck } from "./flightdeck";
 import type { Place } from "./countries";
 
@@ -75,7 +76,10 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   const hemi = new THREE.HemisphereLight("#9fb6bd", "#4a4038", 0.6);
   sceneB.add(sunLight, fill, hemi);
   // The flight deck loads once the trip is under way, so the globe never waits for it.
+  // Tests open the page with ?probe and read every head angle that was drawn.
+  const probe = new URLSearchParams(location.search).has("probe") ? ((window as unknown as { __head: { angles: number[]; q: number[] } }).__head = { angles: [] as number[], q: [] as number[] }) : null;
   let deck: FlightDeck | null = null, warmed = false;
+  const city = { at: null as ReturnType<typeof buildSkyline> | null };
   const sunOutside = SUN.clone(), sunInside = new THREE.Vector3(-DECK_SUN.z, DECK_SUN.y, DECK_SUN.x);
   function loadDeck() {
     if (deck) return;
@@ -85,6 +89,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       dirty = true; schedule();
     });
     sceneB.add(deck.group, ...deck.lights);
+    city.at = buildSkyline(base, () => { renderer.compile(sceneB, camB); dirty = true; schedule(); });
+    sceneB.add(city.at.group);
   }
   const aircraft = buildAircraft(aniso);
   const bank = new THREE.Group(); bank.add(aircraft); sceneB.add(bank);
@@ -269,10 +275,13 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       } else {
         // Inside: the deck owns the camera from here.
         eye.set(1.62, 0.1, 0);
-        if (deck?.update(q01, camB, W / H, eye)) { dirty = true; schedule(); }
+        const busy = deck?.update(q01, camB, W / H, eye);
+        if (probe) { const a = deck?.headAngle(); if (a != null) { probe.angles.push(a); probe.q.push(q01); } }
+        if (busy) { dirty = true; schedule(); }
       }
       if (!inside) deck?.hide();
-      SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0;
+      if (inside) city.at?.place(640, 70, 1.9); else city.at?.place(138, -350, 1.9);
+      SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0.62;
       sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0.35 : 0.6;
       sceneB.environmentIntensity = inside ? 0.3 : 0.55;
       renderer.render(sceneB, camB);

@@ -175,3 +175,32 @@ test("all local assets load and no third-party resources are requested", async (
   expect(failed).toEqual([]);
   expect(remote).toEqual([]);
 });
+
+test("the captain's head stays on his shoulders: touch scrolling, redraws at rest and a tap", async ({ browser }) => {
+  test.setTimeout(180000);
+  const context = await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.route(`${SUPABASE}/**`, (r) => r.abort());
+  await page.goto(previewUrl + "?probe");
+  await page.touchscreen.tap(200, 700);
+  const angles = () => page.evaluate(() => (window as unknown as { __head?: { angles: number[] } }).__head?.angles ?? []);
+  /** q runs 0..1 through the flight deck. */
+  const to = (q: number) => page.evaluate((q) => {
+    const f = document.getElementById("departures")!;
+    scrollTo({ top: f.offsetTop + ((865 + 470 * q) / 1335) * (f.offsetHeight - innerHeight), behavior: "instant" });
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, q);
+  await to(0.1);
+  await expect.poll(async () => { await to(0.1 + Math.random() * 0.01); return (await angles()).length; }, { timeout: 30000 }).toBeGreaterThan(0);
+  for (const [a, b] of [[0.1, 1], [1, 0.1], [0.1, 1]]) for (let i = 0; i <= 14; i++) await to(a + ((b - a) * i) / 14);
+  // He has turned and holds still; every redraw must land on the same pose.
+  const from = (await angles()).length;
+  for (let i = 0; i < 60; i++) await to(i % 2 ? 0.985 : 1);
+  await page.touchscreen.tap(130, 210);
+  await page.waitForTimeout(1500);
+  const all = await angles(), rest = all.slice(from + 1);
+  expect(rest.length).toBeGreaterThan(40);
+  expect(Math.max(...all.map(Math.abs))).toBeLessThan(26);
+  expect(Math.max(...rest) - Math.min(...rest)).toBeLessThan(0.5);
+  await context.close();
+});

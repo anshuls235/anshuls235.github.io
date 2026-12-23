@@ -489,7 +489,7 @@ export function renderFilm(content: Content, base = "/") {
   <footer class="site-footer">
     <p class="footer-name">${e(p.name)}</p>
     <p>© ${new Date().getUTCFullYear()} · ${e(p.title)} · ${e(p.location)}</p>
-    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data © OpenStreetMap contributors. The cockpit, the cabin cutaway and the bags on the belt are 3D models built in Blender for this site, and the captain is modelled on me from the MakeHuman base mesh (CC0); the aircraft in flight, passport and project art are drawn in code. All are illustrations, not photographs.</p>
+    <p class="footer-credits">Earth imagery: NASA Visible Earth (Blue Marble and Earth at Night, public domain), prepared from the three-globe package (MIT). City data and the skyline above the fog © OpenStreetMap contributors. The cockpit, the cabin cutaway and the bags on the belt are 3D models built in Blender for this site, and the captain is modelled on me from the MakeHuman base mesh (CC0); the aircraft in flight, passport and project art are drawn in code. All are illustrations, not photographs.</p>
     <p class="footer-links"><a href="${base}privacy.html">Privacy &amp; analytics</a><a href="#departures">Back to the start ↑</a></p>
   </footer>`;
 }

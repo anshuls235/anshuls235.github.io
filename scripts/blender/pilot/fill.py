@@ -25,9 +25,9 @@ bk=known&(th>.62)&(th<.95)&(Zz>.70)&(Zz<.73); pm,ps=np.median(im[bk],0),im[bk].s
 low=np.interp(th,[0,.5,.9,1.2,1.45,1.6],[.672,.674,.684,.700,.722,.745]); back=1.52
 # inner edge of the beard, read off the photo row by row
 inn=np.interp(Zz,[.676,.684,.691,.706,.7232,.7385,.752,.770,.786,.803,.815],[-.2,.10,.45,.52,.55,.68,.82,1.17,1.33,1.36,1.34])
-bm=ss(0,1,(Zz-low+.010)/.022+lean*.08)*ss(0,1,(th-inn)/.10+.42+lean*.18)*ss(0,1,(back-th)/.10+.5+lean*.15)*ss(0,1,(line+.006-Zz)/.010)
-tone=np.interp(Zz,[.660,.675,.69,.74,.775,.80],[.80,.56,.60,.78,.55,.34])[...,None]; bc=(pm+lean[...,None]*np.clip(ps,5,12)*.9)*tone
-bk_=np.array(.95); base=base*(1-bm[...,None]*bk_)+bc*bm[...,None]*bk_
+bm=ss(0,1,(Zz-low+.010)/.022+lean*.08)*ss(0,1,(th-inn)/.34+.30+lean*.14)*ss(0,1,(back-th)/.10+.5+lean*.15)*ss(0,1,(line+.006-Zz)/.010)
+tone=np.interp(Zz,[.660,.675,.69,.74,.775,.80],[.95,.72,.78,1.0,.82,.45])[...,None]; bc=(pm+lean[...,None]*np.clip(ps,5,12)*.9)*tone
+bk_=(.88-.16*ss(1.5,.8,th)*ss(.69,.72,Zz)*(1+.35*lean))[...,None]; base=base*(1-bm[...,None]*bk_)+bc*bm[...,None]*bk_
 # slivers of eye white that the unwrap smeared outside the lids
 lb=cv2.cvtColor(im,cv2.COLOR_BGR2LAB).astype(int); mq=z['maps']; near_eye=np.zeros((N,N),bool)
 for cx,cy in(((412,508),(601,494)) if SM else ((360,535),(608,522))): near_eye|=(np.abs(mq[...,0]-cx)<78)&(np.abs(mq[...,1]-cy)<44)
