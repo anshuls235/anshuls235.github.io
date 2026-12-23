@@ -19,7 +19,7 @@ if __name__=='__main__':
         m=o.modifiers.new('d','DECIMATE'); m.ratio=r; bpy.ops.object.modifier_move_to_index(modifier='d',index=0); bpy.ops.object.modifier_apply(modifier='d')
     def cut(o,test):
         bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm,geom=[f for f in bm.faces if test(f.calc_center_median())],context='FACES'); bm.to_mesh(o.data); bm.free()
-    cut(O['tee'],lambda c:c.y>(-.02 if c.z<.55 else -.052) or abs(c.x)>(.075 if c.z<.54 else .11) or c.z<.13 or (c.z>.575 and abs(c.x)>.068)); cut(O['pants'],lambda c:(c.z>.10 and c.y>.06) or c.z<-.745 or (c.z<-.70 and c.y<-.06))
+    cut(O['tee'],lambda c:c.y>(-.02 if c.z<.55 else -.052) or abs(c.x)>(.075 if c.z<.54 else .11) or c.z<.07 or (c.z>.575 and abs(c.x)>.068)); cut(O['pants'],lambda c:(c.z>.10 and c.y>.06) or c.z<-.745 or (c.z<-.70 and c.y<-.06))
     # the fine cloth keeps every fold; the page gets a light mesh with those folds painted on
     parts=[O['jacket'],O['tee'],O['pants'],O['hands'],O['bits']]; hi=[]
     for o in parts:

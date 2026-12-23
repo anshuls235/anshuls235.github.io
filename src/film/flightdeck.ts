@@ -148,7 +148,22 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
       .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; tilt.x += sign(vMapUv.x - .5) * fd * foldA * .55; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
       .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
     // Hair is lit as one soft mass, with only a hint of each lock; the dark layer under the locks has no shine.
-    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
+    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.25, 1.15, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
+    // Each lock is a ribbon of many strands: they part toward the tips, and each has its own shade.
+    if (round) s.fragmentShader = s.fragmentShader
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float strand = 0., far = 1.;
+        if (vUv.x > .005) {
+          float slot = floor(vUv.x * 64.), across = fract(vUv.x * 64.), along = vUv.y, wide = STRANDS * across + sin(along * 6. + slot) * .3, id = floor(wide), px = fwidth(vUv.x) * 64. * STRANDS;
+          float r1 = fract(sin(id * 12.99 + slot * 78.23) * 43758.55), r2 = fract(sin(id * 39.35 + slot * 11.13) * 24634.63); strand = fract(wide) - .5;
+          float tip = (.60 + .40 * r1) * (1. - .30 * pow(abs(across * 2. - 1.), 3.)), w = .66 * (1. - smoothstep(tip - .40, tip, along)) * smoothstep(-.02, .02 + .10 * r2, along);
+          far = smoothstep(.5, 1.5, px);
+          diffuseColor.a = mix(clamp((w - abs(strand)) / max(px, .04) + .5, 0., 1.), min(1., 2. * w), far);
+          if (diffuseColor.a < .04) discard;
+          diffuseColor.rgb *= mix(.45, 1.65, r2) * mix(.62 + .5 * cos(strand * 3.1), .72, far) * mix(.85, 1.1, smoothstep(0., .3, along));
+        }`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        if (vUv.x > .005) { vec3 over = dFdx(vViewPosition) * dFdy(vUv).y - dFdy(vViewPosition) * dFdx(vUv).y; normal = normalize(normal + normalize(over + 1e-9) * strand * 1.1 * (1. - far)); }`);
     if (round) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position), ${round.toFixed(2)}));`);
     s.fragmentShader = `uniform vec3 uSunV; ${skin ? "uniform float uCrease;" : ""}\n${s.fragmentShader}`.replace(
       "#include <emissivemap_fragment>",
@@ -159,6 +174,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
          totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${round ? "" : " * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.)"}; }`,
     );
   };
+  if (round) { m.defines = { ...m.defines, USE_UV: "", STRANDS: "15." }; m.alphaToCoverage = true; }
   m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}`;
   return m;
 }
@@ -274,7 +290,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
         if (m.morphTargetInfluences && !o.name.startsWith("body")) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
-        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.70, 0.80, 1.05), roughness: 0.5, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
+        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.56, 0.54, 0.57), roughness: 0.48, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
         else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
         else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
         body.push(m);
@@ -383,8 +399,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         const air2 = life.breath * calm;
         if (chest) turnBy(chest as THREE.Bone, new THREE.Quaternion().setFromEuler(e.set(-0.02 * air2, 0, 0)), pilotQ);
         for (const s of shoulders) turnBy(s, new THREE.Quaternion().setFromEuler(e.set(0, 0, (/L/.test(s.name.slice(-2)) ? 1 : -1) * 0.03 * air2)), pilotQ);
-        const settle = ss(0.6, 0.8, q), tilt = 0.035 * settle - 0.02 * Math.sin(Math.PI * ss(0.6, 0.95, q));
-        const go = headTurn(yaw * 0.26 + 0.31 * ss(0.02, 0.5, turn) + life.drift * calm, pitch * 0.14 + 0.06 * settle + (life.nod + 0.01 * life.breath) * calm); // meet the camera's eye, then follow the pointer
+        const settle = ss(0.6, 0.8, q), tilt = 0.014 * settle - 0.02 * Math.sin(Math.PI * ss(0.6, 0.95, q));
+        const go = headTurn(yaw * 0.26 + 0.38 * ss(0.02, 0.5, turn) + life.drift * calm, pitch * 0.14 + 0.06 * settle + (life.nod + 0.01 * life.breath) * calm); // meet the camera's eye, then follow the pointer
         aimHead(neck, head, go, pilotQ, tilt + life.lean * calm);
         gazeAt.copy(camera.position); const right = V(1, 0, 0).applyQuaternion(camera.quaternion), up = V(0, 1, 0).applyQuaternion(camera.quaternion), far = head ? (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).distanceTo(camera.position) : 0.1;
         gazeAt.addScaledVector(right, far * (yaw * 0.35 + life.gazeX * calm)).addScaledVector(up, far * (-pitch * 0.3 + life.gazeY * calm));

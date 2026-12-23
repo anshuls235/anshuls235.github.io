@@ -66,8 +66,9 @@ def main():
     front,wf,_=even('bake',LN); eye0=EYE['bake']*(th<.8); lips0=EYE['lipsbake']; smile,ws=front,wf; side,wd,hs=even('vbake',None)
     # short hair where no photo looks: the fade round the back and the beard under the jaw
     down=strokes(np.pi/2,8); lean=np.where(xx>511,strokes(np.pi*.62,7),strokes(np.pi*.38,7)); sweep=np.where(xx>511,strokes(np.pi*.80,9),strokes(np.pi*.20,9))
-    line=np.interp(th,[0,.2,.45,.8,1.12,1.25,1.42,1.6,2.0,2.25,2.6,3.2],[.848,.846,.838,.822,.796,.786,.784,.785,.776,.762,.744,.735]); wid=np.interp(th,[0,.5,1.1,1.5,2.2,2.7,3.2],[.006,.008,.036,.048,.054,.058,.058])
+    line=np.interp(th,[0,.2,.45,.8,1.,1.15,1.35,1.6,1.8,2.1,2.4,2.8,3.2],[.848,.846,.838,.822,.806,.795,.788,.780,.768,.740,.716,.698,.694]); wid=np.interp(th,[0,.5,1.1,1.5,2.2,2.7,3.2],[.006,.008,.014,.016,.026,.038,.040])
     f=ss(-.05,1.,(Zz-line)/wid+.10*down*ss(.8,1.2,th))**.8; f=np.clip(f*(1+.22*down*(1-f)),0,1)
+    f=f*(1-.28*ss(1.0,.8,th)*ss(line+.030,line+.012,Zz))
     back=T*(1-f[...,None])+HAIR*[1.25,1,1]*f[...,None]; back[...,0]+=2.2*np.clip(sweep,-1.5,2.5)*f
     up=np.interp(th,[0,.22,.34,.5,.79,1.05,1.32,1.5],[.683,.684,.692,.712,.734,.752,.775,.790]); low=np.interp(th,[0,.5,.9,1.2,1.45,1.7],[.668,.671,.682,.702,.728,.760])
     b=ss(-.010,.022,up-Zz+.0035*lean)*ss(-.006,.007,Zz-low+.002*lean)*ss(1.62,1.44,th)*(1-ss(1.27,1.42,th)*ss(.722,.735,Zz)); b=np.maximum(b,.92*ss(-.006,.010,np.interp(th,[0,.3,.5,.7,.9],[.676,.679,.692,.712,.728])-Zz+.003*lean)*ss(-.006,.007,Zz-low+.002*lean)*ss(1.,.85,th)); dens=np.clip(b*(.62+.22*lean),0,.92); beard=T*(1-dens[...,None])+np.array([20.,4.5,6.])*dens[...,None]
@@ -97,6 +98,8 @@ def main():
     fz=strokes(np.pi/2,3)*.6+noise(.8)*.5; top_=np.interp(th,[.40,.55,.79,1.05,1.32],[.690,.708,.728,.748,.772]); zone=ss(.36+.42*ss(.760,.785,Zz),.52+.42*ss(.760,.785,Zz),th)*ss(1.50,1.36,th)*ss(.655,.668,Zz)*ss(.826,.808,Zz)
     dn=G(np.clip((SK[0]-4-A[...,0])/42.,0,1),3.2); zone=zone*ss(.05,.17,G(dn,5)); keep=np.clip(.27+.46*ss(.006,-.030,Zz-top_),0,1)*(1-.35*ss(.775,.800,Zz)); dn=np.clip(dn*1.12*keep,0,.80); hair_=np.clip(dn*(1.+.40*fz),0,.88)[...,None]
     st_=(np.ones_like(A)*(SK+[-1.5,.3,-1.5]))*(1-hair_)+np.array([21.,4.6,6.2])*hair_; A=A*(1-zone[...,None])+st_*zone[...,None]
+    # the sideburn runs from the hair down into the beard, thinning on its front edge
+    sf=np.interp(Zz,[.745,.765,.79,.81,.83],[1.00,1.01,1.00,.97,.90]); sbn=ss(-.09,.08,th-sf+.04*lean)*ss(1.46+.18*ss(.785,.795,Zz),1.38+.16*ss(.785,.795,Zz),th)*ss(.735,.765,Zz)*ss(.850,.835,Zz); sbn=np.clip(sbn*(np.interp(Zz,[.74,.77,.80,.82],[.42,.55,.72,.90])+.20*fz),0,.93)[...,None]; A=A*(1-sbn)+np.array([18.,4.2,5.8])*sbn
     mh_=strokes(np.pi*.5,3)*.8+strokes(np.pi*.42,4)*.5; mu=np.interp(th,[0,.10,.25,.40,.50],[.7272,.7276,.7238,.7140,.7060]); ml=np.interp(th,[0,.05,.12,.25,.40,.50],[.7185,.7192,.7205,.7158,.7075,.700])
     ms=ss(-.0022,.0022,mu-Zz+.0014*mh_)*ss(-.0012,.0020,Zz-ml+.0008*mh_)*ss(.50,.36,th); ms=np.clip(ms*(.56-.10*np.exp(-(th/.05)**2)+.17*mh_)*(1-.35*ss(.28,.46,th)),0,.90)[...,None]; A=A*(1-ms)+np.array([19.,4.6,6.])*ms
     # lashes: a dark soft edge along the upper lid, which draws the eye when open and closes it with a line when he blinks
@@ -116,6 +119,9 @@ def main():
         # the light on the edge of his upper lip belongs to the photo, not to the hairs over it; one nostril mirrors the other
         y1,x1=np.mgrid[0:1024,0:1024]; k=np.exp(-((x1-531)/15.)**2-((y1-586)/13.)**2)[...,None]; k=np.clip(k*1.5,0,1)*(y1<604)[...,None]; out=out*(1-k)+out[:,::-1]*k
         k=(np.clip(1-np.abs(x1-511.)/50,0,1)**.5*np.clip((y1-612)/6.,0,1)*np.clip((640-y1)/8.,0,1))[...,None]; lum=(out@np.array([.114,.587,.299]))[...,None]; red=np.clip((out[...,2:3]-out[...,1:2]-34)/22,0,1); hairc=np.array([.60,.88,1.18])*np.minimum(lum*.62,74); out=out*(1-k*(1-red))+hairc*k*(1-red)
+        # the two mouth corners match: same tone left and right, and no painted hook beside them
+        k=(ss(150,95,np.abs(x1-511.5))*ss(592,612,y1)*ss(742,715,y1))[...,None]; mi=out[:,::-1]; low=lambda z:np.stack([G(z[...,c_].astype(np.float32),2.2) for c_ in range(3)],-1); lo_=low(out); out=out+((low(mi)+lo_)/2-lo_)*k
+        hk=np.exp(-((np.abs(x1-511.5)-74)/9.)**2-((y1-664)/11.)**2)[...,None]*.62; out=out*(1-hk)+tobgr(np.ones((1,1,3))*(SK+[-5,1.5,0]))*hk
         cv2.imwrite(n+'.png',np.clip(out,0,255).astype(np.uint8))
     np.save('skin.npy',tobgr(np.ones((1,1,3))*SK)[0,0]); np.save('skin_lin.npy',lin(tobgr(np.ones((1,1,3))*SK)[0,0][::-1])); print('skin linear rgb',np.load('skin_lin.npy'))
     # relief for the page: pores, creases, hair direction; roughness in blue

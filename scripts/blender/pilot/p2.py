@@ -1,9 +1,11 @@
 import sys; sys.path.insert(0,'.')
 from prev import *
 import hair, cv2
-def colobj(name,V,F,C,rough=.45,emit=.35):
+def colobj(name,V,F,C,rough=.45,emit=.35,UV=None):
     me=bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in V],[],F); me.update(); me.polygons.foreach_set('use_smooth',[True]*len(me.polygons))
     a=me.color_attributes.new('Col','FLOAT_COLOR','POINT'); a.data.foreach_set('color',np.concatenate([C,np.ones((len(C),1))],1).ravel())
+    if UV is not None:
+        l=me.uv_layers.new(name='UVMap'); vi=np.zeros(len(me.loops),int); me.loops.foreach_get('vertex_index',vi); l.data.foreach_set('uv',np.asarray(UV,float)[vi].ravel())
     m=bpy.data.materials.new(name); m.use_nodes=True; nt=m.node_tree; b=nt.nodes['Principled BSDF']; t=nt.nodes.new('ShaderNodeVertexColor'); t.layer_name='Col'
     nt.links.new(t.outputs[0],b.inputs['Base Color']); nt.links.new(t.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=emit; b.inputs['Roughness'].default_value=rough; b.inputs['Specular IOR Level'].default_value=.4
     me.materials.append(m); o=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(o); return o

@@ -110,7 +110,7 @@ def make(H,sim=True):
     # head parts ride on the head bone
     fsH=[f for f in F if Q[f][:,2].min()>.60 and np.abs(Q[f][:,0]).max()<.125]
     h=hair.build(Q,fsH,H['sil'],H['ears']); p2.eyetex(); em=comic('eye','eye_tex.png',rough=.15,emit=.4)
-    parts=[p2.colobj('cap',h['cap'],h['capF'],h['capC'],.8),p2.colobj('locks',h['V'],h['F'],h['C'])]+[p2.eyeball(f'eye{i}',cc,r,em) for i,(cc,r) in enumerate(p2.eyes(H,Q))]
+    parts=[p2.colobj('cap',h['cap'],h['capF'],h['capC'],.8,UV=np.zeros((len(h['cap']),2))),p2.colobj('locks',h['V'],h['F'],h['C'],UV=h['UV'])]+[p2.eyeball(f'eye{i}',cc,r,em) for i,(cc,r) in enumerate(p2.eyes(H,Q))]
     for p in parts:
         mw=p.matrix_world.copy(); p.parent=ro; p.parent_type='BONE'; p.parent_bone='head'; upd(); p.matrix_world=mw
     out['parts']=parts; return out

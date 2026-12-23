@@ -215,9 +215,17 @@ def hd_faces(H):
     return [f for f,x in zip(H['fs'],H['g']) if x=='body' and c(f)[2]>.585 and abs(c(f)[0])<.125 and ((c(f)[2]>.587 and (np.hypot(c(f)[0],c(f)[1]+.018)<.067 or c(f)[2]>.692)) or (abs(c(f)[0])<.060 and c(f)[1]<-.03)) and not any(dm[i].startswith('upperarm') for i in f)]
 def sst(a,b,x): t=min(1,max(0,(x-a)/(b-a))); return t*t*(3-2*t)
 ssz=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((x-a)/(b-a),0,1))
+# finger bends that lay each fingertip on the armrest and on the thigh, measured by rest.py
+REST_L=((.28,.12,.06),(.07,.13,.06),(.01,.17,.09),(-.40,.22,.12)); REST_R=((.12,.08,.04),(-.20,.09,.04),(-.28,.13,.07),(-.22,.18,.10))
+def bend(o,s,c,th):
+    side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); sg=1 if s=='R' else -1
+    for k in range(4):
+        for j in range(3): rot(o,f'finger{k+2}-{j+1}.{s}',Quaternion(side,sg*c[k][j]))
+    f=(head(o,f'finger3-1.{s}')-head(o,f'wrist.{s}')).normalized()
+    for j in(2,3): rot(o,f'finger1-{j}.{s}',Quaternion(f,-sg*th*.6))
 def pose(o,t):
     """t 0: hands on the controls. t 1: chair turned, looking back over the right shoulder. Chair-local."""
-    for p in o.pose.bones: p.rotation_quaternion=(1,0,0,0); p.location=(0,0,0)
+    for p in o.pose.bones: p.rotation_quaternion=(1,0,0,0); p.location=(0,0,0); p.scale=(1,1,1)
     upd(); L=lambda a,b,k:Vector(a).lerp(Vector(b),k)
     # up the chain, each a few frames after the last: head, neck, chest; the chair follows in the page
     b=sst(.14,.74,t); lean=-7-1*b; rot(o,'root',Quaternion((1,0,0),math.radians(lean)))
@@ -227,14 +235,14 @@ def pose(o,t):
     for s,x in(('L',1),('R',-1)): rot(o,f'clavicle.{s}',Quaternion((0,1,0),math.radians(x*(1.5+2*b))))   # shoulders hang loose, not shrugged
     # left hand: off the controls and down onto the pad of the armrest, fingers over its end
     kl=sst(.10,.62,t); mid=math.sin(math.pi*kl)
-    arm_ik(o,'L',tuple(L((.415,-.13,.255),(.290,-.112,.2235),kl)+Vector((.01,.01,.035))*mid),tuple(L((.75,.45,-.1),(.42,.75,-.30),kl))); hand(o,'L',tuple(L((.10,-1,-.45),(-.07,-1,-.10-.12*mid),kl)),tuple(L((-.75,-.2,-.6),(-.06,.02,-1),kl))); curl(o,'L',[.85*(1-kl)+x*kl for x in(.13,.20,.28,.37)],thumb=.3*(1-kl)+.12*kl)
+    arm_ik(o,'L',tuple(L((.415,-.13,.255),(.281,-.082,.2399),kl)+Vector((.01,.01,.035))*mid),tuple(L((.75,.45,-.1),(.42,.75,-.30),kl))); hand(o,'L',tuple(L((.10,-1,-.45),(-.03,-1,-.11-.12*mid),kl)),tuple(L((-.75,-.2,-.6),(-.25,0,-1),kl))); bend(o,'L',[[.85*j*(1-kl)+x*kl for j,x in zip((.9,1.1,.8),r)] for r in REST_L],.3*(1-kl)+.4*kl)
     # right hand: up over the armrest in an arc and down onto the thigh
     kr=sst(.06,.70,t); mid=math.sin(math.pi*kr)
-    arm_ik(o,'R',tuple(L((-.455,-.225,.225),(-.168,-.225,.2085),kr)+Vector((.0,.05,.105))*mid),tuple(L((-.75,.45,-.1),(-.55,.60,-.25),kr))); hand(o,'R',tuple(L((-.12,-1,-.35),(.26,-1,-.27),kr)),tuple(L((.15,0,-1),(.10,-.16,-1),kr))); curl(o,'R',[.8*(1-kr)+x*kr for x in(.12,.17,.24,.33)],thumb=.3*(1-kr)+.10*kr)
+    arm_ik(o,'R',tuple(L((-.455,-.225,.225),(-.158,-.205,.2116),kr)+Vector((.0,.05,.105))*mid),tuple(L((-.75,.45,-.1),(-.55,.60,-.25),kr))); hand(o,'R',tuple(L((-.12,-1,-.35),(.09,-1,-.325),kr)),tuple(L((.15,0,-1),(.35,-.16,-1),kr))); bend(o,'R',[[.8*j*(1-kr)+x*kr for j,x in zip((.9,1.1,.8),r)] for r in REST_R],.3-.65*kr)
     rot(o,'neck01',Quaternion((1,0,0),math.radians(5)))
     for bn,sh,t0,t1 in(('neck01',.2,.10,.60),('neck02',.2,.07,.56),('neck03',.2,.05,.52),('head',.4,.02,.48)): rot(o,bn,Quaternion((0,0,1),math.radians(-32*sh*sst(t0,t1,t))))
     h=sst(.02,.48,t)
-    if h: rot(o,'head',Quaternion((0,1,0),math.radians(5*h)))   # a small tilt, as in the portrait
+    if h: rot(o,'head',Quaternion((0,1,0),math.radians(1.5*h)))   # a small tilt, as in the portrait
 if __name__=='__main__':
     sc=setup(700,12); H,O=build_all(); ro=O['rig']
     area((-.8,-1.2,1.3),(0,0,.5),30); area((1.2,-.6,1.0),(0,0,.5),14,c=(.7,.9,1)); area((.6,1.2,1.4),(0,0,.5),22)

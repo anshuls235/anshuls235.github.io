@@ -45,6 +45,9 @@ def sculpt(H):
     es=set(ears.tolist()); ef=[f for f,g_ in zip(H['fs'],H['g']) if g_=='body' and all(i in es for i in f)]
     for sx in(-1,1):
         k=ears[np.sign(Q[ears,0])==sx]; zt=Q[k,2].max(); zb=Q[k,2].min(); mv=set(k[(Q[k,2]-zb)/(zt-zb)>.70].tolist()); ff=[f for f in ef if any(i in mv for i in f)]; Q=lsmooth(Q,ff,5,fix=set(i for f in ff for i in f)-mv)
+    # both halves of the mouth and chin the same, fading out over the cheeks
+    from scipy.spatial import cKDTree
+    P=H['P'][:13380]; m=cKDTree(P).query(P*[-1,1,1])[1]; q=Q[:13380]; w=S(.066,.036,np.abs(q[:,0]))*S(.650,.668,q[:,2])*S(.772,.752,q[:,2])*S(-.045,-.075,q[:,1]); Q=Q.copy(); Q[:13380]=q+(((q+q[m]*[-1,1,1])/2)-q)*w[:,None]
     H['Q']=Q; return H
 def calm(H):
     """his resting smile, as on the avatar: lips together, corners up, cheeks a little lifted, eyes kind"""
@@ -55,7 +58,7 @@ def calm(H):
         for sx in(-1,1):
             q=p-np.array([c[0]*sx,c[1],c[2]]); w=np.exp(-(q[:,0]/rx)**2-(q[:,2]/rz)**2-(q[:,1]/ry)**2)*front; d[:]+=w[:,None]*np.array(v)*[sx,1,1]
     mm=.001; c=L(291) if L(291)[0]>0 else L(61); e=(L(33)+L(133))/2; ax=abs(c[0]); ex_=abs(e[0]); n0=L(2)
-    push([ax+.002,c[1]+.001,c[2]+.001],[2.2*mm,2.0*mm,3.9*mm],.0105,.0088)                      # corners out, back and up
+    push([ax+.003,c[1]+.001,c[2]+.001],[2.6*mm,2.0*mm,3.0*mm],.0135,.0105)                      # corners out, back and up
     push([.043,c[1]+.012,e[2]-.030],[1.1*mm,-3.4*mm,3.8*mm],.017,.014)                             # the cheek gathers and lifts
     push([(ax+.0245)/2+.004,c[1]-.002,(c[2]+n0[2])/2+.002],[0,1.9*mm,0],.0052,.013)               # the fold from nose to mouth
     push([ex_,e[1],e[2]-.0065],[0,-.7*mm,.85*mm],.017,.0052); push([ex_,e[1],e[2]-.0135],[0,-.9*mm,.6*mm],.015,.0040)   # lower lid lifts, a little roll under it
