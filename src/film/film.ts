@@ -281,6 +281,9 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       }
       if (!inside) deck?.hide();
       if (inside) city.at?.place(640, 70, 1.9); else city.at?.place(138, -350, 1.9);
+      // From the flight deck most of the sky is behind the room: draw it last, so it costs only the panes.
+      skyGroup.children.forEach((o, i) => { o.renderOrder = inside ? 6 - i : i - 1; });
+      if (city.at) city.at.group.children.forEach((o) => o.traverse((m) => { m.renderOrder = inside ? 4 : 0; }));
       SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0.62;
       sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0.35 : 0.6;
       sceneB.environmentIntensity = inside ? 0.3 : 0.55;
