@@ -6,7 +6,7 @@
 // instead of shimmering.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { withAtmosphere, type Atmosphere } from "./look";
+import { NIGHT_GLSL, withAtmosphere, type Atmosphere } from "./look";
 import type { CityId, CityLandmark } from "./citydata";
 
 /** Cities that have Blender models, and the file that holds them. */
@@ -101,7 +101,7 @@ function patch(material: THREE.MeshStandardMaterial, atmo: Atmosphere, key: stri
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nattribute vec2 aMetre;\nattribute float aHeight;\nvarying vec2 vMetre;\nvarying vec3 vLocal;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMetre = aMetre * 0.1;\nvLocal = vec3(position.x, aHeight, position.z);");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uNight;\nuniform float uTime;\n${PATTERN_GLSL}`);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uNight;\nuniform float uTime;\n${NIGHT_GLSL}\n${PATTERN_GLSL}`);
       fragment(shader);
     },
     true,
@@ -119,7 +119,9 @@ const BK_NIGHT = /* glsl */ `
   float band = exp(-pow((bkY - climb) / 70.0, 2.0));
   float crown = smoothstep(380.0, 760.0, bkY);
   vec3 bkCool = vec3(0.62, 0.74, 1.0);
-  totalEmissiveRadiance += bkCool * (0.01 + 0.07 * crown + 0.6 * band) * (1.0 - frame * 0.6) * uNight;
+  // Every floor drawn in a fine line of light, closer to white toward the top.
+  float bkLine = bars(vMetre.y, 3.9, 0.9);
+  totalEmissiveRadiance += bkCool * (0.035 + 0.1 * crown + bkLine * (0.12 + 0.3 * crown) + 0.55 * band) * (1.0 - fins * 0.5) * uNight;
 `;
 
 function glassMaterial(atmo: Atmosphere, name: string) {
@@ -127,6 +129,7 @@ function glassMaterial(atmo: Atmosphere, name: string) {
   const stone = STONE_FRAME[name];
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.82 });
   const f = (v: number) => v.toFixed(3);
+  const room = stone ? finGap : finGap * 2; // one lit room between the fins
   return patch(m, atmo, `glass-${name}`, (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -145,11 +148,17 @@ function glassMaterial(atmo: Atmosphere, name: string) {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         if (uNight > 0.01) {
-          float lit = litWindows(vMetre, vec2(${f(finGap * 4)}, ${f(floorH)}), ${name === "bk_glass" ? "0.12" : "0.2"});
-          float tint = hash12(floor(vMetre / vec2(${f(finGap * 4)}, ${f(floorH)})) + 3.0);
-          vec3 warm = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.9, 1.0), tint);
-          // A dark tower picked out by its lit rooms: the glass itself glows only faintly.
-          totalEmissiveRadiance += (warm * lit * ${name === "bk_glass" ? "0.4" : "0.5"} + vec3(0.008, 0.012, 0.022)) * (1.0 - frame * 0.85) * uNight;
+          float lit = litWindows(vMetre, vec2(${f(room)}, ${f(floorH)}), ${name === "bk_glass" ? "0.12" : "0.2"});
+          lit *= 0.45 + 0.55 * hash12(floor(vMetre / vec2(${f(room)}, ${f(floorH)})) + 41.0);
+          float tint = hash12(floor(vMetre / vec2(${f(room)}, ${f(floorH)})) + 3.0);
+          vec3 warm = mix(vec3(1.0, 0.68, 0.38), vec3(0.95, 0.93, 0.88), tint);
+          vec3 wn = inverseTransformDirection(normal, viewMatrix);
+          vec3 vd = normalize(vAtmoPos - cameraPosition);
+          float slant = 1.0 - abs(dot(vd, wn));
+          // The tower stands in the evening's light like the buildings round it, its
+          // glass holding a dim picture of the sky, its rooms lit behind the frame.
+          totalEmissiveRadiance += (vec3(dot(glassCol, vec3(0.3, 0.5, 0.2))) * 0.4 + frame * 0.25) * nightLight(wn, vLocal.y) + nightMirror(reflect(vd, wn)) * (0.22 + 0.6 * slant * slant) * (1.0 - frame * 0.7);
+          totalEmissiveRadiance += warm * lit * ${name === "bk_glass" ? "0.4" : "0.75"} * (1.0 - frame * 0.85) * uNight;
           ${name === "bk_glass" ? BK_NIGHT : ""}
         }`,
       );
@@ -190,14 +199,14 @@ const FLOOD: Record<string, [number, number, number, number, number]> = {
   buffstone: [1.0, 0.82, 0.58, 1.3, 70],
   pinkstone: [1.0, 0.8, 0.6, 1.3, 60],
   pinkstone_dk: [1.0, 0.8, 0.6, 1.2, 60],
-  stone: [1.0, 0.82, 0.6, 1.0, 60],
-  sand: [1.0, 0.82, 0.6, 0.8, 40],
+  stone: [1.0, 0.82, 0.6, 0.7, 60],
+  sand: [1.0, 0.82, 0.6, 0.5, 40],
   granite: [1.0, 0.8, 0.52, 1.3, 60],
   palace: [1.0, 0.82, 0.58, 1.2, 40],
   palace_dk: [1.0, 0.82, 0.58, 1.0, 40],
   basilica: [1.0, 0.84, 0.62, 1.2, 60],
-  marble: [0.92, 0.95, 1.0, 1.1, 60],
-  white: [0.95, 0.96, 1.0, 0.9, 80],
+  marble: [0.92, 0.95, 1.0, 0.55, 60],
+  white: [1.0, 0.94, 0.84, 0.7, 18],
   gold: [1.0, 0.82, 0.5, 1.8, 1000],
   dome_copper: [1.0, 0.85, 0.65, 0.7, 60],
   saffron: [1.0, 0.8, 0.55, 0.8, 40],
@@ -206,7 +215,7 @@ const FLOOD: Record<string, [number, number, number, number, number]> = {
   pylon: [0.88, 0.92, 1.0, 1.1, 220],
   cable: [0.9, 0.94, 1.0, 1.4, 1000],
   // Chinnaswamy under its own floodlights, the flag on the Red Fort
-  roof_white: [0.92, 0.95, 1.0, 1.0, 1000],
+  roof_white: [0.92, 0.95, 1.0, 0.5, 1000],
   seats: [0.92, 0.95, 1.0, 0.7, 40],
   flag_green: [1.0, 0.95, 0.85, 0.8, 1000],
 };
@@ -220,7 +229,7 @@ function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
       // floodlights washing the walls up from the ground
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * uNight;`,
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * (1.0 - 0.75 * max(inverseTransformDirection(normal, viewMatrix).y, 0.0)) * uNight;`,
     );
   });
 }

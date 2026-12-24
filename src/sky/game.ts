@@ -2176,19 +2176,20 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
       skyToggle?.focus();
     }
   };
-  const SKY_ICONS: Record<"sun" | "low" | "moon", string> = {
+  const SKY_ICONS: Record<"sun" | "low" | "dusk" | "moon", string> = {
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
     low: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 16a5.5 5.5 0 0 1 11 0M3 16h18M7 20h10M12 5v3M5.2 8.7l1.8 1.8M18.8 8.7 17 10.5"/></svg>',
+    dusk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17h18M7 21h10M6.5 17a5.5 5.5 0 0 1 11 0M12 4v5M9.6 6.8 12 9.2l2.4-2.4"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1Z"/></svg>',
   };
-  const SKY_NAMES: Record<SkyPick, [string, string]> = { live: ["Live sky", ""], morning: ["Morning", "Sunrise"], afternoon: ["Afternoon", "High sun"], evening: ["Evening", "Golden"], night: ["Night", "Lights"] };
+  const SKY_NAMES: Record<SkyPick, [string, string]> = { live: ["Live sky", ""], morning: ["Morning", "Sunrise"], afternoon: ["Afternoon", "High sun"], evening: ["Evening", "Golden"], dusk: ["After sunset", "Blue hour"], night: ["Night", "Lights"] };
   const syncTimeButtons = () => {
     root.querySelectorAll<HTMLButtonElement>("[data-sky-time]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.skyTime === pick)));
     const [name, sub] = SKY_NAMES[pick];
     const label = root.querySelector<HTMLElement>("[data-sky-when-label]");
     if (label) label.textContent = name;
     const icon = root.querySelector<HTMLElement>("[data-sky-when-icon]");
-    if (icon) icon.innerHTML = SKY_ICONS[sky.night ? "moon" : sky.elev < 14 ? "low" : "sun"];
+    if (icon) icon.innerHTML = SKY_ICONS[sky.night ? (sky.dusk > 0.3 ? "dusk" : "moon") : sky.elev < 14 ? "low" : "sun"];
     const whenSub = root.querySelector<HTMLElement>("[data-sky-when-sub]");
     if (whenSub) {
       whenSub.textContent = pick === "live" ? cityClock(city?.data.id ?? current) : sub;
@@ -2227,10 +2228,28 @@ export function initSky(root: HTMLElement, options: SkyOptions): SkyControls | n
     } else skyTicket++;
     applySky();
   }
+  /** Holds the frame on screen and lets it fade, so the city changes light instead of cutting to it. */
+  function fadeSky() {
+    if (!built || !city || mode !== "play" || document.hidden || stillMotion.matches) return;
+    render();
+    const held = document.createElement("canvas");
+    held.width = canvas!.width;
+    held.height = canvas!.height;
+    held.className = "sky-held";
+    held.setAttribute("aria-hidden", "true");
+    held.getContext("2d")?.drawImage(canvas!, 0, 0);
+    root.querySelector(".sky-held")?.remove();
+    canvas!.after(held);
+    // Two frames on, the new sky has been drawn underneath.
+    requestAnimationFrame(() => requestAnimationFrame(() => held.classList.add("is-gone")));
+    setTimeout(() => held.remove(), 1400);
+  }
   function applySky() {
     applyWind();
+    const was = sky;
     sky = skyFor(pick, city?.data.id ?? current, pick === "live" ? weather : null);
     night = sky.night;
+    if (was.night !== night || Math.abs(was.dusk - sky.dusk) > 0.1 || Math.abs(was.elev - sky.elev) > 3) fadeSky();
     theme();
   }
   const skyTimer = setInterval(() => {

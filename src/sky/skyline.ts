@@ -4,7 +4,7 @@
 // buildings stand alone, and beyond them the city carries on to the horizon
 // instead of dissolving into a wall of haze.
 import * as THREE from "three";
-import { withAtmosphere, type Atmosphere } from "./look";
+import { NIGHT_GLSL, withAtmosphere, type Atmosphere } from "./look";
 import { ROOF_LIN, WALL_LIN } from "./tile-geom";
 import type { CityId, CityIndex } from "./citydata";
 
@@ -138,7 +138,8 @@ export async function loadSkyline(
           varying float vSGlass;
           varying float vSSeed;
           varying float vSY;
-          varying float vSU;`,
+          varying float vSU;
+          varying vec3 vSN;`,
         )
         .replace(
           "#include <beginnormal_vertex>",
@@ -155,6 +156,7 @@ export async function loadSkyline(
           // Metres along the face, for the night window grid.
           vSU = abs(normal.x) > 0.5 ? sp.z : sp.x;
           vSRoof = step(0.5, normal.y);
+          vSN = objectNormal;
           vSCol = mix(sWall, sRoof, vSRoof);
           float style = sLook.x;
           vSGlass = style < 0.5 ? 0.62 : style < 1.5 ? 0.18 : style < 2.5 ? 0.55 : 0.12;
@@ -175,6 +177,8 @@ export async function loadSkyline(
           varying float vSSeed;
           varying float vSY;
           varying float vSU;
+          varying vec3 vSN;
+          ${NIGHT_GLSL}
           float sHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`,
         )
         .replace(
@@ -199,7 +203,9 @@ export async function loadSkyline(
             vec3 nearCol = mix(frameCol, paneCol, pane) * mix(0.5, 1.0, smoothstep(0.0, 18.0, vSY));
             wallCol = mix(wallCol, nearCol, nearW * (1.0 - vSRoof));
           }
-          diffuseColor.rgb = mix(wallCol, vSCol * 0.92, vSRoof) * (1.0 - uNight * 0.96);`,
+          diffuseColor.rgb = mix(wallCol, vSCol * 0.92, vSRoof);
+          vec3 sNight = diffuseColor.rgb;
+          diffuseColor.rgb *= 1.0 - uNight * 0.88;`,
         )
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.85, 0.3, vSGlass * (1.0 - vSRoof));")
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = 0.5 * vSGlass * (1.0 - vSRoof) * (1.0 - uNight * 0.8);")
@@ -220,10 +226,14 @@ export async function loadSkyline(
             // Far off, a tower is a dark mass with a faint warm glow, some busier
             // than others: spread evenly at full strength, the glow made every
             // stand-in read as a pale grey box against the darker detailed city.
-            lit = mix(lit, share * 0.1 * mix(0.3, 1.0, fract(vSSeed * 29.0)), far);
+            lit = mix(lit, share * 0.3 * mix(0.3, 1.0, fract(vSSeed * 29.0)), far);
             float tint = sHash(id + 5.0);
             vec3 warm = mix(vec3(1.0, 0.64, 0.32), vec3(0.95, 0.85, 0.7), tint);
-            totalEmissiveRadiance += (warm * lit * 0.55 + vec3(0.012, 0.018, 0.03) * (1.0 - vSRoof)) * uNight;
+            totalEmissiveRadiance += warm * lit * 0.75 * uNight;
+            // The walls stand in the same evening light as the detailed buildings.
+            totalEmissiveRadiance += sNight * nightLight(vSN, vSY) * (1.0 - 0.45 * vSGlass * (1.0 - vSRoof));
+            vec3 sv = normalize(vAtmoPos - cameraPosition);
+            if (vSRoof < 0.5) totalEmissiveRadiance += nightMirror(reflect(sv, vSN)) * vSGlass * (1.0 - vSRoof) * 0.22;
           }`,
         );
     },

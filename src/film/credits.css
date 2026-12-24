@@ -90,6 +90,8 @@
 .credits #project-detail > .eyebrow {color: var(--k-gold);}
 .credits .sky {position: relative; isolation: isolate; display: grid; align-items: end; min-height: max(680px, 100vh); min-height: max(680px, 100svh); overflow: hidden; color: #f2f3ed; margin-inline: clamp(0px, 1.4vw, 20px); border-radius: clamp(0px, 2vw, 32px); background: var(--k-bg);}
 .credits .sky canvas {position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity 1.2s ease;}
+.credits .sky canvas.sky-held {pointer-events: none; opacity: 1; transition: opacity .8s ease;}
+.credits .sky canvas.sky-held.is-gone {opacity: 0;}
 .credits .sky.is-ready canvas {opacity: 1;}
 .credits .sky-poster {position: absolute; inset: 0; z-index: -1; background: radial-gradient(80% 60% at 60% 40%, rgb(127 223 212 / 30%), transparent 60%), linear-gradient(180deg, #090e12 0%, #152127 55%, #090e12 56%);}
 .credits .sky-shade {position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(0deg, rgb(9 14 18 / 90%) 0%, rgb(9 14 18 / 55%) 32%, rgb(9 14 18 / 0%) 62%), linear-gradient(90deg, rgb(9 14 18 / 45%), transparent 50%);}

@@ -122,6 +122,65 @@ export function paintFacades(): Uint8Array<ArrayBuffer> {
   return data;
 }
 
+export const ROOMS = 256;
+/**
+ * Who is in after dark: one texel per window, 256 bays by 256 floors, so the
+ * pattern never repeats on a tower. R: office light, G: light in homes, B: how
+ * warm or cool that room's lamp is, A: how far its blind or curtain is drawn.
+ * Offices light up by tenant (a run of rooms, now and then the same run on the
+ * floor above, many dark, never a whole floor at once: that reads as a stripe); homes by flat, with a stairwell
+ * lit all the way up here and there. As a mipmapped texture it settles into the
+ * right average with distance instead of sparkling.
+ */
+export function paintRooms(): Uint8Array<ArrayBuffer> {
+  const n = ROOMS;
+  const data = new Uint8Array(n * n * 4);
+  let s = 4711;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const row = { lit: new Float32Array(n), tone: new Float32Array(n), blind: new Float32Array(n) };
+  for (let y = 0; y < n; y++) {
+    if (y === 0 || rand() > 0.16) {
+      row.lit.fill(0);
+      const busy = rand() < 0.5 ? 0.1 : 0.34;
+      for (let x = 0; x < n; ) {
+        const len = 2 + Math.floor(rand() * rand() * 14);
+        const on = rand() < busy;
+        const k = 0.25 + rand() * 0.75;
+        const tone = rand();
+        const blind = rand() * 0.7;
+        for (let i = 0; i < len && x < n; i++, x++) {
+          row.lit[x] = on && rand() > 0.07 ? k * (0.75 + rand() * 0.25) : 0;
+          row.tone[x] = tone;
+          row.blind[x] = Math.max(0, blind + (rand() - 0.5) * 0.4);
+        }
+      }
+    }
+    for (let x = 0; x < n; x++) {
+      const o = (y * n + x) * 4;
+      data[o] = Math.round(255 * row.lit[x]);
+      data[o + 2] = Math.round(255 * row.tone[x]);
+      data[o + 3] = Math.round(255 * Math.min(1, row.blind[x]));
+    }
+  }
+  // Homes: flats two or three windows wide stand above one another in stacks.
+  for (let block = 0; block < n; block += 32) {
+    for (let x = 0; x < n; ) {
+      const wide = Math.min(n - x, rand() < 0.12 ? 1 : 2 + Math.floor(rand() * 2));
+      const stairs = wide === 1;
+      for (let y = block; y < block + 32; y++) {
+        const on = stairs ? rand() < 0.9 : rand() < 0.48;
+        const k = stairs ? 0.42 : 0.4 + rand() * 0.6;
+        for (let i = 0; i < wide; i++) {
+          // Not every room of a flat has its lamp on.
+          data[(y * n + x + i) * 4 + 1] = on && (stairs || rand() < 0.78) ? Math.round(255 * k * (0.85 + rand() * 0.15)) : 0;
+        }
+      }
+      x += wide;
+    }
+  }
+  return data;
+}
+
 export const RIPPLE = 256;
 /** A tileable ripple normal map: a few octaves of waves, as RGBA bytes. */
 export function paintRipples(): Uint8Array<ArrayBuffer> {

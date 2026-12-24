@@ -4,7 +4,7 @@
 // that reflects the sky with a sun glitter. All of it is shader work on a few
 // materials, so the city stays a handful of draw calls per tile.
 import * as THREE from "three";
-import { BAYS, CELLS, RIPPLE, TEX, WINDOWS } from "./facade-paint";
+import { BAYS, CELLS, RIPPLE, ROOMS, TEX, WINDOWS } from "./facade-paint";
 
 export interface Atmosphere {
   uSkyCube: { value: THREE.Texture | null };
@@ -21,6 +21,27 @@ export interface Atmosphere {
   uEdge: { value: THREE.Vector2 };
   /** The cartoon look, 0…1: banded sunlight, ink edges, painted glass, livelier colour. */
   uToon: { value: number };
+  /** 1 just after sunset, easing to 0 when the last light has gone. */
+  uDusk: { value: number };
+  /** What lights a wall after sunset: the sky, the moon, the street below, the afterglow and where it stands. */
+  uNSky: { value: THREE.Color };
+  uNMoon: { value: THREE.Color };
+  uNMoonDir: { value: THREE.Vector3 };
+  uNBounce: { value: THREE.Color };
+  uNAfter: { value: THREE.Color };
+  uNAfterDir: { value: THREE.Vector3 };
+  /** What glass mirrors after sunset: the sky low down and overhead. */
+  uNRim: { value: THREE.Color };
+  uNZenith: { value: THREE.Color };
+  /** The city's own lamps: two colours of homes, two of offices, two of roofline light. */
+  uNHomeA: { value: THREE.Color };
+  uNHomeB: { value: THREE.Color };
+  uNOfficeA: { value: THREE.Color };
+  uNOfficeB: { value: THREE.Color };
+  uNCrownA: { value: THREE.Color };
+  uNCrownB: { value: THREE.Color };
+  /** Share of tube-lit homes, and of buildings with a lit crown, lit edges, and lights washing up the walls. */
+  uNShare: { value: THREE.Vector4 };
 }
 
 export function createAtmosphere(): Atmosphere {
@@ -35,6 +56,22 @@ export function createAtmosphere(): Atmosphere {
     uFill: { value: 0.35 },
     uEdge: { value: new THREE.Vector2(2000, 3500) },
     uToon: { value: 1 },
+    uDusk: { value: 0 },
+    uNSky: { value: new THREE.Color(0, 0, 0) },
+    uNMoon: { value: new THREE.Color(0, 0, 0) },
+    uNMoonDir: { value: new THREE.Vector3(0, 1, 0) },
+    uNBounce: { value: new THREE.Color(0, 0, 0) },
+    uNAfter: { value: new THREE.Color(0, 0, 0) },
+    uNAfterDir: { value: new THREE.Vector3(-1, 0, 0) },
+    uNRim: { value: new THREE.Color(0, 0, 0) },
+    uNZenith: { value: new THREE.Color(0, 0, 0) },
+    uNHomeA: { value: new THREE.Color(1, 0.6, 0.3) },
+    uNHomeB: { value: new THREE.Color(1, 0.8, 0.55) },
+    uNOfficeA: { value: new THREE.Color(0.82, 0.92, 1) },
+    uNOfficeB: { value: new THREE.Color(1, 0.86, 0.66) },
+    uNCrownA: { value: new THREE.Color(1, 1, 1) },
+    uNCrownB: { value: new THREE.Color(1, 0.8, 0.5) },
+    uNShare: { value: new THREE.Vector4(0.1, 0.3, 0.2, 0.4) },
   };
 }
 
@@ -88,6 +125,36 @@ vec3 toonGrade(vec3 c) {
   return mix(c, max(mix(vec3(l), c, 1.24), 0.0), uToon);
 }
 `;
+/**
+ * The city after sunset, in the same paint as by day. Walls keep their own
+ * colour under a blue sky light, the moon falls in the same three clean tones as
+ * the sun so every tower still has a light side and a dark side, the west faces
+ * hold the afterglow for a while, and the lit streets warm the lowest floors.
+ */
+export const NIGHT_GLSL = /* glsl */ `
+uniform float uDusk;
+uniform vec3 uNSky;
+uniform vec3 uNMoon;
+uniform vec3 uNMoonDir;
+uniform vec3 uNBounce;
+uniform vec3 uNAfter;
+uniform vec3 uNAfterDir;
+uniform vec3 uNRim;
+uniform vec3 uNZenith;
+vec3 nightLight(vec3 n, float y) {
+  float m = dot(n, uNMoonDir);
+  float moon = 0.35 * smoothstep(-0.3, -0.24, m) + 0.65 * smoothstep(0.24, 0.3, m);
+  float w = dot(n, uNAfterDir);
+  float west = 0.4 * smoothstep(0.02, 0.07, w) + 0.6 * smoothstep(0.55, 0.61, w);
+  return uNSky * (0.8 + 0.2 * n.y) + uNMoon * moon + uNAfter * west + uNBounce * exp(-max(y, 0.0) / 22.0) * (1.0 - 0.7 * n.y);
+}
+vec3 nightMirror(vec3 rd) {
+  vec3 c = mix(uNRim, uNZenith, smoothstep(-0.04, 0.42, rd.y));
+  float w = max(dot(normalize(vec3(rd.x, 0.0, rd.z)), uNAfterDir), 0.0);
+  return c + uNAfter * 1.3 * w * w * w * exp(-max(rd.y, 0.0) * 5.0);
+}
+`;
+
 const toonChunk = (name: "lights_physical_pars_fragment" | "lights_lambert_pars_fragment") =>
   THREE.ShaderChunk[name].replace(
     "float dotNL = saturate( dot( geometryNormal, directLight.direction ) );\n\tvec3 irradiance = dotNL * directLight.color;",
@@ -144,19 +211,59 @@ export function facadeTextures(data: Uint8Array<ArrayBuffer>) {
   return facadeArray;
 }
 
+let roomTex: THREE.DataTexture | null = null;
+/** Which rooms are lit after dark, one texel per window (painted by paintRooms). */
+export function roomTexture(data: Uint8Array<ArrayBuffer>) {
+  if (roomTex) return roomTex;
+  roomTex = new THREE.DataTexture(data, ROOMS, ROOMS);
+  roomTex.wrapS = roomTex.wrapT = THREE.RepeatWrapping;
+  roomTex.magFilter = THREE.LinearFilter;
+  roomTex.minFilter = THREE.LinearMipmapLinearFilter;
+  roomTex.generateMipmaps = true;
+  roomTex.anisotropy = 4;
+  roomTex.needsUpdate = true;
+  return roomTex;
+}
+
+/**
+ * Lit rooms, crisp up close and calm far away: each window reads its own texel,
+ * and once windows get smaller than a pixel the texture's mipmaps take over.
+ */
+export const ROOMS_GLSL = /* glsl */ `
+uniform sampler2D uRooms;
+uniform vec3 uNHomeA;
+uniform vec3 uNHomeB;
+uniform vec3 uNOfficeA;
+uniform vec3 uNOfficeB;
+uniform vec3 uNCrownA;
+uniform vec3 uNCrownB;
+uniform vec4 uNShare;
+// The part of a pixel of width w at x that lies between a and b: an exact box filter.
+float spanCover(float x, float a, float b, float w) {
+  return clamp((min(x + w * 0.5, b) - max(x - w * 0.5, a)) / w, 0.0, 1.0);
+}
+// at: window coordinates (bays, floors); px: how many windows one pixel spans.
+vec4 roomAt(vec2 at, float px) {
+  vec2 uv = mix(floor(at) + 0.5, at, smoothstep(0.7, 1.4, px)) / ${ROOMS.toFixed(1)};
+  return textureGrad(uRooms, uv, dFdx(at) * (1.25 / ${ROOMS.toFixed(1)}), dFdy(at) * (1.25 / ${ROOMS.toFixed(1)}));
+}
+`;
+
 /**
  * Plain extruded buildings, dressed by the facade texture: glass that reflects
  * the sky, a plinth and contact shading at the base, textured roofs, and the
  * baked night patterns as lit windows. Every value comes from a filtered
  * texture or a slow gradient, so nothing shimmers as the plane moves.
  */
-export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<ArrayBuffer>) {
+export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<ArrayBuffer>, roomData: Uint8Array<ArrayBuffer>) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const facades = facadeTextures(facadeData);
+  const rooms = roomTexture(roomData);
   const win = (i: number) => `vec4(${WINDOWS[i].map((v) => v.toFixed(3)).join(", ")})`;
-  return withAtmosphere(material, atmo, "buildings-v5", (shader) => {
+  return withAtmosphere(material, atmo, "buildings-v6", (shader) => {
     shader.uniforms.uNight = atmo.uNight;
     shader.uniforms.uFacade = { value: facades };
+    shader.uniforms.uRooms = { value: rooms };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -188,6 +295,8 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
         varying vec4 vEdge;
         varying vec3 vWN;
         float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        ${NIGHT_GLSL}
+        ${ROOMS_GLSL}
         float gGlass = 0.0;
         float gReflect = 0.0;
         vec3 gGlow = vec3(0.0);`,
@@ -282,39 +391,98 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               float slabTop = step(fw.y, 0.05) * sunlit;
               diffuseColor.rgb *= (1.0 - under * 0.42 * wall3d * nearD) * (1.0 + slabTop * 0.3 * wall3d * nearD);
             }
-            // Night: dark walls, and one of the two baked lighting patterns.
-            diffuseColor.rgb *= 1.0 - uNight * 0.82;
-            // Lit windows are the brightest detail on screen, so far away they settle
-            // into their average glow sooner (a blurrier texture level) than the walls do.
-            vec4 tn = texture(uFacade, vec3(uvT, layer), 2.0);
-            bool office = style < 0.5 || (style > 1.5 && style < 2.5);
-            float near = 1.0 - smoothstep(0.08, 0.3, length(fwidth(uvT * ${TEX.toFixed(1)})) / 8.0);
-            vec2 litPair = mix(tn.ba, t.ba, near);
-            // Each stretch of facade the pattern covers (8 bays by 8 floors) takes its
-            // own night: the busier or quieter pattern, and some stretches mostly dark,
-            // so the repeat never lines up into one long lit band across a tower.
-            vec2 zone = floor((fc + floor(seed * vec2(37.0, 53.0))) / ${CELLS.toFixed(1)});
-            float zh = bHash(zone + seed * 17.0);
-            float zoneOn = office ? mix(0.18, 1.0, smoothstep(0.2, 0.55, fract(zh * 13.7))) : mix(0.4, 1.0, smoothstep(0.15, 0.6, fract(zh * 9.3)));
-            float lit = mix(litPair.x, litPair.y, step(0.5, office ? zh : seed)) * zoneOn * (1.0 - plinth) * (style > 3.5 ? 0.0 : 1.0);
-            // Every lit window has its own lamp: some bright, some behind blinds, a few
-            // off, so a floor reads as rooms rather than a stripe. Far away it settles
-            // to the average so nothing sparkles.
-            float wh = bHash(wid + seed * 61.0);
-            float own = mix(0.3 + 0.7 * wh, 0.65, 1.0 - nearD) * mix(step(0.12, wh), 1.0, 1.0 - nearD);
-            lit *= own;
-            // Homes in warm white, offices in cooler white; a few rooms lit by a TV or LED.
-            vec3 warm = office ? mix(vec3(0.86, 0.92, 1.0), vec3(1.0, 0.84, 0.62), step(0.6, fract(seed * 5.0))) : mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.84, 0.64), fract(seed * 7.0));
-            warm = mix(warm, vec3(0.72, 0.82, 1.0), step(0.86, bHash(wid + 11.0)) * nearD);
-            // Shops glow along the street.
-            float shops = plinth * (office ? 0.6 : 0.3) * step(0.55, fract(seed * 3.0));
-            warm = mix(warm, vec3(0.92, 0.9, 0.85), step(0.82, bHash(wid + 3.0)) * nearD);
-            gGlow = warm * lit * (office ? 0.55 : 0.8) + vec3(1.0, 0.78, 0.5) * shops;
+            if (uNight > 0.5) {
+              bool office = style < 0.5 || (style > 1.5 && style < 2.5);
+              vec3 wall = diffuseColor.rgb;
+              float top = vInfo.y - y;
+              float h1 = fract(seed * 19.7), h2 = fract(seed * 43.3), h3 = fract(seed * 71.9);
+              float tower = smoothstep(45.0, 80.0, vInfo.y);
+              vec3 vd = normalize(vAtmoPos - cameraPosition);
+              // The painted wall under the evening's own light.
+              // Glass keeps less of that wash and deepens toward the ground, so a tower
+              // of glass runs from the sky's blue at the top to dark at its foot.
+              float rise = smoothstep(0.0, max(vInfo.y, 60.0), y);
+              // Painted glass is already blue: under a blue sky it would turn to cobalt, so it greys a little.
+              vec3 lit0 = nightLight(vWN, y);
+              gGlow = mix(wall, vec3(dot(wall, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.06), 0.6 * glassAmt) * lit0 * mix(1.0, 0.42 + 0.4 * rise, glassAmt * (office ? 1.0 : 0.4));
+              // Glass holds a dim picture of the sky it faces, stronger at a slant.
+              float slant = 1.0 - abs(dot(vd, vWN));
+              if (glassAmt > 0.02) gGlow += nightMirror(reflect(vd, vWN)) * glassAmt * (0.55 + 0.6 * rise) * (office ? 0.2 + 0.6 * slant * slant : 0.1 + 0.25 * slant * slant);
+
+              // Lit rooms.
+              vec2 mpp = max(fwidth(vec2(vFacade.x, y)), vec2(1e-4)); // metres to a pixel
+              vec2 fp = mpp / bay;
+              float px = max(fp.x, fp.y);
+              vec4 room = roomAt(fc + floor(seed * vec2(181.0, 227.0)), px);
+              float cover = mix(spanCover(fw.x, W.x, W.y, fp.x) * spanCover(fw.y, W.z, W.w, fp.y), (W.y - W.x) * (W.w - W.z), smoothstep(0.55, 1.0, px));
+              float lit = (office ? room.r : room.g) * cover * wall3d;
+              // Some buildings are busier than others.
+              lit *= 0.55 + 0.45 * smoothstep(0.1, 0.7, h3);
+              vec3 lamp = office
+                ? mix(uNOfficeA, uNOfficeB, step(0.45, h1) * 0.6 + room.b * 0.4)
+                : mix(mix(uNHomeA, uNHomeB, room.b), vec3(0.8, 0.9, 1.0), 1.0 - smoothstep(uNShare.x, uNShare.x + 0.06, fract(room.b * 7.0)));
+              float close = 1.0 - smoothstep(0.03, 0.09, px);
+              if (close > 0.0 && lit > 0.0) {
+                // Up close a lit window is a room: a bright ceiling, a back wall, a darker
+                // floor, and a blind drawn part of the way down.
+                float inward = max(-dot(vd, vWN), 0.08);
+                vec2 slide = vec2(dot(vd, tg), vd.y) * (4.0 / inward);
+                vec2 back = vec2(fw.x * bay.x, fw.y * bay.y) + slide;
+                float ceil_ = step(bay.y * 0.98, back.y);
+                float floor_ = step(back.y, bay.y * 0.02);
+                float side_ = max(step(back.x, -bay.x * 0.6), step(bay.x * 1.6, back.x));
+                float inside = mix(mix(mix(0.72, 0.52, side_), 1.35, ceil_), 0.34, floor_);
+                float v = (fw.y - W.z) / (W.w - W.z);
+                float blind = step(1.0 - room.a * 0.75, v);
+                inside = mix(inside, 0.8, blind);
+                lit *= mix(1.0, inside, close);
+              }
+              // The window frames stay dark in front of the light.
+              if (office) lit *= mix(0.8, 0.35 + 0.65 * smoothstep(0.3, 0.75, t.g), nearD);
+              gGlow += lamp * lit * (office ? 0.85 : 1.05);
+
+              // Shop fronts and lobbies along the street, unit by unit.
+              if (plinth > 0.0 && style < 3.5) {
+                float unit = floor(vFacade.x / 7.0 + seed * 91.0);
+                float uh = bHash(vec2(unit, seed * 57.0));
+                float front = plinth * smoothstep(0.35, 0.6, y) * (1.0 - smoothstep(3.2, 3.6, y));
+                float pier = spanCover(fract(vFacade.x / 7.0 + seed * 91.0), 0.06, 0.94, max(mpp.x / 7.0, 1e-4));
+                gGlow += mix(uNHomeB, mix(uNOfficeA, uNHomeA, step(0.7, uh)), step(0.45, uh)) * front * pier * step(0.3, uh) * (0.5 + 0.7 * uh);
+              }
+
+              if (style < 3.5) {
+                // Lamps at the foot of the building wash up its walls between the windows.
+                if (h2 > 1.0 - uNShare.w && y < 90.0) {
+                  float beam = 0.5 + 0.5 * cos(fc.x * 1.5708);
+                  beam = 0.35 + 0.65 * beam * beam * beam;
+                  float wash = beam * exp(-max(y - 3.0, 0.0) / (9.0 + 16.0 * tower)) * (1.0 - glassAmt * 0.75);
+                  gGlow += wall * mix(uNHomeB, uNOfficeB, h3) * wash * 0.9;
+                }
+                // A tall building's crown: light washing down from the roofline, and the
+                // roofline itself drawn in light, never finer than a pixel.
+                if (tower > 0.0) {
+                  vec3 crownCol = mix(uNCrownA, uNCrownB, step(0.5, fract(seed * 131.0)));
+                  float crown = step(1.0 - uNShare.y, h1) * tower;
+                  float lineW = max(0.5, mpp.y * 1.2);
+                  float line = (1.0 - smoothstep(lineW, lineW * 1.5, top)) * min(1.0, 0.7 / lineW);
+                  gGlow += crownCol * crown * (wall * exp(-top / 7.0) * 0.8 + line * 0.9);
+                  // And on a few, the corners too, from the street to the roof.
+                  float edgeW = max(0.45, mpp.x * 1.2);
+                  float edgeLine = max((1.0 - vEdge.z) * (1.0 - smoothstep(edgeW, edgeW * 1.5, s0)), (1.0 - vEdge.w) * (1.0 - smoothstep(edgeW, edgeW * 1.5, s1)));
+                  gGlow += crownCol * step(1.0 - uNShare.z, fract(seed * 211.0)) * smoothstep(70.0, 110.0, vInfo.y) * edgeLine * min(1.0, 0.6 / edgeW) * 0.8;
+                }
+              }
+              diffuseColor.rgb = wall * 0.12;
+            }
           } else {
             vec2 r = vFacade * 0.35;
             float n = bHash(floor(r)) * 0.6 + bHash(floor(r * 3.1)) * 0.4;
             // Roofs keep their large plant blocks, never pixel noise.
-            diffuseColor.rgb = base * (0.86 + 0.2 * n) * (1.0 - uNight * 0.75);
+            diffuseColor.rgb = base * (0.86 + 0.2 * n);
+            if (uNight > 0.5) {
+              gGlow = diffuseColor.rgb * nightLight(vWN, vInfo.y);
+              diffuseColor.rgb *= 0.12;
+            }
           }
         }`,
       )
@@ -357,6 +525,10 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       uNormals: { value: rippleNormals(ripples) },
       uDeep: { value: deep },
       uSunColor: { value: sunColor },
+      // The city map, for the light the shore throws on the water at night (world3d.ts fills these in).
+      uNightMap: { value: null as THREE.Texture | null },
+      uNightRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uCarpetOn: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWP;
@@ -371,8 +543,23 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       uniform vec3 uSunColor;
       uniform float uTime;
       uniform float uNight;
+      uniform float uDusk;
+      uniform sampler2D uNightMap;
+      uniform vec4 uNightRect;
+      uniform float uCarpetOn;
+      uniform vec3 uNHomeB;
+      uniform vec3 uNOfficeA;
       varying vec3 vWP;
       ${ATMOS_GLSL}
+      // How much lit city stands at this spot of the map.
+      float shoreLight(vec2 at) {
+        vec2 uv = (at - uNightRect.xy) / uNightRect.zw;
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+        vec3 m = textureLod(uNightMap, uv, 1.5).rgb;
+        float l = dot(m, vec3(0.3333));
+        float water = smoothstep(0.12, 0.17, m.b - m.r) * (1.0 - smoothstep(0.2, 0.3, l));
+        return (0.35 * smoothstep(0.15, 0.2, l) + 0.65 * smoothstep(0.26, 0.6, l)) * (1.0 - water);
+      }
       vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
       vec3 ripple(vec2 uv) { return texture2D(uNormals, uv).xyz * 2.0 - 1.0; }
       void main() {
@@ -397,8 +584,17 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
         // Water reflects the sky but is never brighter than a mirror of it, and keeps
         // its own colour: at grazing angles real sea is a darker, bluer sky.
         float refl = clamp(fres, 0.0, 1.0) * 0.72;
-        vec3 body = uDeep * (0.45 + 0.35 * ndv);
+        vec3 body = uDeep * (0.45 + 0.35 * ndv) * (1.0 + uDusk * 2.4);
         vec3 col = mix(body, sky * mix(vec3(1.0), uDeep * 2.6 + 0.35, 0.45), refl) + uSunColor * glint * (1.0 - uNight * 0.85);
+        if (uNight > 0.5 && uCarpetOn > 0.5) {
+          // The lit shore beyond lies on the water as soft, broken colour: looked up on
+          // the real map, along the line of sight, so open sea stays dark.
+          vec2 away = normalize(p - cameraPosition.xz);
+          float near = 2.0 * shoreLight(p + away * 100.0);
+          float far = 2.0 * shoreLight(p + away * 340.0);
+          float broken = clamp(0.75 + (n.x + n.z) * 0.6, 0.4, 1.1);
+          col += (uNHomeB * near * 0.11 + uNOfficeA * far * 0.05) * broken * (0.25 + 0.75 * (1.0 - ndv));
+        }
         gl_FragColor = vec4(applyAtmos(col, vWP), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

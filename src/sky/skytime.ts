@@ -2,8 +2,9 @@
 // time the visitor picks), and the weather there, from Open-Meteo.
 import type { CityId } from "./tileformat";
 
-export type SkyPick = "live" | "morning" | "afternoon" | "evening" | "night";
-export const SKY_PICKS: SkyPick[] = ["live", "morning", "afternoon", "evening", "night"];
+export type SkyPick = "live" | "morning" | "afternoon" | "evening" | "night" | "dusk";
+/** Remembered by place in this list, so new skies go at the end. */
+export const SKY_PICKS: SkyPick[] = ["live", "morning", "afternoon", "evening", "night", "dusk"];
 
 export interface Weather {
   /** WMO weather code. */
@@ -24,6 +25,8 @@ export interface Weather {
 export interface SkyState {
   pick: SkyPick;
   night: boolean;
+  /** The blue hour after sunset: 1 as the sun goes, 0 once the last light has (and by day). */
+  dusk: number;
   /** Sun (or moon, at night) height above the horizon, degrees. */
   elev: number;
   /** Compass bearing of the sun, degrees (0 north, 90 east). */
@@ -67,6 +70,7 @@ const PRESET: Record<Exclude<SkyPick, "live">, { elev: number; bearing: number }
   morning: { elev: 18, bearing: 112 },
   afternoon: { elev: 44, bearing: 205 },
   evening: { elev: 5, bearing: 246 },
+  dusk: { elev: -5, bearing: 246 },
   night: { elev: -24, bearing: 0 },
 };
 
@@ -79,11 +83,13 @@ export function skyFor(pick: SkyPick, city: CityId, weather: Weather | null, whe
   const w = pick === "live" && weather ? weather : CLEAR;
   const sun = pick === "live" ? sunAt(CITY_PLACE[city].lat, CITY_PLACE[city].lon, when) : PRESET[pick];
   const night = sun.elev < DUSK;
+  // The last light is gone by the time the sun is 13 degrees down.
+  const dusk = night ? Math.min(1, Math.max(0, (sun.elev + 13) / 9)) : 0;
   // Fixed skies keep a few fair-weather clouds; the live sky takes the real cover.
   const cloud = pick === "live" ? w.cloud : 0.18;
   const haze = Math.min(5, Math.max(1, 20000 / Math.max(1500, w.visibility)));
   const rain = Math.min(1, w.rain / 4) * (w.rain > 0.05 ? 1 : 0);
-  return { pick, night, elev: night ? Math.max(sun.elev, -90) : Math.max(1.2, sun.elev), bearing: sun.bearing, cloud, haze, rain };
+  return { pick, night, dusk, elev: night ? Math.max(sun.elev, -90) : Math.max(1.2, sun.elev), bearing: sun.bearing, cloud, haze, rain };
 }
 
 /** Plain words for a WMO weather code. */
