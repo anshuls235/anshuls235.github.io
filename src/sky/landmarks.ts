@@ -196,15 +196,15 @@ function windowsMaterial(atmo: Atmosphere) {
 const FLOOD: Record<string, [number, number, number, number, number]> = {
   redstone: [1.0, 0.8, 0.55, 1.5, 70],
   redstone_dk: [1.0, 0.8, 0.55, 1.4, 70],
-  buffstone: [1.0, 0.82, 0.58, 1.3, 70],
+  buffstone: [1.0, 0.82, 0.58, 0.9, 60],
   pinkstone: [1.0, 0.8, 0.6, 1.3, 60],
   pinkstone_dk: [1.0, 0.8, 0.6, 1.2, 60],
   stone: [1.0, 0.82, 0.6, 0.7, 60],
   sand: [1.0, 0.82, 0.6, 0.5, 40],
-  granite: [1.0, 0.8, 0.52, 1.3, 60],
-  palace: [1.0, 0.82, 0.58, 1.2, 40],
-  palace_dk: [1.0, 0.82, 0.58, 1.0, 40],
-  basilica: [1.0, 0.84, 0.62, 1.2, 60],
+  granite: [1.0, 0.8, 0.52, 0.5, 34],
+  palace: [1.0, 0.82, 0.58, 0.7, 40],
+  palace_dk: [1.0, 0.82, 0.58, 0.8, 40],
+  basilica: [1.0, 0.84, 0.62, 0.7, 60],
   marble: [0.92, 0.95, 1.0, 0.55, 60],
   white: [1.0, 0.86, 0.64, 0.6, 16],
   // Connaught Place: the shops behind the colonnade, lit all along the arcade
@@ -222,7 +222,7 @@ const FLOOD: Record<string, [number, number, number, number, number]> = {
   flag_green: [1.0, 0.95, 0.85, 0.8, 1000],
 };
 
-function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "") {
+function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "", rooms = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0 });
   const [r, g, b, k, reach] = FLOOD[name] ?? [1.0, 0.82, 0.62, 0.12, 60];
   const f = (v: number) => v.toFixed(3);
@@ -233,7 +233,18 @@ function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "
       // floodlights washing the walls up from the ground, roofs left in the dark above them
       float matteUp = max(inverseTransformDirection(normal, viewMatrix).y, 0.0);
       diffuseColor.rgb *= 1.0 - 0.5 * matteUp * uNight;
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * (1.0 - 0.75 * matteUp) * uNight;`,
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * (1.0 - 0.75 * matteUp) * uNight;${
+        rooms
+          ? `
+      if (uNight > 0.01 && matteUp < 0.5) {
+        // punched windows, dark or lit, that only show once the lights come on
+        float win = bars(vMetre.x + 0.6, 3.2, 1.6) * bars(vMetre.y + 0.4, 3.4, 1.8);
+        float lit = litWindows(vMetre, vec2(3.2, 3.4), 0.5);
+        diffuseColor.rgb *= 1.0 - 0.7 * win * uNight;
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.012, 0.014, 0.022) + vec3(1.0, 0.7, 0.38) * lit * 0.85, win * uNight);
+      }`
+          : ""
+      }`,
     );
   });
 }
@@ -369,9 +380,9 @@ export async function loadLandmarkModels(
   }
 
   const mats = new Map<string, THREE.Material>();
-  const materialFor = (name: string, cool: boolean): THREE.Material => {
+  const materialFor = (name: string, cool: boolean, rooms = false): THREE.Material => {
     const kind = KIND[name] ?? "matte";
-    const key = kind === "led" && cool ? "ledCool" : kind === "glass" ? `glass:${name}` : kind === "matte" ? `matte:${name}` : kind === "metal" && name === "bk_steel" ? "bk_steel" : kind;
+    const key = rooms ? `rooms:${name}` : kind === "led" && cool ? "ledCool" : kind === "glass" ? `glass:${name}` : kind === "matte" ? `matte:${name}` : kind === "metal" && name === "bk_steel" ? "bk_steel" : kind;
     let m = mats.get(key);
     if (!m) {
       if (kind === "glass") m = glassMaterial(atmo, name);
@@ -381,7 +392,7 @@ export async function loadLandmarkModels(
       else if (kind === "sail") m = sailMaterial(atmo);
       else if (kind === "windows") m = windowsMaterial(atmo);
       else if (kind === "led") m = ledMaterial(atmo, cool);
-      else m = matteMaterial(atmo, `matte-${name}`, name === "white" || name === "marble" ? 0.5 : name === "teal" ? 0.45 : 0.75, name);
+      else m = matteMaterial(atmo, `matte-${name}${rooms ? "-rooms" : ""}`, name === "white" || name === "marble" ? 0.5 : name === "teal" ? 0.45 : 0.75, name, rooms);
       mats.set(key, m);
     }
     return m;
@@ -406,6 +417,20 @@ export async function loadLandmarkModels(
     // heights above the ground, so each vertex keeps its height in metres.
     node.updateMatrixWorld(true);
     const v = new THREE.Vector3();
+    // Packing merged the government buildings' windowed walls into the stone of the
+    // same colour. They are still a mesh of their own, the smaller of the two, so
+    // their windows can light up again; by day they stay plain stone.
+    const walls = new Map<string, THREE.Mesh[]>();
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const name = mesh.isMesh ? (mesh.material as THREE.Material).name : "";
+      if (name === "granite" || name === "buffstone") walls.set(name, [...(walls.get(name) ?? []), mesh]);
+    });
+    const windowed = new Set<THREE.Object3D>();
+    for (const list of walls.values()) {
+      if (list.length < 2) continue;
+      windowed.add(list.reduce((a, b) => (a.geometry.getAttribute("position").count < b.geometry.getAttribute("position").count ? a : b)));
+    }
     node.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -424,7 +449,7 @@ export async function loadLandmarkModels(
       const src = mesh.material as THREE.Material;
       const name = src.name;
       src.dispose();
-      mesh.material = materialFor(name, cool);
+      mesh.material = materialFor(name, cool, windowed.has(mesh));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       geometries.push(geo);

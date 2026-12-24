@@ -466,7 +466,7 @@ function credits() {
     <div class="sky-invite">
       <p class="eyebrow mono">After the credits · Fly the journey</p>
       <h2 class="display sky-title" id="credits-h"><span class="line"><span class="line-inner">Bengaluru, Delhi, Dubai.</span></span><span class="line"><span class="line-inner"><em>From the cockpit.</em></span></span></h2>
-      <p class="sky-lede">A paper plane over the real streets of all three cities. Beat the clock through rings, ride thermals with the birds, bring home photos of the landmarks, and land on the Burj Al Arab. The sky is the city's real one right now, weather and all, or pick morning, afternoon, evening or night.</p>
+      <p class="sky-lede">A paper plane over the real streets of all three cities. Beat the clock through rings, ride thermals with the birds, bring home photos of the landmarks, and land on the Burj Al Arab. The sky is the city's real one right now, weather and all, or pick any time from morning to night.</p>
       <div class="sky-invite-actions" data-interactive hidden><button type="button" class="button button-primary" data-sky-play>Take the controls ${right}</button><button type="button" class="button button-ghost" data-sky-run="daily">Today's route<span class="sky-beat mono" data-sky-beat hidden></span></button><button type="button" class="button button-ghost" data-sky-missions-open>Missions</button></div>
     </div>
   </div>
