@@ -26,15 +26,15 @@ def eyes(H,Q,look=(0,0)):
 def eyetex(path='eye_tex.png',n=256):
     # azimuthal map around the gaze axis; disc radius n/2 = 90 degrees
     im=np.zeros((n,n,3),np.float32); y,x=np.mgrid[0:n,0:n]; X=(x-n/2+.5)/(n/2); Y=(y-n/2+.5)/(n/2); r=np.hypot(X,Y)*90
-    scl=np.array([158,172,186.]); im[:]=scl; im*= ((1-.58*np.clip((-Y+.05)/.24,0,1)**.8)*(1-.34*np.clip((np.abs(X)-.26)/.35,0,1)))[...,None]        # lid shadow
+    scl=np.array([158,172,186.]); im[:]=scl; im*= ((1-.50*np.clip((-Y+.05)/.24,0,1)**.8)*(1-.34*np.clip((np.abs(X)-.26)/.35,0,1)))[...,None]        # lid shadow
     I=27.5; r0=r; r=np.hypot(X,Y-1.0/90)*90      # his gaze sits a touch below the middle of the eyeball
     aa=lambda e,w=1.2: np.clip((e-r)/w+.5,0,1)[...,None]
     ir=np.array([17,28,47.]); im=im*(1-aa(I+1.6))+np.array([14,16,22.])*aa(I+1.6)
     rad=np.cos(np.arctan2(Y,X)*22)*.5+.5
-    ic=ir*(1.05-.45*np.clip(-Y/.25,-.2,1))[...,None]*(1+.10*rad[...,None]); im=im*(1-aa(I-1.2))+ic*aa(I-1.2)
+    ic=ir*(1.18-.62*np.clip(-Y/.25,-.45,1))[...,None]*(1+.10*rad[...,None]); im=im*(1-aa(I-1.2))+ic*aa(I-1.2)
     im=im*(1-aa(12.5))+np.array([9,9,10.])*aa(12.5)
-    hl=np.clip((3.4-np.hypot(X*90+9,Y*90+4))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.95)+250*hl*.95
-    hl=np.clip((2.2-np.hypot(X*90-9,Y*90-15))/1.2+.5,0,1)[...,None]; im=im*(1-hl*.3)+190*hl*.3
+    hl=np.clip((4.2-np.maximum(np.hypot(X*90+9,Y*90+5),1.12*np.maximum(np.abs(X*90+9),np.abs(Y*90+5))))/1.1+.5,0,1)[...,None]; im=im*(1-hl*.95)+250*hl*.95
+    hl=np.clip((3.2-np.hypot(X*90-9,Y*90-14))/2.2+.5,0,1)[...,None]; im=im*(1-hl*.34)+np.array([150,175,205.])*hl*.34
     cv2.imwrite(path,im.clip(0,255).astype(np.uint8))
 def eyeball(name,c,r,mat):
     seg,ring=24,12; V=[];F=[];UV=[]

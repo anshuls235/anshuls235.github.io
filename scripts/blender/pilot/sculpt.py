@@ -31,7 +31,7 @@ def sculpt(H):
     q=p+d
     # eyes: a little more open, as in the red collar photo
     for sx in(-1,1):
-        i=(33,133,159,145) if L(33)[0]*sx>0 else (263,362,386,374); c=(L(i[0])+L(i[1]))/2; r=np.hypot((q[:,0]-c[0])/.021,(q[:,2]-c[2])/.0135); w=S(1.,.35,r)*front; q[:,2]+=(q[:,2]-c[2]+.0005)*.33*w
+        i=(33,133,159,145) if L(33)[0]*sx>0 else (263,362,386,374); c=(L(i[0])+L(i[1]))/2; r=np.hypot((q[:,0]-c[0])/.021,(q[:,2]-c[2])/.0135); w=S(1.,.35,r)*front; up_=q[:,2]>c[2]; q[:,2]+=(q[:,2]-c[2]+.0005)*np.where(up_,.62,.36)*w
     Q[body]=q
     # ears: closer to the head, with a round top
     for sx in(-1,1):

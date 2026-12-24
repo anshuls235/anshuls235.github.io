@@ -148,7 +148,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
       .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; tilt.x += sign(vMapUv.x - .5) * fd * foldA * .55; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
       .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
     // Hair is lit as one soft mass, with only a hint of each lock; the dark layer under the locks has no shine.
-    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.25, 1.15, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
+    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.2, .8, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
     // Each lock is a ribbon of many strands: they part toward the tips, and each has its own shade.
     if (round) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", `#include <color_fragment>
@@ -377,7 +377,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       camera.position.copy(room.localToWorld(eyeP)); camera.lookAt(room.localToWorld(lookP)); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       air.sunView.value.copy(DECK_SUN).transformDirection(room.matrixWorld).transformDirection(camera.matrixWorldInverse);
 
-      sun.intensity = 3.6; cabin.intensity = lerp(0.7, 2.35, turn); room9.intensity = lerp(1.5, 1.2, turn);
+      sun.intensity = 3.6; cabin.intensity = lerp(0.7, 2.25, turn); room9.intensity = 1.5;
       const mid = room.localToWorld(V(SEAT_X, 1.0, 0.1)), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
       for (const l of [sun, cabin]) { l.target.position.copy(mid); l.target.updateMatrixWorld(); }
       sun.position.copy(mid).addScaledVector(dir(DECK_SUN.clone()), 0.35);

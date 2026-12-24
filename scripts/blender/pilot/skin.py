@@ -67,6 +67,7 @@ def main():
     # short hair where no photo looks: the fade round the back and the beard under the jaw
     down=strokes(np.pi/2,8); lean=np.where(xx>511,strokes(np.pi*.62,7),strokes(np.pi*.38,7)); sweep=np.where(xx>511,strokes(np.pi*.80,9),strokes(np.pi*.20,9))
     line=np.interp(th,[0,.2,.45,.8,1.,1.15,1.35,1.6,1.8,2.1,2.4,2.8,3.2],[.848,.846,.838,.822,.806,.795,.788,.780,.768,.740,.716,.698,.694]); wid=np.interp(th,[0,.5,1.1,1.5,2.2,2.7,3.2],[.006,.008,.014,.016,.026,.038,.040])
+    line=line+(.0022*np.sin(u*2*np.pi*9+1.)+.0016*np.sin(u*2*np.pi*23+.4)+.0012*np.sin(u*2*np.pi*41))*ss(1.05,.8,th)
     f=ss(-.05,1.,(Zz-line)/wid+.10*down*ss(.8,1.2,th))**.8; f=np.clip(f*(1+.22*down*(1-f)),0,1)
     f=f*(1-.28*ss(1.0,.8,th)*ss(line+.030,line+.012,Zz))
     back=T*(1-f[...,None])+HAIR*[1.25,1,1]*f[...,None]; back[...,0]+=2.2*np.clip(sweep,-1.5,2.5)*f
@@ -89,26 +90,32 @@ def main():
     lid=[]
     yy_=yy+(.0034/(Z1-Z0)*N)*ss(.44,.14,th)*ss(.782,.795,Zz)*ss(.836,.824,Zz); A=cv2.remap(A.astype(np.float32),xx.astype(np.float32),yy_.astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
     # brows: one straight soft-ended band each, drawn hair by hair, and clean skin in the socket below
-    bt=np.interp(th,[.10,.17,.30,.42,.55,.66],[.8012,.8020,.8030,.8034,.8022,.7990]); bb=np.interp(th,[.10,.17,.30,.42,.55,.66],[.7940,.7924,.7932,.7948,.7955,.7952])
+    bt=np.interp(th,[.10,.17,.30,.42,.55,.66],[.8012,.8020,.8030,.8034,.8022,.7990]); bb=np.interp(th,[.10,.17,.30,.42,.55,.66],[.7942,.7928,.7936,.7953,.7966,.7966])
     hs_=np.where(xx>511,strokes(np.pi*.20,8),strokes(np.pi*.80,8)); up_=strokes(np.pi/2,6); hs=np.where(th<.24,.5*hs_+.6*up_,hs_)
     M=ss(-.0012,.0016,bt-Zz+.0010*hs)*ss(-.0012,.0014,Zz-bb+.0008*hs)*ss(.10,.235,th+.03*hs)*ss(.72,.60,th+.015*hs)
     free=np.clip(ss(.20,.10,np.abs(th-.30)/1.6)*ss(.775,.783,Zz)*ss(.8125,.8095,Zz)*ss(.62,.50,th)*(1-G(M,1.2)),0,1)*(1-G(eye0,2.)); A[...,0]+=np.clip(SK[0]-3-A[...,0],0,60)*.64*free; A[...,1]+=(SK[1]+1.2-A[...,1])*.55*free; A[...,2]+=(SK[2]+.5-A[...,2])*.55*free
     Mb=np.clip(M*(.82+.17*hs)*(.80+.20*ss(.12,.26,th)),0,.95)[...,None]; A=A*(1-Mb)+np.array([18.,4.,6.])*Mb
     # the beard as fine stubble: how dark it was becomes how many short hairs there are, thin high on the cheek and fuller along the jaw
     fz=strokes(np.pi/2,3)*.6+noise(.8)*.5; top_=np.interp(th,[.40,.55,.79,1.05,1.32],[.690,.708,.728,.748,.772]); zone=ss(.36+.42*ss(.760,.785,Zz),.52+.42*ss(.760,.785,Zz),th)*ss(1.50,1.36,th)*ss(.655,.668,Zz)*ss(.826,.808,Zz)
-    dn=G(np.clip((SK[0]-4-A[...,0])/42.,0,1),3.2); zone=zone*ss(.05,.17,G(dn,5)); keep=np.clip(.27+.46*ss(.006,-.030,Zz-top_),0,1)*(1-.35*ss(.775,.800,Zz)); dn=np.clip(dn*1.12*keep,0,.80); hair_=np.clip(dn*(1.+.40*fz),0,.88)[...,None]
-    st_=(np.ones_like(A)*(SK+[-1.5,.3,-1.5]))*(1-hair_)+np.array([21.,4.6,6.2])*hair_; A=A*(1-zone[...,None])+st_*zone[...,None]
+    # near black and close: full along the jaw, the sideburn and under the chin, thinning to a soft edge on the cheek
+    dn=G(np.clip((SK[0]-4-A[...,0])/42.,0,1),3.2); zone=zone*ss(.05,.17,G(dn,5)); zc=np.clip(G(zone,14)*1.35*ss(.02,.10,G(dn,9)),0,1)[...,None]; Lw=np.stack([G(A[...,c_].astype(np.float32),26) for c_ in range(3)],-1); tone=np.stack([np.maximum(Lw[...,0],SK[0]-2.5),np.minimum(Lw[...,1],SK[1]+2)*.5+SK[1]*.5,Lw[...,2]*.3+SK[2]*.7],-1); tone[...,0]+=.9*noise(1.1)+.7*noise(4); A=A*(1-zc)+tone*zc
+    edge_=np.interp(th,[.30,.42,.55,.70,.85,.97,1.10],[.690,.694,.703,.717,.735,.758,.800])+.0022*fz; under=np.interp(th,[0,.3,.5,.9,1.2,1.38,1.5],[.658,.660,.664,.684,.704,.728,.745])
+    jaw=ss(.004,-.026,Zz-edge_)**1.15*ss(.16,.34,th+.03*lean)*ss(1.47,1.36,th+.02*lean)*ss(-.004,.008,Zz-under+.002*lean)
+    strap=ss(.6945,.6785,Zz+.0026*fz-.010*(th/.5)**2)*ss(.62,.45,th)*ss(-.004,.008,Zz-under+.002*lean); light=.26*ss(.700,.690,Zz)*ss(.5,.3,th)*ss(-.004,.006,Zz-under)
+    dn=np.clip(np.maximum(np.maximum(jaw*(.74-.12*ss(.735,.79,Zz)),strap*.76),light),0,.95); hair_=np.clip(dn*(.98+.42*fz*(1.25-dn)),0,.95)[...,None]
+    A=A*(1-hair_)+np.array([13.,2.6,3.2])*hair_
     # the sideburn runs from the hair down into the beard, thinning on its front edge
-    sf=np.interp(Zz,[.745,.765,.79,.81,.83],[1.00,1.01,1.00,.97,.90]); sbn=ss(-.09,.08,th-sf+.04*lean)*ss(1.46+.18*ss(.785,.795,Zz),1.38+.16*ss(.785,.795,Zz),th)*ss(.735,.765,Zz)*ss(.850,.835,Zz); sbn=np.clip(sbn*(np.interp(Zz,[.74,.77,.80,.82],[.42,.55,.72,.90])+.20*fz),0,.93)[...,None]; A=A*(1-sbn)+np.array([18.,4.2,5.8])*sbn
+    sf=np.interp(Zz,[.745,.765,.79,.81,.83],[1.00,1.01,1.00,.97,.90]); sbn=ss(-.09,.08,th-sf+.04*lean)*ss(1.46+.18*ss(.785,.795,Zz),1.38+.16*ss(.785,.795,Zz),th)*ss(.735,.765,Zz)*ss(.850,.835,Zz); sbn=np.clip(sbn*(np.interp(Zz,[.74,.77,.80,.82],[.58,.62,.76,.90])+.26*fz),0,.93)[...,None]; A=A*(1-sbn)+np.array([12.,2.4,3.])*sbn
     mh_=strokes(np.pi*.5,3)*.8+strokes(np.pi*.42,4)*.5; mu=np.interp(th,[0,.10,.25,.40,.50],[.7272,.7276,.7238,.7140,.7060]); ml=np.interp(th,[0,.05,.12,.25,.40,.50],[.7185,.7192,.7205,.7158,.7075,.700])
-    ms=ss(-.0022,.0022,mu-Zz+.0014*mh_)*ss(-.0012,.0020,Zz-ml+.0008*mh_)*ss(.50,.36,th); ms=np.clip(ms*(.56-.10*np.exp(-(th/.05)**2)+.17*mh_)*(1-.35*ss(.28,.46,th)),0,.90)[...,None]; A=A*(1-ms)+np.array([19.,4.6,6.])*ms
+    ms=ss(-.0022,.0022,mu-Zz+.0014*mh_)*ss(-.0012,.0020,Zz-ml+.0008*mh_)*ss(.50,.36,th); ms=np.clip(ms*(.72-.14*np.exp(-(th/.05)**2)+.17*mh_)*(1-.22*ss(.28,.46,th)),0,.93)[...,None]; A=A*(1-ms)+np.array([13.,3.,3.8])*ms
     # lashes: a dark soft edge along the upper lid, which draws the eye when open and closes it with a line when he blinks
     edge=np.minimum(428.4+8.8*((xx-430.)/33.)**2,428.4+8.8*((xx-593.)/34.)**2); near=ss(1.12,.98,np.minimum(np.abs(xx-430.)/33.,np.abs(xx-593.)/34.))*ss(446,442,yy)
     lid_=G(np.clip(eye0*1.6,0,1),1.)*ss(.5,-.5,yy-edge); lid_=lid_[...,None]; A=A*(1-lid_)+(SK+[-3.5,1.8,.3])*lid_
     lash=near*ss(-1.9,-.5,yy-edge+.3*up_)*ss(9.,4.,yy-edge); lash=np.clip(lash*(.80+.08*up_),0,.86)[...,None]; A=A*(1-lash)+np.array([14.,4.,5.])*lash
     red=np.clip(A[...,1]-(SK[1]+4),0,40)*g2(.0,.738,.42,.020)*(1-G(lips0,1)); A[...,1]-=red*.7; A[...,2]-=red*.25; A[...,0]+=red*.35
+    sp=np.exp(-(th/.105)**4-((Zz-.6965)/.0052)**4)*(.62+.22*mh_); sp=np.clip(sp,0,.88)[...,None]; A=A*(1-sp)+np.array([14.,3.,4.])*sp
     # the moustache runs thinly down to the beard
-    mt=np.exp(-((th-np.interp(Zz,[.678,.690,.702,.712],[.60,.53,.455,.43]))/.040)**2)*ss(.676,.684,Zz)*ss(.713,.704,Zz)*(.30+.16*lean); mt=np.clip(mt*.75,0,.5)[...,None]; A=A*(1-mt)+np.array([22.,5.,7.])*mt
+    mt=np.exp(-((th-np.interp(Zz,[.678,.690,.702,.712],[.60,.53,.455,.43]))/.078)**2)*ss(.674,.682,Zz)*ss(.717,.704,Zz)*(.40+.26*lean+.20*fz); mt=np.clip(mt,0,.86)[...,None]; A=A*(1-mt)+np.array([14.,3.,4.])*mt
     for o,n,ao in((A,'head_tex','ao0'),):
         v=np.clip(np.load(ao+'.npy')/.93,0,1); v=np.maximum(v,.9*ss(.70,.80,th)*ss(1.35,1.2,th)*ss(.745,.735,Zz)); v=v**.55; so_=ss(.36,.10,np.hypot((th-.30)/1.0,(Zz-.785)/.10)); v=v+(1-v)*.45*so_; v=v+(1-v)*.75*np.maximum(f,ss(.838,.85,Zz)*(th<.9)); o[...,0]*=v; o[...,1]*=.55+.45*v+.35*(1-v); o[...,2]*=.6+.4*v+.2*(1-v)
         out=tobgr(o); skin=tobgr(T); s0=skin[700,500]
