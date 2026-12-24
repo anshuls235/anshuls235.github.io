@@ -465,7 +465,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
                   float crown = step(1.0 - uNShare.y, h1) * tower;
                   float lineW = max(0.5, mpp.y * 1.2);
                   float line = (1.0 - smoothstep(lineW, lineW * 1.5, top)) * min(1.0, 0.7 / lineW);
-                  gGlow += crownCol * crown * (wall * exp(-top / 7.0) * 0.8 + line * 0.9);
+                  gGlow += crownCol * crown * (wall * exp(-top / 7.0) * 0.8 + line * mix(0.45, 0.9, smoothstep(0.03, 0.2, mpp.y)));
                   // And on a few, the corners too, from the street to the roof.
                   float edgeW = max(0.45, mpp.x * 1.2);
                   float edgeLine = max((1.0 - vEdge.z) * (1.0 - smoothstep(edgeW, edgeW * 1.5, s0)), (1.0 - vEdge.w) * (1.0 - smoothstep(edgeW, edgeW * 1.5, s1)));

@@ -206,7 +206,9 @@ const FLOOD: Record<string, [number, number, number, number, number]> = {
   palace_dk: [1.0, 0.82, 0.58, 1.0, 40],
   basilica: [1.0, 0.84, 0.62, 1.2, 60],
   marble: [0.92, 0.95, 1.0, 0.55, 60],
-  white: [1.0, 0.94, 0.84, 0.7, 18],
+  white: [1.0, 0.86, 0.64, 0.6, 16],
+  // Connaught Place: the shops behind the colonnade, lit all along the arcade
+  cp_shade: [1.0, 0.74, 0.42, 2.6, 1000],
   gold: [1.0, 0.82, 0.5, 1.8, 1000],
   dome_copper: [1.0, 0.85, 0.65, 0.7, 60],
   saffron: [1.0, 0.8, 0.55, 0.8, 40],
@@ -228,8 +230,10 @@ function matteMaterial(atmo: Atmosphere, key: string, roughness = 0.68, name = "
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
-      // floodlights washing the walls up from the ground
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * (1.0 - 0.75 * max(inverseTransformDirection(normal, viewMatrix).y, 0.0)) * uNight;`,
+      // floodlights washing the walls up from the ground, roofs left in the dark above them
+      float matteUp = max(inverseTransformDirection(normal, viewMatrix).y, 0.0);
+      diffuseColor.rgb *= 1.0 - 0.5 * matteUp * uNight;
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(${f(r)}, ${f(g)}, ${f(b)}) * ${f(k)} * (0.3 + 0.7 * exp(-max(vLocal.y, 0.0) / ${f(reach)})) * (1.0 - 0.75 * matteUp) * uNight;`,
     );
   });
 }

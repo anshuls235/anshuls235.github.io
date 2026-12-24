@@ -945,7 +945,7 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
     trunkMat,
     palette,
     setNight(isNight: boolean) {
-      crownMat.color.setHex(isNight ? 0xccd4dc : 0xffffff);
+      crownMat.color.setHex(isNight ? 0xd8cdb4 : 0xffffff);
       trunkMat.color.setHex(isNight ? 0x6a5a4c : palm ? 0x8a6f4e : 0x5a4636);
     },
     dispose() {
