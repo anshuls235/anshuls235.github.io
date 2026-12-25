@@ -52,6 +52,13 @@ def build_all():
     # hanging shoulders: the cloth slopes from the collar to the arm, and the arm heads sit a little closer
     for A_ in(R,R0):
         ax_=np.abs(A_[:,0]); up=ssz(.40,.50,A_[:,2])*ssz(.30,.22,ax_); A_[:,2]-=.024*ssz(.075,.165,ax_)*up; A_[:,0]-=np.sign(A_[:,0])*.010*ssz(.13,.19,ax_)*up
+    # lighter sleeves: the cloth lies closer round the arm, so his shoulders suit his head
+    for sx,s_ in((1,'L'),(-1,'R')):
+        b_=ro.data.bones; p=[np.array(b_[n].head_local) for n in(f'upperarm01.{s_}',f'lowerarm01.{s_}',f'wrist.{s_}')]
+        for A_ in(R,R0):
+            q1,q2=[(lambda t:(p[i]+(p[i+1]-p[i])*np.clip(t,0,1)[:,None],t))(((A_-p[i])@(p[i+1]-p[i]))/((p[i+1]-p[i])@(p[i+1]-p[i]))) for i in(0,1)]
+            d1,d2=[np.linalg.norm(A_-q[0],axis=1) for q in(q1,q2)]; up=d1<=d2; ax=np.where(up[:,None],q1[0],q2[0]); t=np.where(up,q1[1],1+q2[1]); on=(A_[:,0]*sx>.10)
+            k=np.where(on,.17*ssz(-.35,.30,t)*(1-ssz(1.35,1.8,t)),0)*ssz(.13,.20,A_[:,0]*sx); A_[:]=ax*k[:,None]+A_*(1-k[:,None]); A_[:,0]-=sx*np.where(on,.007*ssz(.12,.18,A_[:,0]*sx)*(1-ssz(.24,.34,A_[:,0]*sx)),0)
     D=R0-R; loops=boundary(F); kd=cKDTree(R); DB=[]
     nearD=lambda P,k=4: (lambda d,i: D[i].mean(1))(*kd.query(P,k=k))
     near=lambda P,k=4: (lambda d,i: w[i].mean(1) if k>1 else w[i])(*kd.query(P,k=k))
@@ -102,6 +109,14 @@ def build_all():
     B.add(V,f,NAVY,W)
     top=(rows[-1]+rows_in[0])/2; path=np.concatenate([(rows[0][:1]+(rows[-1][:1]-rows[0][:1])*t) for t in(0,.5)]+[top]+[(rows[0][-1:]+(rows[-1][-1:]-rows[0][-1:])*t) for t in(.5,0)]); path=smooth1(resample(path,.006),3)
     m_=len(path); ta=np.clip(np.minimum(np.arange(m_),np.arange(m_)[::-1])*.006/.026,0,1); ta=ta*ta*(3-2*ta); V,f=tube(path,.0006+.0030*ta,7); W=.5*near(V,8); W[:,nb[0]]+=.12; W[:,nb[1]]+=.38; W/=W.sum(1,keepdims=True); B.add(V,f,TEAL,W)
+    # his own skin goes on below the neckline, so no light shows between the neck and the tee
+    a1=np.linspace(-1.9,1.9,25); rw=[]
+    for z_ in(.560,.585,.610,.632):
+        r_=[]
+        for a_ in a1:
+            d_=np.array([math.sin(a_),-math.cos(a_),0]); hh=bb.ray_cast(Vector((d_[0]*.2,-.030+d_[1]*.2,z_)),Vector(tuple(-d_)),.2); r_.append(.2-hh[3] if hh[0] is not None else .05)
+        r_=smooth1(np.minimum(np.array(r_),.075)[:,None],6)[:,0]*.965; rw.append(np.stack([np.sin(a1)*r_,-.030-np.cos(a1)*r_,np.full(25,z_)],1))
+    W=np.zeros((100,len(N))); W[:,nb[0]]=1; W[:50,nb[0]]=.6; W[:50,nb[1]]=.4; B.add(np.concatenate(rw),[[i*25+j,i*25+j+1,(i+1)*25+j+1,(i+1)*25+j] for i in range(3) for j in range(24)],tuple(np.load('skin_lin.npy')*.80),W,hang=False)
     # cuffs: a knitted band that hugs the wrist, with one teal stripe, carried by the forearm alone
     Qb_=H['Q'][:13380]
     for L in loops:
@@ -202,13 +217,27 @@ def hd_faces(H):
 def sst(a,b,x): t=min(1,max(0,(x-a)/(b-a))); return t*t*(3-2*t)
 ssz=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((x-a)/(b-a),0,1))
 # finger bends that lay each fingertip on the armrest and on the thigh, measured by rest.py
-REST_L=((.28,.12,.06),(.07,.13,.06),(.01,.17,.09),(-.40,.22,.12)); REST_R=((.12,.08,.04),(-.20,.09,.04),(-.28,.13,.07),(-.22,.18,.10))
-def bend(o,s,c,th):
+REST_L=((-.40,-.14,-.12),(-.38,-.12,-.10),(-.34,-.10,-.08),(.12,-.04,-.04)); REST_R=((-.42,.06,.02),(-.24,.09,.04),(-.14,.13,.07),(-.23,.18,.10))
+def together(o,s,k):
+    """bring the splayed fingers of the rest pose together, k 0..1, beside the middle finger"""
+    if k<=0: return
+    f=(head(o,f'finger3-2.{s}')-head(o,f'finger3-1.{s}')).normalized(); side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); n=f.cross(side).normalized()
+    for i in(2,4,5):
+        g=(head(o,f'finger{i}-2.{s}')-head(o,f'finger{i}-1.{s}')); g=(g-n*g.dot(n)).normalized(); rot(o,f'finger{i}-1.{s}',Quaternion(n,k*math.atan2(g.cross(f).dot(n),g.dot(f))))
+def bend(o,s,c,th,tog=0):
+    together(o,s,tog)
     side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); sg=1 if s=='R' else -1
     for k in range(4):
         for j in range(3): rot(o,f'finger{k+2}-{j+1}.{s}',Quaternion(side,sg*c[k][j]))
     f=(head(o,f'finger3-1.{s}')-head(o,f'wrist.{s}')).normalized()
     for j in(2,3): rot(o,f'finger1-{j}.{s}',Quaternion(f,-sg*th*.6))
+# where each hand is, which way its fingers point and which way its palm faces, on the controls and at rest
+HOLD_L=dict(w=(.476,-.050,.196),f=(-.10,-1,-.16),p=(-1,.05,-.22),e=(.70,.60,-.1),c=((.55,.95,.7),(.62,1.0,.75),(.68,1.0,.75),(.75,1.0,.75)),th=.9)
+HOLD_R=dict(w=(-.462,-.235,.205),f=(-.36,-1,-.42),p=(.05,.10,-1),e=(-.75,.45,-.1),c=((.30,.75,.5),(.34,.8,.5),(.36,.8,.5),(.40,.8,.5)),th=.35)
+LAY_L=dict(w=(.283,-.040,.2345),f=(.0,-1,-.06),p=(-.25,0,-1),e=(.42,.75,-.30),c=REST_L,th=.45)
+LAY_R=dict(w=(-.165,-.185,.216),f=(.02,-1,-.32),p=(.50,-.16,-1),e=(-.55,.60,-.25),c=REST_R,th=.4)
+FEET=((.17,-.50,-.36,20),(.205,-.250,-.208,0),(.155,-.44,-.36,12))      # on the floor, up on the chair's foot plate while it swings, and down again: side, ahead, up, toes up
+KNEE=.0639; FEET_T=(.10,.32,.80,1.)
 def pose(o,t):
     """t 0: hands on the controls. t 1: chair turned, looking back over the right shoulder. Chair-local."""
     for p in o.pose.bones: p.rotation_quaternion=(1,0,0,0); p.location=(0,0,0); p.scale=(1,1,1)
@@ -216,15 +245,17 @@ def pose(o,t):
     # up the chain, each a few frames after the last: head, neck, chest; the chair follows in the page
     b=sst(.14,.74,t); lean=-7-1*b; rot(o,'root',Quaternion((1,0,0),math.radians(lean)))
     if b: twist(o,['spine03','spine02','spine01'],-24*b)
+    # his feet come up onto the chair's own foot plate before it swings, so his legs pass the console
+    up_=sst(FEET_T[0],FEET_T[1],t); dn=sst(FEET_T[2],FEET_T[3],t); A,M,Z=FEET
     for s,x in(('L',1),('R',-1)):
-        k=sst(.2,.8,t); leg_ik(o,s,tuple(L((x*.17,-.50,-.36),(x*.15,-.47,-.36),k)),(x*.24,-1.2,.35)); rot(o,f'foot.{s}',Quaternion((1,0,0),math.radians(20)))
+        q=np.array(A)*(1-up_)+np.array(M)*up_; d_=np.array([sst(.80,.93,t),sst(.80,.93,t),sst(.86,1.,t),dn]); q=q*(1-d_)+np.array(Z)*d_; q[2]+=.03*(math.sin(math.pi*up_)+math.sin(math.pi*d_[1]))      # out over the edge of the plate first, then down
+        leg_ik(o,s,(x*q[0],q[1],q[2]),(x*.24,-1.2,.35)); rot(o,f'foot.{s}',Quaternion((1,0,0),math.radians(q[3])))
     for s,x in(('L',1),('R',-1)): rot(o,f'clavicle.{s}',Quaternion((0,1,0),math.radians(x*(1.5+2*b))))   # shoulders hang loose, not shrugged
-    # left hand: off the controls and down onto the pad of the armrest, fingers over its end
-    kl=sst(.10,.62,t); mid=math.sin(math.pi*kl)
-    arm_ik(o,'L',tuple(L((.415,-.13,.255),(.281,-.082,.2399),kl)+Vector((.01,.01,.035))*mid),tuple(L((.75,.45,-.1),(.42,.75,-.30),kl))); hand(o,'L',tuple(L((.10,-1,-.45),(-.03,-1,-.11-.12*mid),kl)),tuple(L((-.75,-.2,-.6),(-.25,0,-1),kl))); bend(o,'L',[[.85*j*(1-kl)+x*kl for j,x in zip((.9,1.1,.8),r)] for r in REST_L],.3*(1-kl)+.4*kl)
-    # right hand: up over the armrest in an arc and down onto the thigh
-    kr=sst(.06,.70,t); mid=math.sin(math.pi*kr)
-    arm_ik(o,'R',tuple(L((-.455,-.225,.225),(-.158,-.205,.2116),kr)+Vector((.0,.05,.105))*mid),tuple(L((-.75,.45,-.1),(-.55,.60,-.25),kr))); hand(o,'R',tuple(L((-.12,-1,-.35),(.09,-1,-.325),kr)),tuple(L((.15,0,-1),(.35,-.16,-1),kr))); bend(o,'R',[[.8*j*(1-kr)+x*kr for j,x in zip((.9,1.1,.8),r)] for r in REST_R],.3-.65*kr)
+    for s,a,z,t0,t1,arc in(('L',HOLD_L,LAY_L,.13,.57,(.0,.05,.04)),('R',HOLD_R,LAY_R,.0,.62,(.0,.05,.115))):
+        k=sst(t0,t1,t); ko=sst(0,.10,t); rise=.140*sst(.02,.13,t)*(1-sst(.24,.54,t)) if s=='L' else 0; mid=math.sin(math.pi*k); mix=lambda n:tuple(L(a[n],z[n],k)); f=Vector(mix('f'))+Vector((0,0,-.12*mid))
+        if s=='R': up=(head(o,'lowerleg01.R').z-KNEE)*k; rise=.55*up; f.z+=1.9*up      # the hand rides on the thigh while the foot is up
+        arm_ik(o,s,tuple(Vector(mix('w'))+Vector(arc)*mid+Vector((.02*rise/.140*(s=='L'),0,rise))),mix('e')); hand(o,s,tuple(f),mix('p'))
+        bend(o,s,[[x*(1-ko)+y*ko+.18*mid for x,y in zip(p,q)] for p,q in zip(a['c'],z['c'])],a['th']*(1-ko)+z['th']*ko,.75)
     rot(o,'neck01',Quaternion((1,0,0),math.radians(5)))
     for bn,sh,t0,t1 in(('neck01',.2,.10,.60),('neck02',.2,.07,.56),('neck03',.2,.05,.52),('head',.4,.02,.48)): rot(o,bn,Quaternion((0,0,1),math.radians(-32*sh*sst(t0,t1,t))))
     h=sst(.02,.48,t)

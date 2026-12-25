@@ -19,11 +19,12 @@ def gap(hv,idx,bs): return min(min(sd(b,hv[i]) for b in bs) for i in idx)
 print('sign above pad',sd(seat,(.285,-.06,.25)),'above thigh',sd(thigh,(-.17,-.25,.35)))
 if __name__=='__main__':
     a=json.loads(sys.argv[1]) if len(sys.argv)>1 else {}
-    for s,bs,P in(('L',[seat],dict(w=(.287,-.082,.233),f=(-.03,-1,-.04),p=(0,.0,-1),rest=((.10,.04),(.13,.06),(.17,.09),(.22,.12)),cap=(.45,.45,.5,.55),th=.10,pole=(.42,.75,-.30))),('R',[thigh],dict(w=(-.158,-.205,.21),f=(.16,-1,-.16),p=(.30,-.16,-1),rest=((.06,.02),(.09,.04),(.13,.07),(.18,.10)),cap=(.65,.45,.5,.55),th=.08,pole=(-.55,.60,-.25)))):
-        P.update(dict(L=dict(fz=(-.06,-.11,-.16,-.21),px=(-.25,-.10,.05),cap=(.45,.45,.5,.25),w=(.281,-.082,.233)),R=dict(fz=(-.18,-.25,-.32),px=(.2,.35,.5)))[s]); P.update(a.get(s,{})); palm=[i for i,n in enumerate(dmn) if n.endswith('.'+s) and (n.startswith('wrist') or n.startswith('metacarpal') or n.startswith('finger') and n[7:9]=='1.' and False)]; w=list(P['w'])
+    for s,bs,P in(('L',[seat],dict(w=(.283,-.040,.233),f=(.0,-1,-.04),p=(0,.0,-1),rest=((-.14,-.12),(-.12,-.10),(-.10,-.08),(-.04,-.04)),cap=(.45,.45,.5,.55),th=.10,pole=(.42,.75,-.30))),('R',[thigh],dict(w=(-.165,-.185,.21),f=(.02,-1,-.16),p=(.30,-.16,-1),rest=((.06,.02),(.09,.04),(.13,.07),(.18,.10)),cap=(.65,.45,.5,.55),th=.08,pole=(-.55,.60,-.25)))):
+        P.update(dict(L=dict(fz=(-.06,-.11,-.16,-.21),px=(-.25,-.10,.05),cap=(.45,.45,.5,.25),w=(.283,-.040,.233)),R=dict(fz=(-.18,-.25,-.32),px=(.2,.35,.5)))[s]); P.update(a.get(s,{})); palm=[i for i,n in enumerate(dmn) if n.endswith('.'+s) and (n.startswith('wrist') or n.startswith('metacarpal') or n.startswith('finger') and n[7:9]=='1.' and False)]; w=list(P['w'])
         def go(c,th=.1):
             pose(ro,1); arm_ik(ro,s,tuple(w),P['pole']); hand(ro,s,P['f'],P['p']); curl3(ro,s,c,th); upd()
         def curl3(o,s,c,th):
+            together(o,s,.75)
             side=(head(o,f'finger2-1.{s}')-head(o,f'finger5-1.{s}')).normalized(); sg=1 if s=='R' else -1
             for k in range(2,6):
                 for j in range(3): rot(o,f'finger{k}-{j+1}.{s}',Quaternion(side,sg*c[k-2][j]))

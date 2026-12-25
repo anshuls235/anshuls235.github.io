@@ -58,9 +58,9 @@ def calm(H):
         for sx in(-1,1):
             q=p-np.array([c[0]*sx,c[1],c[2]]); w=np.exp(-(q[:,0]/rx)**2-(q[:,2]/rz)**2-(q[:,1]/ry)**2)*front; d[:]+=w[:,None]*np.array(v)*[sx,1,1]
     mm=.001; c=L(291) if L(291)[0]>0 else L(61); e=(L(33)+L(133))/2; ax=abs(c[0]); ex_=abs(e[0]); n0=L(2)
-    push([ax+.003,c[1]+.001,c[2]+.001],[2.6*mm,2.0*mm,3.0*mm],.0135,.0105)                      # corners out, back and up
+    push([ax+.003,c[1]+.001,c[2]+.001],[1.3*mm,1.8*mm,3.4*mm],.0135,.0115)                      # corners out, back and up
     push([.043,c[1]+.012,e[2]-.030],[1.1*mm,-3.4*mm,3.8*mm],.017,.014)                             # the cheek gathers and lifts
-    push([(ax+.0245)/2+.004,c[1]-.002,(c[2]+n0[2])/2+.002],[0,1.9*mm,0],.0052,.013)               # the fold from nose to mouth
+    push([(ax+.0245)/2+.004,c[1]-.002,(c[2]+n0[2])/2+.002],[0,.5*mm,0],.0085,.015)               # the fold from nose to mouth
     push([ex_,e[1],e[2]-.0065],[0,-.7*mm,.85*mm],.017,.0052); push([ex_,e[1],e[2]-.0135],[0,-.9*mm,.6*mm],.015,.0040)   # lower lid lifts, a little roll under it
     push([ex_+.021,e[1]+.010,e[2]-.001],[-.5*mm,.8*mm,0],.004,.0025); b=L(105); push([abs(b[0]),b[1],b[2]],[0,0,.7*mm],.022,.008)
     push([ex_,e[1],e[2]+.0055],[0,-.1*mm,.35*mm],.018,.0055)     # upper lids follow, no squint

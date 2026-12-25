@@ -25,7 +25,7 @@ const LIGHT_RANGE = 3;
 /** The six displays: centre x, in metres. They share one plane. */
 const SCREENS = [-0.79, -0.545, -0.165, 0.165, 0.545, 0.79];
 /** The captain's hips, at the controls and with the chair run back. */
-const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = 0.1, SEAT_BACK = -0.34;
+const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = -0.03, SEAT_BACK = -0.52, SEAT_IN = 0.06;
 /** How far the folds of his smile show, 0 to 1. */
 const creases = { value: 0 };
 
@@ -141,7 +141,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
       .replace("#include <roughnessmap_fragment>", "vec3 pore = texture2D(normalMap, vNormalMapUv).xyz; float roughnessFactor = pore.b;")
       .replace("#include <map_fragment>", `#include <map_fragment>
         // The folds of a smile, from nose to mouth and under the eyes, drawn in his own skin's coordinates.
-        float fx = abs(vMapUv.x - .5), fc = .070 + .045 * smoothstep(.53, .71, vMapUv.y), fd = (fx - fc) / .0075;
+        float fx = abs(vMapUv.x - .5), fc = .070 + .045 * smoothstep(.53, .71, vMapUv.y), fd = (fx - fc) / .0125;
         float foldA = exp(-fd * fd) * smoothstep(.520, .560, vMapUv.y) * smoothstep(.735, .690, vMapUv.y) * ${hair ? "0." : "uCrease"};
         float ue = (vMapUv.y - (.4475 - .010 * pow((fx - .080) / .032, 2.))) / .0036, foldB = exp(-ue * ue) * smoothstep(.040, .055, fx) * smoothstep(.122, .105, fx) * ${hair ? "0." : "uCrease"};
         diffuseColor.rgb *= 1. - vec3(.20, .30, .32) * foldA - vec3(.10, .16, .17) * foldB;`)
@@ -298,6 +298,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       }
       // The mesh and the bone are both called head; the loader may number one of them.
       if ((o as THREE.Bone).isBone && /^head(_\d+)?$/.test(o.name)) head = o as THREE.Bone;
+      if (/^wrist/.test(o.name) && (o as THREE.Bone).isBone) o.scale.setScalar(0.94); // his hands come nearest the camera
       if (o.name === "neck02") neck = o as THREE.Bone;
       if (o.name === "spine01") chest = o as THREE.Bone;
       if (/^clavicle/.test(o.name) && (o as THREE.Bone).isBone) shoulders.push(o as THREE.Bone);
@@ -322,12 +323,12 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     ? [
         { eye: V(-0.1, 1.27, -0.5), look: V(-0.12, 1.16, -5), fov: 66 },
         { eye: V(-0.1, 1.33, 1.78), look: V(-0.27, 1.0, -0.6), fov: 62 },
-        { eye: V(-0.24, 1.28, 1.62), look: V(-0.5, 0.95, 0.3), fov: 58 },
+        { eye: V(-0.22, 1.28, 1.80), look: V(-0.46, 0.95, 0.48), fov: 58 },
       ]
     : [
         { eye: V(-0.1, 1.27, -0.5), look: V(-0.14, 1.16, -5), fov: 54 },
         { eye: V(0.1, 1.36, 1.62), look: V(-0.1, 1.05, -0.6), fov: aspect > 2 ? 44 : 50 },
-        { eye: V(0.02, 1.27, 1.86), look: V(aspect > 1.2 ? -0.22 : -0.42, 1.03, 0.1), fov: aspect > 2 ? 31.5 : 36.5 },
+        { eye: V(0.04, 1.27, 2.0), look: V(aspect > 1.2 ? -0.18 : -0.38, 1.03, 0.26), fov: aspect > 2 ? 32.5 : 37.5 },
       ];
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
@@ -364,9 +365,10 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       power.value = lit;
       screens.forEach((m, i) => { m.uniforms.uOn.value = Math.min(1, Math.max(0, lit * 1.7 - Math.abs(i - 2.5) * 0.14)) * 0.92; });
 
-      // The chair runs back on its rails, then swivels toward the aisle.
-      const slide = ss(0.0, 0.5, turn), spin = ss(0.22, 1, turn);
+      // The chair runs back on its rails until his knees are past the console, then swivels toward the aisle.
+      const slide = ss(0.13, 0.53, turn), spin = ss(0.39, 1, turn);
       swivel.position.z = -lerp(SEAT_AHEAD, SEAT_BACK, slide);
+      swivel.position.x = SEAT_X + SEAT_IN * spin;
       swivel.rotation.y = -2.05 * spin;
 
       // Camera: at the glass, back between the seats, then in on him.
@@ -379,7 +381,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       air.sunView.value.copy(DECK_SUN).transformDirection(room.matrixWorld).transformDirection(camera.matrixWorldInverse);
 
       sun.intensity = 3.6; cabin.intensity = lerp(0.7, 2.25, turn); room9.intensity = 1.5;
-      const mid = room.localToWorld(V(SEAT_X, 1.0, 0.1)), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
+      const mid = room.localToWorld(V(SEAT_X, 1.0, lerp(0.1, 0.28, slide))), dir = (v: THREE.Vector3) => v.applyQuaternion(room.getWorldQuaternion(new THREE.Quaternion()));
       for (const l of [sun, cabin]) { l.target.position.copy(mid); l.target.updateMatrixWorld(); }
       sun.position.copy(mid).addScaledVector(dir(DECK_SUN.clone()), 0.35);
       cabin.position.copy(mid).addScaledVector(dir(V(1, 0.6, 0.85).normalize()), 0.3);
@@ -392,7 +394,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         const want = target.on * see;
         now.on += (want - now.on) * k; now.x += (target.x - now.x) * k; now.y += (target.y - now.y) * k;
         busy = Math.abs(want - now.on) > 0.004 || (now.on > 0.01 && Math.abs(target.x - now.x) + Math.abs(target.y - now.y) > 0.006);
-        if (head) (head as THREE.Bone).scale.setScalar(1.08); // a drawn figure reads better with a touch more head
+        if (head) (head as THREE.Bone).scale.setScalar(1.12); // a drawn figure reads better with a touch more head
         pilot.updateMatrixWorld(true); pilot.getWorldQuaternion(pilotQ);
         const yaw = now.x * now.on, pitch = -now.y * now.on;
         // Breathing, blinking and the small shifts of someone sitting still, each set fresh from his pose.
@@ -421,7 +423,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
           f[0] = smile * smile * (3 - 2 * smile);
           f[1] = blink; f[2] = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0);
-          creases.value = f[0];
+          creases.value = f[0] * 0.3; // a hint of a fold: from the side a deeper one reads as a cut
         }
       }
       if (!busy) last = 0;

@@ -62,8 +62,11 @@ def make(H,sim=True):
     hn=[f for f in F if all(ishand(dm[i]) or dm[i].startswith('lowerarm02') for i in f)]
     out['hands']=skinned('hands',Q,hn,W,comic('skin',col=tuple(np.load('skin_lin.npy'))),ro)
     # —— tee
-    tf=[f for f in F if .06<c(f)[2]<.615 and abs(c(f)[0])<.16 and all(torso(dm[i]) for i in f)]
+    tf=[f for f in F if .06<c(f)[2]<.632 and abs(c(f)[0])<.16 and all(torso(dm[i]) for i in f)]
     n=normals(Q,F); T=lsmooth(Q,tf,3)+n*.005
+    for L in boundary(tf):      # an even neckline
+        if T[L][:,2].mean()>.5:
+            for _ in range(14): T[L]=T[L]*.5+(T[np.roll(L,1)]+T[np.roll(L,-1)])*.25
     out['tee']=skinned('tee',T,tf,W,comic('tee',col=TEE,rough=.9),ro)
     # —— jacket: torso and sleeves, eased off the body
     def injk(f):

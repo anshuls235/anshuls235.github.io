@@ -50,7 +50,10 @@ def main():
             f=np.where(p[:,2]>=zu,du*S(.0085,.0,p[:,2]-zu),np.where(p[:,2]<=zl,dl*S(.0075,.0,zl-p[:,2]),dl+(du-dl)*np.clip((p[:,2]-zl)/np.maximum(zu-zl,1e-5),0,1))); P[ids,2]+=.6*f*g*S(.004,-.008,p[:,1]-c[1])
         EY.append((c,r)); info[sx]=dict(x0=x0,x1=x1,U=U,L=Lo)
     # ——— one finer mesh: every face in four, the new points on the curve through the old ones
-    sculpt.marks=lambda H_:mk; smile=sculpt.calm(H2)*.76
+    sculpt.marks=lambda H_:mk; smile=sculpt.calm(H2)*.80
+    # both corners end level: the bust's mouth leans a little, and a smile makes that lean show
+    ci=[int(np.argmin(np.linalg.norm(H2['Q'][:13380]-mk(k),axis=1))) for k in(61,291)]; at_=[H2['Q'][i]+smile[i] for i in ci]; gap_=at_[0][2]-at_[1][2]; print('corners apart mm: rest',((mk(61)-mk(291))[2]*1000).round(2),'smile',(gap_*1000).round(2),'x',at_[0][0].round(4),at_[1][0].round(4))
+    for i,sg in zip(ci,(-1,1)): q_=H2['Q'][:13380]-H2['Q'][i]; smile[:13380,2]+=sg*.38*gap_*np.exp(-(q_[:,0]/.016)**2-(q_[:,1]/.03)**2-(q_[:,2]/.013)**2)
     # his own mouth is a little uneven; the smile lifts it as it is
     n=13380; F=[tuple(map(int,f)) for f in fs]; prev.ears_from(H)
     # leave out what cannot be seen: the inside of the mouth and nose, and what the bust's own piece covers (the skull under the hair, the ears)
