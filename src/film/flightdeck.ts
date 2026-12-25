@@ -295,12 +295,12 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
         else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.56, 0.54, 0.57), roughness: 0.48, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
         else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
-        else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, cloth: true });
+        else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, edge: 0.45, cloth: true });
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
       if ((o as THREE.Bone).isBone && /^head(_\d+)?$/.test(o.name)) head = o as THREE.Bone;
-      if (/^wrist/.test(o.name) && (o as THREE.Bone).isBone) o.scale.setScalar(0.94); // his hands come nearest the camera
+      if (/^wrist/.test(o.name) && (o as THREE.Bone).isBone) o.scale.setScalar(0.92); // his hands come nearest the camera
       if (o.name === "neck02") neck = o as THREE.Bone;
       if (o.name === "spine01") chest = o as THREE.Bone;
       if (/^clavicle/.test(o.name) && (o as THREE.Bone).isBone) shoulders.push(o as THREE.Bone);
@@ -396,7 +396,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         const want = target.on * see;
         now.on += (want - now.on) * k; now.x += (target.x - now.x) * k; now.y += (target.y - now.y) * k;
         busy = Math.abs(want - now.on) > 0.004 || (now.on > 0.01 && Math.abs(target.x - now.x) + Math.abs(target.y - now.y) > 0.006);
-        if (head) (head as THREE.Bone).scale.setScalar(1.12); // a drawn figure reads better with a touch more head
+        if (head) (head as THREE.Bone).scale.setScalar(0.96); // his true size beside his shoulders, as his bust has it
         pilot.updateMatrixWorld(true); pilot.getWorldQuaternion(pilotQ);
         const yaw = now.x * now.on, pitch = -now.y * now.on;
         // Breathing, blinking and the small shifts of someone sitting still, each set fresh from his pose.

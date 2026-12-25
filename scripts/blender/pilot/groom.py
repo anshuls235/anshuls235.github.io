@@ -74,6 +74,7 @@ if __name__=='__main__':
     for sx in(1,-1):
         U,Lo=[to(marks2d(lm[i],'f',2)) for i in LID[sx]]; U=U[np.argsort(U[:,0])]; Lo=Lo[np.argsort(Lo[:,0])]; X=pos[...,0]; inx=S(U[0,0]-.001,U[0,0]+.002,X)*S(U[-1,0]+.001,U[-1,0]-.002,X)*(pos[...,1]<-.09); q_=np.polyfit(U[:,0],U[:,2],4); up=np.polyval(q_,X); q_=np.polyfit(Lo[:,0],Lo[:,2],4); dn=np.polyval(q_,X); jit=.00012*strokes(N,np.pi/2,5)
         la=inx*np.exp(-((pos[...,2]-up+.0003+jit)/.00050)**2)*.80; lo_=inx*np.exp(-((pos[...,2]-dn+jit)/.00045)**2)*.38; la=np.clip(np.maximum(la,lo_),0,.9)[...,None]; o=o*(1-la)+np.array([12.,3.,3.])*la
+    import brows; o=brows.draw(o,pos,TONE)
     # what the bust never showed (skin under his hair) is painted as hair, in case a sliver of it is ever seen
     far=(z['dist']>.0032)&(pos[...,2]>.697)&(pos[...,1]>-.055); far|=(z['dist']>.0032)&(pos[...,2]>.81); far=np.clip(G(cv2.morphologyEx(far.astype(np.uint8),cv2.MORPH_OPEN,np.ones((5,5))),2.)*1.4,0,1)[...,None]; o=o*(1-far)+np.array([15.,1.,2.])*far
     out=bgr(o); q_=N//1024; out[930*q_:970*q_,236*q_:276*q_]=(24,22,48); cv2.imwrite('head_tex.png',out)

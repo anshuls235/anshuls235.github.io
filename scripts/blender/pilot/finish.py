@@ -51,14 +51,14 @@ def build_all():
     w=np.asarray(w,float); jn=[j for j,n in enumerate(N) if n.startswith(('neck','head'))]; w[:,N.index('spine01')]+=w[:,jn].sum(1); w[:,jn]=0
     # hanging shoulders: the cloth slopes from the collar to the arm, and the arm heads sit a little closer
     for A_ in(R,R0):
-        ax_=np.abs(A_[:,0]); up=ssz(.40,.50,A_[:,2])*ssz(.30,.22,ax_); A_[:,2]-=.024*ssz(.075,.165,ax_)*up; A_[:,0]-=np.sign(A_[:,0])*.010*ssz(.13,.19,ax_)*up
+        ax_=np.abs(A_[:,0]); up=ssz(.40,.50,A_[:,2])*ssz(.30,.22,ax_); A_[:,2]-=.018*ssz(.075,.165,ax_)*up; A_[:,0]-=np.sign(A_[:,0])*.0*ssz(.13,.19,ax_)*up
     # lighter sleeves: the cloth lies closer round the arm, so his shoulders suit his head
     for sx,s_ in((1,'L'),(-1,'R')):
         b_=ro.data.bones; p=[np.array(b_[n].head_local) for n in(f'upperarm01.{s_}',f'lowerarm01.{s_}',f'wrist.{s_}')]
         for A_ in(R,R0):
             q1,q2=[(lambda t:(p[i]+(p[i+1]-p[i])*np.clip(t,0,1)[:,None],t))(((A_-p[i])@(p[i+1]-p[i]))/((p[i+1]-p[i])@(p[i+1]-p[i]))) for i in(0,1)]
             d1,d2=[np.linalg.norm(A_-q[0],axis=1) for q in(q1,q2)]; up=d1<=d2; ax=np.where(up[:,None],q1[0],q2[0]); t=np.where(up,q1[1],1+q2[1]); on=(A_[:,0]*sx>.10)
-            k=np.where(on,.17*ssz(-.35,.30,t)*(1-ssz(1.35,1.8,t)),0)*ssz(.13,.20,A_[:,0]*sx); A_[:]=ax*k[:,None]+A_*(1-k[:,None]); A_[:,0]-=sx*np.where(on,.007*ssz(.12,.18,A_[:,0]*sx)*(1-ssz(.24,.34,A_[:,0]*sx)),0)
+            k=np.where(on,.11*ssz(-.35,.30,t)*(1-ssz(1.35,1.8,t)),0)*ssz(.13,.20,A_[:,0]*sx); A_[:]=ax*k[:,None]+A_*(1-k[:,None]); A_[:,0]-=sx*np.where(on,.0*ssz(.12,.18,A_[:,0]*sx)*(1-ssz(.24,.34,A_[:,0]*sx)),0)
     D=R0-R; loops=boundary(F); kd=cKDTree(R); DB=[]
     nearD=lambda P,k=4: (lambda d,i: D[i].mean(1))(*kd.query(P,k=k))
     near=lambda P,k=4: (lambda d,i: w[i].mean(1) if k>1 else w[i])(*kd.query(P,k=k))
