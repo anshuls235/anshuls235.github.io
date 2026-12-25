@@ -30,6 +30,7 @@ def main(nl=1500,seed=3):
         for i in range(seg+1):
             h=bv.find_nearest(Vector(pos)); hp_,nn=np.array(h[0]),np.array(h[1]); nn=nn if nn@(hp_-np.array([0,-.01,.80]))>0 else -nn; g=along(hp_,g); g=g-nn*(g@nn); g/=np.linalg.norm(g)+1e-9; u=i/seg
             if i>1 and notH.query(hp_)[0]<(.0035 if hp_[1]<-.045 else .0015): ok=False; break
+            if hp_[1]<-.045 and FL[fk.query(hp_)[1]]>58: ok=False; break # on the skin of the forehead
             if i and (nn@pn<.72 or np.linalg.norm(hp_-ph)>1.5*L/seg): ok=False; break # it would leave the hair at a sharp corner
             pn,ph=nn,hp_
             sd=np.cross(nn,g); pts.append((hp_+nn*(-.0010*(1-u)**6+.0005+H_*math.sin(math.pi*min(1,.08+.86*u))),g,nn)); g2=g*math.cos(bend/seg)+sd*math.sin(bend/seg); pos=hp_+g2*L/seg; g=g2
