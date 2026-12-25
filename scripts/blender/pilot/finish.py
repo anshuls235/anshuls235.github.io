@@ -116,7 +116,7 @@ def build_all():
         for a_ in a1:
             d_=np.array([math.sin(a_),-math.cos(a_),0]); hh=bb.ray_cast(Vector((d_[0]*.2,-.030+d_[1]*.2,z_)),Vector(tuple(-d_)),.2); r_.append(.2-hh[3] if hh[0] is not None else .05)
         r_=smooth1(np.minimum(np.array(r_),.075)[:,None],6)[:,0]*.965; rw.append(np.stack([np.sin(a1)*r_,-.030-np.cos(a1)*r_,np.full(25,z_)],1))
-    W=np.zeros((100,len(N))); W[:,nb[0]]=1; W[:50,nb[0]]=.6; W[:50,nb[1]]=.4; B.add(np.concatenate(rw),[[i*25+j,i*25+j+1,(i+1)*25+j+1,(i+1)*25+j] for i in range(3) for j in range(24)],tuple(np.load('skin_lin.npy')*.80),W,hang=False)
+    W=np.zeros((100,len(N))); W[:,nb[0]]=1; W[:50,nb[0]]=.6; W[:50,nb[1]]=.4; B.add(np.concatenate(rw),[[i*25+j,i*25+j+1,(i+1)*25+j+1,(i+1)*25+j] for i in range(3) for j in range(24)],tuple(np.load('skin_lin.npy')*[.69,.69,.64]),W,hang=False)
     # cuffs: a knitted band that hugs the wrist, with one teal stripe, carried by the forearm alone
     Qb_=H['Q'][:13380]
     for L in loops:

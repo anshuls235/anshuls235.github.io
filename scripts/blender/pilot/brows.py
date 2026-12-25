@@ -14,7 +14,7 @@ def draw(o,pos,TONE,seed=11):
     # clean skin from the brow down to the fold of the lid, with only a soft shade toward the nose
     fold=np.interp(ax,[.010,.018,.030,.042,.055],[.7790,.7815,.7850,.7850,.7815]); m=S(.0085,.0125,ax)*S(.064,.058,ax)*S(-.0015,.0012,z-fold)*S(.8045,.8025,z)*front
     src=(m<.02)&(o[...,0]>TONE[0]-16)&(front>.5); w=G(src,26)+1e-4; sk=np.stack([G(np.where(src,o[...,j],0),26)/w for j in range(3)],-1); sk[...,0]=np.clip(sk[...,0],TONE[0]-7,TONE[0]+3); sk[...,1:]=sk[...,1:]*.6+TONE[1:]*.4
-    sk[...,0]-=7.*np.exp(-((ax-.0165)/.007)**2-((z-.7845)/.007)**2)+2.5*S(.793,.786,z); sk[...,1]+=1.2*np.exp(-((ax-.020)/.012)**2-((z-.785)/.007)**2); sk[...,0]+=G(rng.normal(size=ax.shape),1.)*1.6
+    sk[...,0]-=5.*np.exp(-((ax-.0165)/.007)**2-((z-.7845)/.007)**2)+2.5*S(.793,.786,z); sk[...,1]-=3.2*S(.796,.788,z)+1.6*np.exp(-((ax-.018)/.010)**2-((z-.785)/.007)**2); sk[...,2]-=1.2*S(.796,.788,z); sk[...,0]+=G(rng.normal(size=ax.shape),1.)*1.6
     a=np.clip(G(m,2.2),0,1)[...,None]; o=o*(1-a)+sk*a
     q=4
     for sx in(-1,1):
