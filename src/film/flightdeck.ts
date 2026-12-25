@@ -168,10 +168,12 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
     s.fragmentShader = `uniform vec3 uSunV; ${skin ? "uniform float uCrease;" : ""}\n${s.fragmentShader}`.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
-       { float f = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
-         totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(vec3(.10,.42,.40), vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
+       { // cloth pressed flat against cloth can hold a stray direction: only a surface that really turns away gets a rim, in the jacket's own blue
+         float turned = ${cloth ? "smoothstep(.85, .45, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))))" : "1."};
+         float f = turned * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
+         totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(${cloth ? "vec3(.10,.12,.24)" : "vec3(.10,.42,.40)"}, vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
          // the low sun behind him, catching his edge
-         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${round ? "" : " * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.)"}; }`,
+         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${cloth ? " * turned" : ""}${round ? "" : " * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.)"}; }`,
     );
   };
   if (round) { m.defines = { ...m.defines, USE_UV: "", STRANDS: "15." }; m.alphaToCoverage = true; }

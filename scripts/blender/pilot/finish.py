@@ -29,7 +29,7 @@ class Bits:
     def add(s,V,F,c,W,hang=True): 
         V=np.asarray(V); s.V.append(V); s.D.append(s.hang(V) if hang else np.zeros_like(V)); s.F+=[[i+s.n for i in f] for f in F]; s.C.append(np.broadcast_to(np.asarray(c,float),(len(V),3))); s.W.append(W); s.n+=len(V)
 def build_all():
-    H=build(); O=make(H); ro=O['rig']; S=pickle.load(open('sim-turned.pkl' if os.path.exists('sim-turned.pkl') else 'sim.pkl','rb')); R,w,N=unpose(S); S0=pickle.load(open('sim.pkl','rb')); R0,_,N0=unpose(S0); assert N0==N and len(R0)==len(R)      # the jacket as it hangs once he has turned, and as it hangs at the controls
+    H=build(); O=make(H); ro=O['rig']; S=pickle.load(open('sim3.pkl' if os.path.exists('sim3.pkl') else 'sim2.pkl','rb')); R,w,N=unpose(S); S0=pickle.load(open('sim2.pkl','rb')); R0,_,N0=unpose(S0); assert N0==N and len(R0)==len(R)      # the jacket as it hangs once he has turned, and as it hangs at the controls
     bpy.data.objects.remove(O['jacket']); N=N+['foot.L','foot.R','lowerleg02.L','lowerleg02.R']; w=np.concatenate([w,np.zeros((len(w),4))],1)
     F=S['f']
     for sx in(-1,1):      # iron the two dense spots on the chest
@@ -217,7 +217,7 @@ def hd_faces(H):
 def sst(a,b,x): t=min(1,max(0,(x-a)/(b-a))); return t*t*(3-2*t)
 ssz=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((x-a)/(b-a),0,1))
 # finger bends that lay each fingertip on the armrest and on the thigh, measured by rest.py
-REST_L=((-.40,-.14,-.12),(-.38,-.12,-.10),(-.34,-.10,-.08),(.12,-.04,-.04)); REST_R=((-.42,.06,.02),(-.24,.09,.04),(-.14,.13,.07),(-.23,.18,.10))
+REST_L=((-.35,.06,-.04),(-.35,.08,-.05),(-.25,.05,-.03),(.30,.10,-.03)); REST_R=((-.42,.06,.02),(-.24,.09,.04),(-.14,.13,.07),(-.23,.18,.10))
 def together(o,s,k):
     """bring the splayed fingers of the rest pose together, k 0..1, beside the middle finger"""
     if k<=0: return
@@ -234,7 +234,7 @@ def bend(o,s,c,th,tog=0):
 # where each hand is, which way its fingers point and which way its palm faces, on the controls and at rest
 HOLD_L=dict(w=(.476,-.050,.196),f=(-.10,-1,-.16),p=(-1,.05,-.22),e=(.70,.60,-.1),c=((.55,.95,.7),(.62,1.0,.75),(.68,1.0,.75),(.75,1.0,.75)),th=.9)
 HOLD_R=dict(w=(-.462,-.235,.205),f=(-.36,-1,-.42),p=(.05,.10,-1),e=(-.75,.45,-.1),c=((.30,.75,.5),(.34,.8,.5),(.36,.8,.5),(.40,.8,.5)),th=.35)
-LAY_L=dict(w=(.283,-.040,.2345),f=(.0,-1,-.06),p=(-.25,0,-1),e=(.42,.75,-.30),c=REST_L,th=.45)
+LAY_L=dict(w=(.283,-.040,.2339),f=(.0,-1,-.06),p=(-.10,0,-1),e=(.42,.75,-.30),c=REST_L,th=.45)
 LAY_R=dict(w=(-.165,-.185,.216),f=(.02,-1,-.32),p=(.50,-.16,-1),e=(-.55,.60,-.25),c=REST_R,th=.4)
 FEET=((.17,-.50,-.36,20),(.205,-.250,-.208,0),(.155,-.44,-.36,12))      # on the floor, up on the chair's foot plate while it swings, and down again: side, ahead, up, toes up
 KNEE=.0639; FEET_T=(.10,.32,.80,1.)
