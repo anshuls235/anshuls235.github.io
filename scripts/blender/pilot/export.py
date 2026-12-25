@@ -45,11 +45,12 @@ if __name__=='__main__':
     for i,v in enumerate(body.data.vertices): sk.data[i].co=v.co+Vector(d[i])
     body.data.attributes.remove(body.data.attributes['hang'])
     eyes_=[p for p in O['parts'] if p.name.startswith('eye')]; hairp=[p for p in O['parts'] if not p.name.startswith('eye')]
-    hr=join(hairp,'hair'); m=bpy.data.materials.new('hair'); hr.data.materials.clear(); hr.data.materials.append(m)
+    hr=hairp[0]; hr.name='hair'; m=bpy.data.materials.new('hair'); hr.data.materials.clear(); hr.data.materials.append(m)
     for p in hr.data.polygons: p.material_index=0
     O['head'].name='head'
     O['teeth'].data.materials.clear(); O['teeth'].data.materials.append(bpy.data.materials.new('teeth'))
     for e in eyes_: e.data.materials.clear(); e.data.materials.append(bpy.data.materials.new('eye'))
+    O['mane'].data.materials.clear(); O['mane'].data.materials.append(bpy.data.materials.new('mane'))
     O['head'].data.materials.clear(); O['head'].data.materials.append(bpy.data.materials.new('face'))
     N=37; sc.render.fps=24; sc.frame_start=0; sc.frame_end=N-1; ro.animation_data_clear()
     for i in range(N):

@@ -38,15 +38,19 @@ def ears():
     from head import ear_faces
     H=build(); Q=H['Q0']; S={tuple(f):1 for f in ear_faces(H['P'],H['fs'],H['g'])}
     ids=sorted({i for f in S for i in f}); p=Q[ids]; k=np.abs(p[:,0])+.25*(p[:,1]-p[:,1].mean()); EAR=dict(lin=H['lining'],f=S,x0=np.percentile(k,3),x1=k.max(),z0=p[:,2].min(),z1=p[:,2].max(),ym=p[:,1].mean()); print('ear faces',len(S),EAR['x0'],EAR['x1'],EAR['z0'],EAR['z1'])
-EX,EY,EW,EH=20,878,76,140      # where that picture sits in the head texture, pixels of 1024
+def ears_from(H):
+    global EAR
+    from head import ear_faces
+    Q=H['Q0']; S={tuple(f):1 for f in ear_faces(H['P'],H['fs'],H['g'])}; ids=sorted({i for f in S for i in f}); p=Q[ids]; k=np.abs(p[:,0])+.25*(p[:,1]-p[:,1].mean()); EAR=dict(lin=H['lining'],f=S,x0=np.percentile(k,3),x1=k.max(),z0=p[:,2].min(),z1=p[:,2].max(),ym=p[:,1].mean())
+EX,EY,EW,EH=(4,108,816,920),874,100,148      # his ears: right front, right back, left back, left front; pixels of 1024
+DARK=(256,950)
 def headuv(q,f=None):
     if EAR is None: ears()
-    if f is not None and tuple(f) in EAR['lin']: return np.tile([[112/1024,1-960/1024]],(len(q),1))
+    if f is not None and tuple(f) in EAR['lin']: return np.tile([[DARK[0]/1024,1-DARK[1]/1024]],(len(q),1))
     if f is not None and tuple(f) in EAR['f']:
-        n=np.cross(q[2]-q[0],q[-1]-q[1]); n/=np.linalg.norm(n)+1e-12
-        if n[1]>.25: return np.tile([[ (EX+EW+14)/1024,1-(EY+30)/1024]],(len(q),1))
-        s=(np.abs(q[:,0])+.25*(q[:,1]-EAR['ym'])-EAR['x0'])/(EAR['x1']-EAR['x0']); t=(q[:,2]-EAR['z0'])/(EAR['z1']-EAR['z0'])
-        return np.stack([(EX+2+np.clip(s,0,1)*(EW-4))/1024,1-(EY+EH-2-np.clip(t,0,1)*(EH-4))/1024],1)
+        n=np.cross(q[2]-q[0],q[-1]-q[1]); n/=np.linalg.norm(n)+1e-12; left=q[:,0].mean()>0; back=n[1]>.25
+        s=(np.abs(q[:,0])+.25*(q[:,1]-EAR['ym'])-EAR['x0'])/(EAR['x1']-EAR['x0']); t=(q[:,2]-EAR['z0'])/(EAR['z1']-EAR['z0']); x0=EX[(2 if back else 3) if left else (1 if back else 0)]
+        return np.stack([(x0+2+np.clip(s,0,1)*(EW-4))/1024,1-(EY+EH-2-np.clip(t,0,1)*(EH-4))/1024],1)
     uv,th=uvof(q)
     if th.max()-th.min()>math.pi: uv[:,0]=np.where(uv[:,0]<.5,uv[:,0]+1,uv[:,0])
     return uv

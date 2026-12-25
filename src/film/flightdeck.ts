@@ -123,8 +123,8 @@ function cabinProbe() {
 
 /* The captain and his chair: ordinary lit surfaces, with the low sun catching their
    edges. Skin also lets a little light through, redder where it turns away. */
-type Look = { self?: number; rim?: number; edge?: number; round?: number; cloth?: boolean; skin?: boolean };
-function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, cloth = false, skin = false }: Look = {}) {
+type Look = { self?: number; rim?: number; edge?: number; round?: number; cloth?: boolean; skin?: boolean; hair?: boolean };
+function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, cloth = false, skin = false, hair = false }: Look = {}) {
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
     inCabin(s, air);
@@ -142,13 +142,13 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
       .replace("#include <map_fragment>", `#include <map_fragment>
         // The folds of a smile, from nose to mouth and under the eyes, drawn in his own skin's coordinates.
         float fx = abs(vMapUv.x - .5), fc = .070 + .045 * smoothstep(.53, .71, vMapUv.y), fd = (fx - fc) / .0075;
-        float foldA = exp(-fd * fd) * smoothstep(.520, .560, vMapUv.y) * smoothstep(.735, .690, vMapUv.y) * uCrease;
-        float ue = (vMapUv.y - (.4475 - .010 * pow((fx - .080) / .032, 2.))) / .0036, foldB = exp(-ue * ue) * smoothstep(.040, .055, fx) * smoothstep(.122, .105, fx) * uCrease;
+        float foldA = exp(-fd * fd) * smoothstep(.520, .560, vMapUv.y) * smoothstep(.735, .690, vMapUv.y) * ${hair ? "0." : "uCrease"};
+        float ue = (vMapUv.y - (.4475 - .010 * pow((fx - .080) / .032, 2.))) / .0036, foldB = exp(-ue * ue) * smoothstep(.040, .055, fx) * smoothstep(.122, .105, fx) * ${hair ? "0." : "uCrease"};
         diffuseColor.rgb *= 1. - vec3(.20, .30, .32) * foldA - vec3(.10, .16, .17) * foldB;`)
       .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; tilt.x += sign(vMapUv.x - .5) * fd * foldA * .55; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
       .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
     // Hair is lit as one soft mass, with only a hint of each lock; the dark layer under the locks has no shine.
-    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.2, .8, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
+    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.15, .42, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
     // Each lock is a ribbon of many strands: they part toward the tips, and each has its own shade.
     if (round) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", `#include <color_fragment>
@@ -175,7 +175,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
     );
   };
   if (round) { m.defines = { ...m.defines, USE_UV: "", STRANDS: "15." }; m.alphaToCoverage = true; }
-  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}`;
+  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}${hair}`;
   return m;
 }
 
@@ -231,7 +231,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
   };
   const size = small ? "-1024" : "";
-  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex("face.webp"), iris = tex("eye.webp");
+  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex(`face${size}.webp`), mane = tex(`hair${size}.webp`), combed = tex("hair-relief.webp", false), iris = tex("eye.webp");
   face.wrapS = pores.wrapS = THREE.RepeatWrapping;
 
   // Displays: one plane each, dark until the deck has power.
@@ -289,6 +289,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
         if (m.morphTargetInfluences && !o.name.startsWith("body")) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
+        else if (o.name === "mane") m.material = drawnMaterial({ map: mane, normalMap: combed, normalScale: new THREE.Vector2(0.9, -0.9), side: THREE.DoubleSide }, { skin: true, hair: true, edge: 0.2 });
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
         else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.56, 0.54, 0.57), roughness: 0.48, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
         else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
@@ -414,7 +415,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
           const glad = q > SMILE_AT;
           if (glad !== smiling) { smiling = glad; smileFrom = smile; smileAt = t; if (glad) blinkAt = t + 40; }
           smile = Math.min(1, Math.max(0, smileFrom + ((smiling ? 1 : -1) * (t - smileAt)) / 1000 / SMILE_S)); // by the clock, so a slow device gets there too
-          if (smile > 0 && smile < 1) busy = true;
+          if (smile !== (smiling ? 1 : 0)) busy = true; // keep drawing until it has arrived, also where nothing else moves
           const since = (t - blinkAt) / 1000; if (since >= 0 && since < BLINK_S) busy = true;
           const blink = Math.max(lidAt(since), since > 1.6 ? life.blink * calm : 0); // no second blink on top of the smile's own
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }

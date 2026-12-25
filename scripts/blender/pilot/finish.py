@@ -192,21 +192,7 @@ def build_all():
     # a dark strip well behind the lips, so no daylight shows between them
     import sculpt; lk=sculpt.marks(H); c0,zl=(lk(13)+lk(14))/2,(lk(13)[2]+lk(14)[2])/2; xs=np.linspace(-.021,.021,9); tv=np.array([(x,c0[1]+.0125+14*x*x,z) for z in(zl-.0045,zl+.0055) for x in xs]); tf=[[c,c+1,c+10,c+9] for c in range(8)]; tuv=np.tile([[112/1024,1-960/1024]],(18,1)); tm=comic('teeth','head_tex.png',rough=.4)
     te=obj('teeth',tv,tf,tm,lambda q,f:np.array([tuv[i] for i in f])); mw=te.matrix_world.copy(); te.parent=ro; te.parent_type='BONE'; te.parent_bone='head'; upd(); te.matrix_world=mw; O['teeth']=te
-    # face shapes, from the CC0 expression units
-    ex=mh.expression_deltas(base.SPEC,['mouth-corner-puller','mouth-retraction','mouth-upward-retraction','eye-left-slit','eye-right-slit','eye-left-closure','eye-right-closure','eyebrows-left-up','eyebrows-right-up','nose-left-elevation','nose-right-elevation'])
-    hd=O['head']; ids=sorted(set(i for f in [f for f in hd_faces(H)] for i in f)); at={v:k for k,v in enumerate(ids)}
-    for v in hd.data.vertices:      # the root of the neck stays well inside the collar
-        k=min(1,max(0,(.622-v.co.z)/.030))*min(1,max(0,(v.co.y+.055)/.02)); v.co.x*=1-.24*k; v.co.y+=(-.015-v.co.y)*.24*k
-    hd.shape_key_add(name='Basis')
-    def key_(name,mix):
-        sk=hd.shape_key_add(name=name); sk.value=0
-        d=np.zeros((13380,3))
-        for n,x in mix.items():
-            i,dv=ex[n]; k=i<13380; d[i[k]]+=base.bl(dv[k])*x
-        if name=='smile': d=sculpt.calm(H)
-        for i,k in at.items(): sk.data[k].co=Vector(hd.data.vertices[k].co)+Vector(d[i])
-    key_('smile',{'mouth-corner-puller':.95,'mouth-retraction':.55,'eye-left-slit':.24,'eye-right-slit':.24,'eyebrows-left-up':.12,'eyebrows-right-up':.12})
-    key_('blinkL',{'eye-left-closure':1.}); key_('blinkR',{'eye-right-closure':1.})
+    import busthead; busthead.put(H,O)
     return H,O
 def hd_faces(H):
     Q=H['Q']; B,W=skel(H); 
