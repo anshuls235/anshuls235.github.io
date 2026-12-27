@@ -212,6 +212,14 @@ export async function loadSkyline(
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
+          // By day: the sky in its glass, paler at the foot and bluer up high, as on the
+          // detailed towers.
+          if (uDay > 0.0 && vSRoof < 0.5) {
+            vec3 dv = reflect(normalize(vAtmoPos - cameraPosition), normalize(vSN));
+            float dh = max(dv.y, 0.0) + 0.3 * vSY / 260.0;
+            vec3 dSky = textureCube(uSkyCube, normalize(vec3(dv.x, dh * 0.95 + 0.05, dv.z))).rgb;
+            totalEmissiveRadiance += dSky * vSGlass * vSGlass * 1.15 * smoothstep(-4.0, 26.0, vSY) * uDay;
+          }
           // Night: lit windows, one per bay and floor, fading to their average
           // with distance so the far city glows without sparkling.
           if (uNight > 0.01) {

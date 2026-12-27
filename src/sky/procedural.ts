@@ -80,6 +80,80 @@ export function cloudAtlasTexture() {
   return tex;
 }
 
+/**
+ * The day's clouds, in the same 2 x 2 layout: heaps of round billows, each lit
+ * as a ball (big ones first, smaller ones budding off their tops), standing on a
+ * flat base. Red is the light on them, alpha the cloud.
+ */
+export function dayCloudAtlasTexture() {
+  const S = 256;
+  const data = new Uint8Array(S * 2 * S * 2 * 4);
+  for (let q = 0; q < 4; q++) {
+    const rand = seeded(311 + q * 173);
+    const balls: [number, number, number][] = [];
+    const base = 0.7;
+    const wide = 3 + (q % 3);
+    for (let i = 0; i < wide; i++) {
+      const u = wide === 1 ? 0.5 : i / (wide - 1);
+      const hump = 1 - Math.abs(u - 0.42 - 0.16 * (q % 2)) * 1.3;
+      const r = 0.085 + 0.1 * Math.max(0, hump) + 0.02 * rand();
+      balls.push([0.24 + 0.52 * u, base - r * (0.62 + 0.5 * Math.max(0, hump)), r]);
+    }
+    for (let round = 0; round < 2; round++) {
+      const from = balls.length;
+      for (let i = 0; i < from; i++) {
+        const [x, y, r] = balls[i];
+        for (let k = 0; k < (round ? 3 : 8); k++) {
+          const a = -Math.PI * (0.02 + 0.96 * rand());
+          const rr = r * (0.3 + 0.24 * rand());
+          balls.push([x + Math.cos(a) * r * 0.86, y + Math.sin(a) * r * 0.86, rr]);
+        }
+      }
+    }
+    const ox = (q % 2) * S;
+    const oy = Math.floor(q / 2) * S;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const u = x / S;
+        const v = y / S;
+        let top = -1;
+        let light = 0;
+        let edge = -1;
+        for (const [bx, by, r] of balls) {
+          const dx = u - bx;
+          const dy = v - by;
+          const d2 = dx * dx + dy * dy;
+          const inside = (r - Math.sqrt(d2)) * S;
+          if (inside > edge) edge = inside;
+          if (d2 >= r * r) continue;
+          const z = Math.sqrt(r * r - d2);
+          if (z + r * 0.4 <= top) continue;
+          top = z + r * 0.4;
+          // A ball lit from above and a little to one side.
+          light = Math.max(0, (-dy * 0.8 - dx * 0.2 + z * 0.55) / r) * 0.6 + 0.5 * smooth(base, base - 0.36, v);
+        }
+        const foot = smooth(base + 0.012, base - 0.02, v);
+        const alpha = smooth(-0.5, 2.5, edge) * foot;
+        // The underside sinks into its own shade.
+        const under = smooth(base + 0.02, base - 0.26, v);
+        const i = ((oy + y) * S * 2 + ox + x) * 4;
+        data[i] = Math.round(255 * Math.min(1, (0.18 + 0.82 * light) * (0.42 + 0.58 * under)));
+        data[i + 1] = data[i + 2] = data[i];
+        data[i + 3] = Math.round(alpha * 255);
+      }
+    }
+  }
+  // Rows run top down, like a canvas; flipped so v goes up as in the other atlas.
+  const tex = new THREE.DataTexture(data, S * 2, S * 2);
+  tex.flipY = true;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function smooth(a: number, b: number, x: number) {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);

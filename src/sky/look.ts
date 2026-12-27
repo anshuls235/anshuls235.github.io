@@ -4,9 +4,10 @@
 // that reflects the sky with a sun glitter. All of it is shader work on a few
 // materials, so the city stays a handful of draw calls per tile.
 import * as THREE from "three";
+import { DAY_MIRROR_GLSL, DAY_SHADE_GLSL, PATCH_GLSL, dayUniforms, type DayUniforms } from "./day";
 import { BAYS, CELLS, RIPPLE, ROOMS, TEX, WINDOWS } from "./facade-paint";
 
-export interface Atmosphere {
+export interface Atmosphere extends DayUniforms {
   uSkyCube: { value: THREE.Texture | null };
   uFogDensity: { value: number };
   uFogFalloff: { value: number };
@@ -46,6 +47,7 @@ export interface Atmosphere {
 
 export function createAtmosphere(): Atmosphere {
   return {
+    ...dayUniforms(),
     uSkyCube: { value: null },
     uFogDensity: { value: 0.00018 },
     uFogFalloff: { value: 0.0016 },
@@ -181,14 +183,14 @@ export function withAtmosphere<T extends THREE.Material>(material: T, atmo: Atmo
         vAtmoPos = (modelMatrix * atmoW).xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${noEdge ? "#define NO_EDGE\n" : ""}varying vec3 vAtmoPos;\nuniform float uFill;\n${ATMOS_GLSL}\n${TOON_GLSL}`)
+      .replace("#include <common>", `#include <common>\n${noEdge ? "#define NO_EDGE\n" : ""}varying vec3 vAtmoPos;\nuniform float uFill;\n${ATMOS_GLSL}\n${TOON_GLSL}\n${DAY_SHADE_GLSL}`)
       .replace("#include <lights_physical_pars_fragment>", toonChunk("lights_physical_pars_fragment"))
       .replace("#include <lights_lambert_pars_fragment>", toonChunk("lights_lambert_pars_fragment"))
       .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )\n  iblIrradiance *= uFill;\n#endif")
-      .replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = applyAtmos(toonGrade(gl_FragColor.rgb), vAtmoPos);\n#include <tonemapping_fragment>");
+      .replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = applyAtmos(dayShade(toonGrade(gl_FragColor.rgb), vAtmoPos), vAtmoPos);\n#include <tonemapping_fragment>");
     extra?.(shader);
   };
-  material.customProgramCacheKey = () => `sky-atmo-toon-${key}`;
+  material.customProgramCacheKey = () => `sky-atmo-day-${key}`;
   return material;
 }
 
@@ -260,7 +262,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
   const facades = facadeTextures(facadeData);
   const rooms = roomTexture(roomData);
   const win = (i: number) => `vec4(${WINDOWS[i].map((v) => v.toFixed(3)).join(", ")})`;
-  return withAtmosphere(material, atmo, "buildings-v6", (shader) => {
+  return withAtmosphere(material, atmo, "buildings-v7", (shader) => {
     shader.uniforms.uNight = atmo.uNight;
     shader.uniforms.uFacade = { value: facades };
     shader.uniforms.uRooms = { value: rooms };
@@ -284,6 +286,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
         vWN = normalize(mat3(modelMatrix) * objectNormal);`,
       );
     shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", `${DAY_MIRROR_GLSL}\nvoid main() {`)
       .replace(
         "#include <common>",
         `#include <common>
@@ -297,6 +300,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
         float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         ${NIGHT_GLSL}
         ${ROOMS_GLSL}
+        vec3 gDay = vec3(0.0);
         float gGlass = 0.0;
         float gReflect = 0.0;
         vec3 gGlow = vec3(0.0);`,
@@ -321,7 +325,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float plinth = 1.0 - smoothstep(4.0, 4.4, y);
             float glassAmt = style > 3.5 ? 0.0 : mix(t.r, style == 0.0 || style == 2.0 ? 0.7 : 0.1, plinth);
             gGlass = glassAmt;
-            gReflect = (style < 0.5 ? 1.0 : style < 1.5 ? 0.15 : style < 2.5 ? 0.8 : 0.1) * (1.0 - uNight * 0.8) * (1.0 - 0.6 * uToon);
+            gReflect = (style < 0.5 ? 1.0 : style < 1.5 ? 0.15 : style < 2.5 ? 0.8 : 0.1) * (1.0 - uNight * 0.8) * (1.0 - 0.6 * uToon) * (1.0 - uDay);
             vec3 glass = style < 0.5 || (style > 1.5 && style < 2.5)
               ? mix(vec3(0.10, 0.15, 0.19), base * 0.4, 0.35)
               : vec3(0.05, 0.055, 0.06);
@@ -333,6 +337,9 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
             float sheen = (smoothstep(0.08 - sw, 0.08, sh) - smoothstep(0.2, 0.2 + sw, sh)) + 0.6 * (smoothstep(0.26 - sw, 0.26, sh) - smoothstep(0.3, 0.3 + sw, sh));
             paintGlass *= 1.0 + 0.55 * sheen * (1.0 - uNight);
             glass = mix(glass, paintGlass * (1.0 - uNight * 0.6), uToon);
+            // By day the panes are dark, clear glass and the light on them is what
+            // they mirror (below), not paint.
+            glass = mix(glass, mix(vec3(0.03, 0.055, 0.08), base * 0.3, 0.3), uDay);
             float detail = mix(mix(t.g, 0.85, plinth) * 1.15, mix(0.92 + 0.2 * t.g, 1.0, plinth), uToon * 0.6);
             diffuseColor.rgb = mix(base, glass, glassAmt) * detail;
             diffuseColor.rgb *= 0.88 + seed * 0.24;
@@ -390,6 +397,25 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               float under = step(1.0 - bal, fw.y) * sunlit + step(0.94, fw.y) * 0.4 * (1.0 - sunlit);
               float slabTop = step(fw.y, 0.05) * sunlit;
               diffuseColor.rgb *= (1.0 - under * 0.42 * wall3d * nearD) * (1.0 + slabTop * 0.3 * wall3d * nearD);
+            }
+            if (uDay > 0.0 && glassAmt > 0.02) {
+              bool mirror = style < 0.5 || (style > 1.5 && style < 2.5);
+              vec3 vd = normalize(vAtmoPos - cameraPosition);
+              // No two panes hang quite true, so each holds the sky a little differently.
+              vec2 pane = floor(fc / vec2(2.0, 1.0)) + floor(seed * 97.0);
+              vec3 pn = normalize(vWN + (tg * (dHash(pane) - 0.5) * 0.05 + vec3(0.0, dHash(pane + 41.0) - 0.5, 0.0) * 0.035) * nearD);
+              vec3 rd = reflect(vd, pn);
+              float face = 1.0 - max(-dot(vd, pn), 0.0);
+              float shine = mirror ? 0.6 + 0.4 * face * face * face : 0.16 + 0.5 * face * face * face;
+              vec3 tintG = uDayGlass[int(min(floor(fract(seed * 23.7) * 4.0), 3.0))];
+              vec3 m = dayMirror(rd, y / max(vInfo.y, 140.0), seed) * (mirror ? tintG : vec3(0.9, 0.95, 1.0));
+              // The sun caught in the glass: a hard flash that runs across the panes
+              // as you pass, inside a broad warm sheen.
+              float s = max(dot(rd, sd), 0.0);
+              m += uDaySun * (pow(s, 900.0) * 1.6 + pow(s, 60.0) * 0.14) * (mirror ? 1.0 : 0.6);
+              float bars = mix(1.0, 0.5 + 0.6 * smoothstep(0.3, 0.75, t.g), nearD);
+              // Streets are darker canyons: the lowest floors mirror less sky.
+              gDay = m * shine * glassAmt * bars * (1.0 - reveal * 0.45 * nearD) * mix(0.5, 1.0, smoothstep(0.0, 26.0, y)) * uDay;
             }
             if (uNight > 0.5) {
               bool office = style < 0.5 || (style > 1.5 && style < 2.5);
@@ -499,7 +525,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-        totalEmissiveRadiance += gGlow * uNight;`,
+        totalEmissiveRadiance += gGlow * uNight + gDay;`,
       );
   });
 }
@@ -549,6 +575,7 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       uniform float uCarpetOn;
       uniform vec3 uNHomeB;
       uniform vec3 uNOfficeA;
+      uniform float uDay;
       varying vec3 vWP;
       ${ATMOS_GLSL}
       // How much lit city stands at this spot of the map.
@@ -561,6 +588,7 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
         return (0.35 * smoothstep(0.15, 0.2, l) + 0.65 * smoothstep(0.26, 0.6, l)) * (1.0 - water);
       }
       vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+      ${PATCH_GLSL}
       vec3 ripple(vec2 uv) { return texture2D(uNormals, uv).xyz * 2.0 - 1.0; }
       void main() {
         vec2 p = vWP.xz;
@@ -583,9 +611,16 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
         float glint = pow(sunR, 220.0) * 6.0 * (1.0 - smoothstep(300.0, 3000.0, dist) * 0.7) + pow(sunR, 40.0) * 0.6;
         // Water reflects the sky but is never brighter than a mirror of it, and keeps
         // its own colour: at grazing angles real sea is a darker, bluer sky.
+        glint = mix(glint, pow(sunR, 260.0) * 5.0 * (1.0 - smoothstep(300.0, 3000.0, dist) * 0.6) + pow(sunR, 26.0) * 0.12, uDay);
         float refl = clamp(fres, 0.0, 1.0) * 0.72;
         vec3 body = uDeep * (0.45 + 0.35 * ndv) * (1.0 + uDusk * 2.4);
         vec3 col = mix(body, sky * mix(vec3(1.0), uDeep * 2.6 + 0.35, 0.45), refl) + uSunColor * glint * (1.0 - uNight * 0.85);
+        if (uDay > 0.0) {
+          // By day the sea has currents in it: deeper and paler water in long drifts.
+          vec2 cur = rot(p, 0.7);
+          float drift = dayPatch(vec2(cur.x / 210.0, cur.y / 620.0) + uTime * 0.004);
+          col *= 1.0 + (0.34 * smoothstep(0.35, 0.75, drift) - 0.1) * uDay;
+        }
         if (uNight > 0.5 && uCarpetOn > 0.5) {
           // The lit shore beyond lies on the water as soft, broken colour: looked up on
           // the real map, along the line of sight, so open sea stays dark.

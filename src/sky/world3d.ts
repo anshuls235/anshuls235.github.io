@@ -6,7 +6,7 @@
 //   Parliament House, Connaught Place, Jama Masjid, Red Fort, Humayun's Tomb, Spire Towers)
 // - Flowering Gulmohar/Jacaranda canopy in Bengaluru, instanced superyachts in Dubai, 1-draw-call clouds.
 import * as THREE from "three";
-import { boardingPassTexture, cloudAtlasTexture } from "./procedural";
+import { boardingPassTexture, cloudAtlasTexture, dayCloudAtlasTexture } from "./procedural";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { ATMOS_GLSL, captureSky, createAtmosphere, createBuildingMaterial, createWaterMaterial, withAtmosphere, type Atmosphere } from "./look";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -16,6 +16,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
+import { DAY_GROUND_GLSL, DAY_LOOK, dayAmount, dayGroundUniforms, patchSky, tuneDaySky } from "./day";
 import { thermalCore } from "./glider";
 import { launchPoint } from "./pilot";
 import type { City, CityId, CityLandmark } from "./citydata";
@@ -685,11 +686,24 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
       atmo,
       "base-ground",
       (shader) => {
-        Object.assign(shader.uniforms, carpet);
+        Object.assign(shader.uniforms, carpet, dayGroundUniforms(city.data.id, look.groundDay));
         shader.fragmentShader = shader.fragmentShader
+          .replace("void main() {", `${DAY_GROUND_GLSL}\nvoid main() {`)
           .replace(
             "#include <common>",
             "#include <common>\nuniform sampler2D uNightMap;\nuniform vec4 uNightRect;\nuniform float uCarpetOn;\nuniform float uNight;\nuniform vec3 uRoadMajor;\nuniform vec3 uRoadMinor;",
+          )
+          .replace(
+            "#include <map_fragment>",
+            `#include <map_fragment>
+            if (uDay > 0.0) {
+              // Past the streamed tiles the city map says where the streets are.
+              float town = 0.0;
+              vec2 dUv = (vAtmoPos.xz - uNightRect.xy) / uNightRect.zw;
+              if (uCarpetOn > 0.5 && dUv.x > 0.0 && dUv.y > 0.0 && dUv.x < 1.0 && dUv.y < 1.0)
+                town = smoothstep(0.13, 0.24, dot(textureLod(uNightMap, dUv, 3.0).rgb, vec3(0.3333)));
+              diffuseColor.rgb = mix(diffuseColor.rgb, dayGround(diffuseColor.rgb, vAtmoPos.xz, town, length(cameraPosition - vAtmoPos)), uDay);
+            }`,
           )
           .replace(
             "#include <emissivemap_fragment>",
@@ -769,6 +783,12 @@ function createBaseGround(city: City, night: boolean, atmo: Atmosphere, tileMask
       }),
       atmo,
       "surround-ground",
+      (shader) => {
+        Object.assign(shader.uniforms, dayGroundUniforms(city.data.id, look.groundDay));
+        shader.fragmentShader = shader.fragmentShader
+          .replace("void main() {", `${DAY_GROUND_GLSL}\nvoid main() {`)
+          .replace("#include <map_fragment>", "#include <map_fragment>\nif (uDay > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, dayGround(diffuseColor.rgb, vAtmoPos.xz, 0.0, 9000.0), uDay);");
+      },
     ),
   );
   const far = 16000;
@@ -960,6 +980,7 @@ function createTreePrototypes(cityId: CityId, atmo: Atmosphere) {
 
 /** Single-draw-call cumulus clouds capping thermals (replaces 80 individual Sprites with 1 Points!). */
 let cloudAtlas: Promise<THREE.Texture> | null = null;
+let dayClouds: THREE.Texture | null = null;
 /**
  * Four cumulus in a 2×2 atlas, painted procedurally on first use: alpha is
  * the cloud, the grey is how lit each part is.
@@ -1010,7 +1031,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   geo.setAttribute("meta", new THREE.BufferAttribute(meta, 3));
   geo.setIndex(index);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 40000);
-  const uniforms = { ...atmo, uAtlas: { value: atlas }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 }, uCityGlow: { value: new THREE.Vector3(...NIGHT_SKY[city.data.id].rim) }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: new THREE.Vector2(hx * 2 + 9000, hz * 2 + 9000) } };
+  const uniforms = { ...atmo, uAtlas: { value: atlas }, uDayAtlas: { value: (dayClouds ??= dayCloudAtlasTexture()) }, uDayCloud: { value: new THREE.Vector3(...DAY_LOOK[city.data.id].cloud) }, uLight: { value: new THREE.Color(1, 0.93, 0.84) }, uShade: { value: new THREE.Color(0.42, 0.47, 0.58) }, uCover: { value: 0.47 }, uGrey: { value: 0 }, uCityGlow: { value: new THREE.Vector3(...NIGHT_SKY[city.data.id].rim) }, uDrift: { value: new THREE.Vector2() }, uSpan: { value: new THREE.Vector2(hx * 2 + 9000, hz * 2 + 9000) } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -1021,6 +1042,8 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       attribute vec3 meta;
       uniform float uCover;
       uniform float uGrey;
+      uniform float uDay;
+      uniform vec3 uDayCloud;
       uniform vec2 uDrift;
       uniform vec2 uSpan;
       varying vec2 vUv;
@@ -1033,8 +1056,10 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         if (meta.z >= 0.0) at.xz = mod(at.xz + uDrift + uSpan * 0.5, uSpan) - uSpan * 0.5;
         vec4 mv = viewMatrix * modelMatrix * vec4(at, 1.0);
         // Clouds beyond today's cover shrink away; under a grey sky they spread out.
-        float out_ = meta.z < 0.0 ? 1.0 : 1.0 - smoothstep(uCover - 0.05, uCover, meta.z);
-        float size = meta.x * out_ * (1.0 + 0.5 * uGrey);
+        // By day each city has its own: big sails over Bengaluru, a few thin ones over Delhi.
+        float cover = uCover + uDayCloud.z * uDay * (1.0 - uGrey);
+        float out_ = meta.z < 0.0 ? 1.0 : 1.0 - smoothstep(cover - 0.05, cover, meta.z);
+        float size = meta.x * out_ * (1.0 + 0.5 * uGrey) * mix(1.0, uDayCloud.x, uDay * step(0.0, meta.z));
         mv.xy += corner * size * 0.6;
         float v = meta.y;
         vec2 cell = vec2(mod(v, 2.0), 1.0 - floor(v / 2.0));
@@ -1049,6 +1074,9 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D uAtlas;
+      uniform sampler2D uDayAtlas;
+      uniform float uDay;
+      uniform vec3 uDayCloud;
       uniform vec3 uLight;
       uniform vec3 uShade;
       uniform float uNight;
@@ -1064,12 +1092,15 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
       ATMOS
       void main() {
         vec4 t = texture2D(uAtlas, vUv);
+        if (uDay > 0.0) t = mix(t, texture2D(uDayAtlas, vUv), uDay);
         float a = t.a * vFade;
         if (a < 0.01) discard;
         vec3 rd = normalize(vWP - cameraPosition);
         float toward = pow(max(dot(rd, uSunDir), 0.0), 4.0);
         float light = t.r;
         vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light) * (0.65 + 0.55 * vCrown));
+        // By day, clean white billows on blue-grey bases, brightest beside the sun.
+        lit = mix(lit, mix(vec3(0.44, 0.54, 0.72), uLight * (0.98 + toward * 0.8), smoothstep(0.12, 0.62, light)), uDay);
         // At night: moonlit tops, and bases lit orange by the city below.
         // Dark shapes against the glow, their bellies faintly lit by the city's light.
         vec3 nightLit = mix(uCityGlow * 0.32, vec3(0.035, 0.042, 0.07), smoothstep(0.35, 0.8, vCrown)) * (0.55 + 0.45 * light);
@@ -1079,7 +1110,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         lit = mix(lit, mix(uShade, uLight, 0.55 + 0.25 * light) * 0.95, uGrey * 0.7);
         lit = mix(lit * 1.6, nightLit, uNight);
         vec3 col = applyAtmos(lit, vWP);
-        gl_FragColor = vec4(col, a * mix(0.92, 0.78, uNight));
+        gl_FragColor = vec4(col, a * mix(0.92, 0.78, uNight) * mix(1.0, uDayCloud.y, uDay * (1.0 - uGrey)));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1091,18 +1122,20 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
   const tmp = new THREE.Color();
   return {
     mesh,
+    drifted: uniforms.uDrift.value,
     /** Carries the cloud deck downwind (a little faster than life, so it reads). */
     drift(dt: number) {
       uniforms.uDrift.value.x = (uniforms.uDrift.value.x + city.breeze.x * dt * 2) % uniforms.uSpan.value.x;
       uniforms.uDrift.value.y = (uniforms.uDrift.value.y + city.breeze.z * dt * 2) % uniforms.uSpan.value.y;
     },
     /** cover 0…1, low: sun near the horizon 0…1. */
-    setSky(cover: number, low: number, isNight: boolean) {
+    setSky(cover: number, low: number, isNight: boolean, day: number) {
       uniforms.uCover.value = 0.35 + 0.66 * cover;
       uniforms.uGrey.value = isNight ? 0 : Math.pow(cover, 1.6);
       // At sunrise and sunset the clouds take the low light: gold above, rose-grey below.
       uniforms.uLight.value.setRGB(1, 0.93, 0.84).lerp(tmp.setRGB(1, 0.62, 0.38), low * 0.9);
       uniforms.uShade.value.setRGB(0.42, 0.47, 0.58).lerp(tmp.setRGB(0.52, 0.38, 0.42), low * 0.7);
+      uniforms.uLight.value.lerp(tmp.setRGB(1, 0.97, 0.92 - 0.12 * low), day * (1 - uniforms.uGrey.value));
     },
     dispose() {
       geo.dispose();
@@ -1369,10 +1402,12 @@ export async function buildWorld(
     u.mieCoefficient.value = look.mie * (1 + 1.5 * st.cloud);
     u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(dir);
+    tuneDaySky(sky.material, DAY_LOOK[id], dayAmount(st.elev, st.night), st.cloud, st.haze, 1 - THREE.MathUtils.smoothstep(st.elev, 3, 32));
   };
   const makeSky = (scale: number, st: SkyState, dir: THREE.Vector3) => {
     const sky = new Sky();
     sky.scale.setScalar(scale);
+    patchSky(sky.material, DAY_LOOK[id]);
     tuneSky(sky, st, dir);
     return sky;
   };
@@ -1406,7 +1441,11 @@ export async function buildWorld(
       });
       scene.add(sky.group);
     }
-    if (skyMesh) scene.add(skyMesh);
+    if (skyMesh) {
+      // The sun's disc would fill a whole texel here; glass and water add their own flash of it.
+      skyMesh.material.uniforms.uDayDisc.value = 0;
+      scene.add(skyMesh);
+    }
     ground.setHex(isNight ? 0x1a1410 : look.groundDay).multiplyScalar(isNight ? 1 : 0.55);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(20000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ground }));
     floor.position.y = -40;
@@ -1594,6 +1633,7 @@ export async function buildWorld(
 
   const tint = new THREE.Color();
   const warm = new THREE.Color();
+  const shadeTint = new THREE.Color();
   function applyTheme(st: SkyState) {
     skyNow = st;
     const isNight = st.night;
@@ -1637,15 +1677,30 @@ export async function buildWorld(
     const strength = isNight ? 0.35 : 6.5 * (0.4 + 0.6 * THREE.MathUtils.smoothstep(st.elev, 1, 20)) * (1 - 0.62 * grey) * (1 - 0.25 * st.rain);
     if (isNight) atmo.uSunGlow.value.set(0x000000);
     else atmo.uSunGlow.value.setHex(0xffc890).lerp(warm.setHex(0xff7a3c), low).multiplyScalar(1 - 0.8 * grey);
-    atmo.uFogDensity.value = look.fog * (isNight ? NIGHT_HAZE[id] : 1) * st.haze * (1 + 0.7 * st.cloud * st.cloud) * (1 + 1.2 * st.rain);
+    const day = dayAmount(st.elev, isNight);
+    const dl = DAY_LOOK[id];
+    atmo.uDay.value = day;
+    atmo.uDayShade.value = dl.shade * (1 - grey) * (st.cloud > 0.02 ? 1 : 0);
+    dl.glass.forEach((c, i) => atmo.uDayGlass.value[i].setRGB(...c));
+    if (day > 0) {
+      // By day the sun is near white and the shade is filled by the blue of the sky.
+      tint.lerp(warm.setHex(dl.sun).lerp(shadeTint.setHex(0xffb877), low * 0.85).lerp(shadeTint.setHex(0xdde3ea), grey * 0.7), day);
+    }
+    atmo.uFogDensity.value = (1 + (dl.haze * (1 + 0.3 * low) - 1) * day) * look.fog * (isNight ? NIGHT_HAZE[id] : 1) * st.haze * (1 + 0.7 * st.cloud * st.cloud) * (1 + 1.2 * st.rain);
     atmo.uFill.value = isNight ? 0.55 : 0.26 + 0.34 * grey + 0.06 * low;
     sun.color.copy(isNight ? warm.setHex(0x8ea4ff) : tint);
-    sun.intensity = strength;
+    sun.intensity = strength * (1 + 0.08 * day);
+    atmo.uDaySun.value.copy(tint).multiplyScalar(6.5 * (1 - 0.85 * grey));
     sunHdr.copy(sun.color).multiplyScalar(isNight ? 0.2 : strength);
     hemi.color.setHex(isNight ? 0x3a4a80 : 0x9fc0e8);
     if (!isNight) hemi.color.lerp(warm.setHex(0xf0b48c), low * 0.45).lerp(warm.setHex(0xc9ced6), grey * 0.8);
     hemi.groundColor.setHex(isNight ? 0x3a2414 : 0x6b5a44);
     hemi.intensity = isNight ? 0.35 : 0.35 + 0.45 * grey;
+    if (day > 0) {
+      hemi.color.lerp(warm.setHex(dl.sky).lerp(shadeTint.setHex(0xc9ced6), grey * 0.8), day);
+      hemi.groundColor.lerp(warm.setHex(dl.bounce), day);
+      hemi.intensity += 1.5 * day * (1 - 0.8 * grey);
+    }
     if (isNight) {
       // Trees, streets, bridges and landmarks stand in the same light as the buildings (NIGHT_GLSL).
       hemi.color.copy(atmo.uNSky.value).multiplyScalar(Math.PI);
@@ -1657,9 +1712,9 @@ export async function buildWorld(
     // Under cloud the shadows go soft.
     const shadow = sun.shadow as THREE.LightShadow & { intensity?: number };
     if ("intensity" in shadow) shadow.intensity = 1 - 0.65 * grey;
-    clouds.setSky(st.cloud, low, isNight);
+    clouds.setSky(st.cloud, low, isNight, day);
     rain.setAmount(st.rain);
-    (waterMat.uniforms.uDeep.value as THREE.Color).setHex(isNight ? look.waterNight : look.water);
+    (waterMat.uniforms.uDeep.value as THREE.Color).setHex(isNight ? look.waterNight : look.water).lerp(warm.setHex(dl.water), day);
     for (const t of activeTiles.values()) {
       if (t.groundMat) {
         t.groundMat.color.setHex(isNight ? NIGHT_GROUND : 0xffffff);
@@ -1748,8 +1803,10 @@ export async function buildWorld(
   const groundKey = "ground-tile";
   const groundDetail = (shader: THREE.WebGLProgramParametersWithUniforms) => {
     // Fine grain in world space, so the ground holds up when the plane skims low.
+    Object.assign(shader.uniforms, dayGroundUniforms(id, look.groundDay));
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nfloat gHash(vec2 p){return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743);}")
+      .replace("void main() {", `${DAY_GROUND_GLSL}\nvoid main() {`)
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
@@ -1757,6 +1814,16 @@ export async function buildWorld(
           vec2 q = vAtmoPos.xz;
           float n = gHash(floor(q * 0.8)) * 0.5 + gHash(floor(q * 0.21)) * 0.5;
           float near = 1.0 - smoothstep(200.0, 900.0, length(cameraPosition - vAtmoPos));
+          if (uDay > 0.0) {
+            #ifdef USE_EMISSIVEMAP
+              // The tile's street map, blurred to about a block: how built-up it is here.
+              float lod = log2(float(textureSize(emissiveMap, 0).x)) - 3.6;
+              float town = smoothstep(0.0015, 0.011, dot(textureLod(emissiveMap, vEmissiveMapUv, lod).rgb, vec3(0.3333)));
+            #else
+              float town = 0.0;
+            #endif
+            diffuseColor.rgb = mix(diffuseColor.rgb, dayGround(diffuseColor.rgb, q, town, length(cameraPosition - vAtmoPos)), uDay);
+          }
           diffuseColor.rgb *= 1.0 + (n - 0.5) * 0.14 * near;
         }`,
       );
@@ -2118,6 +2185,7 @@ export async function buildWorld(
       traffic?.update(dt, cam.position.x, cam.position.y, cam.position.z);
       boats?.update(dt, cam.position.x, cam.position.z);
       clouds.drift(dt);
+      atmo.uDayDrift.value.copy(clouds.drifted);
       if (night) {
         // Even on phones the city needs a single-sample target: the canvas used
         // for direct daylight rendering has MSAA. Only the final quad touches it.
