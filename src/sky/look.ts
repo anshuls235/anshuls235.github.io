@@ -398,6 +398,18 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               float slabTop = step(fw.y, 0.05) * sunlit;
               diffuseColor.rgb *= (1.0 - under * 0.42 * wall3d * nearD) * (1.0 + slabTop * 0.3 * wall3d * nearD);
             }
+            if (uDay > 0.0 && style < 3.5) {
+              // From a way off single windows melt into a flat wall, so tall buildings keep
+              // a larger order: stacks of bays standing a little forward, a line every few floors.
+              float tallD = smoothstep(24.0, 50.0, vInfo.y) * (1.0 - plinth) * (1.0 - 0.6 * glassAmt) * uDay;
+              vec2 g4 = fc / vec2(4.0, 5.0) + seed * 7.0;
+              vec2 gw = max(fwidth(g4), vec2(1e-4));
+              float stack = (smoothstep(0.0, gw.x + 0.02, abs(fract(g4.x) - 0.5) - 0.22) - 0.5) * (1.0 - smoothstep(0.25, 0.6, gw.x));
+              float belt = (1.0 - smoothstep(0.05, 0.05 + gw.y, fract(g4.y))) * (1.0 - smoothstep(0.2, 0.5, gw.y));
+              diffuseColor.rgb *= 1.0 + tallD * (0.2 * stack - 0.22 * belt);
+              // Walls turned from the sun stand in the blue light of the open sky.
+              gDay = diffuseColor.rgb * vec3(0.3, 0.42, 0.62) * (1.0 - smoothstep(0.0, 0.15, ndl)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, y)) * uDay;
+            }
             if (uDay > 0.0 && glassAmt > 0.02) {
               bool mirror = style < 0.5 || (style > 1.5 && style < 2.5);
               vec3 vd = normalize(vAtmoPos - cameraPosition);
@@ -415,7 +427,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               m += uDaySun * (pow(s, 900.0) * 1.6 + pow(s, 60.0) * 0.14) * (mirror ? 1.0 : 0.6);
               float bars = mix(1.0, 0.5 + 0.6 * smoothstep(0.3, 0.75, t.g), nearD);
               // Streets are darker canyons: the lowest floors mirror less sky.
-              gDay = m * shine * glassAmt * bars * (1.0 - reveal * 0.45 * nearD) * mix(0.5, 1.0, smoothstep(0.0, 26.0, y)) * uDay;
+              gDay += m * shine * glassAmt * bars * (1.0 - reveal * 0.45 * nearD) * mix(0.5, 1.0, smoothstep(0.0, 26.0, y)) * uDay;
             }
             if (uNight > 0.5) {
               bool office = style < 0.5 || (style > 1.5 && style < 2.5);
