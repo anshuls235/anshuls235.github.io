@@ -88,6 +88,9 @@ export function cloudAtlasTexture() {
 export function dayCloudAtlasTexture() {
   const S = 256;
   const data = new Uint8Array(S * 2 * S * 2 * 4);
+  const weight = new Float64Array(S * S);
+  const light = new Float64Array(S * S);
+  const edge = new Float32Array(S * S);
   for (let q = 0; q < 4; q++) {
     const rand = seeded(311 + q * 173);
     const balls: [number, number, number][] = [];
@@ -97,7 +100,9 @@ export function dayCloudAtlasTexture() {
       const u = wide === 1 ? 0.5 : i / (wide - 1);
       const hump = 1 - Math.abs(u - 0.42 - 0.16 * (q % 2)) * 1.3;
       const r = 0.085 + 0.1 * Math.max(0, hump) + 0.02 * rand();
-      balls.push([0.24 + 0.52 * u, base - r * (0.62 + 0.5 * Math.max(0, hump)), r]);
+      // Every billow in the bottom row sits low enough for the base to cut it flat.
+      balls.push([0.24 + 0.52 * u, base - r * 0.3, r]);
+      if (hump > 0.45) balls.push([0.24 + 0.52 * u + (rand() - 0.5) * 0.06, base - r * (0.95 + 0.4 * hump), r * 0.86]);
     }
     for (let round = 0; round < 2; round++) {
       const from = balls.length;
@@ -112,34 +117,45 @@ export function dayCloudAtlasTexture() {
     }
     const ox = (q % 2) * S;
     const oy = Math.floor(q / 2) * S;
-    for (let y = 0; y < S; y++) {
-      for (let x = 0; x < S; x++) {
-        const u = x / S;
-        const v = y / S;
-        let top = -1;
-        let light = 0;
-        let edge = -1;
-        for (const [bx, by, r] of balls) {
-          const dx = u - bx;
-          const dy = v - by;
+    // Ball by ball, each over its own few pixels. Where they meet, the nearer one
+    // wins softly, so billows run into each other instead of showing a seam.
+    weight.fill(0);
+    light.fill(0);
+    edge.fill(-9);
+    for (const [bx, by, r] of balls) {
+      const x0 = Math.max(0, Math.floor((bx - r) * S) - 1);
+      const x1 = Math.min(S - 1, Math.ceil((bx + r) * S) + 1);
+      const y0 = Math.max(0, Math.floor((by - r) * S) - 1);
+      const y1 = Math.min(S - 1, Math.ceil((by + r) * S) + 1);
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const dx = x / S - bx;
+          const dy = y / S - by;
           const d2 = dx * dx + dy * dy;
+          const o = y * S + x;
           const inside = (r - Math.sqrt(d2)) * S;
-          if (inside > edge) edge = inside;
+          if (inside > edge[o]) edge[o] = inside;
           if (d2 >= r * r) continue;
           const z = Math.sqrt(r * r - d2);
-          if (z + r * 0.4 <= top) continue;
-          top = z + r * 0.4;
-          // A ball lit from above and a little to one side.
-          light = Math.max(0, (-dy * 0.8 - dx * 0.2 + z * 0.55) / r) * 0.6 + 0.5 * smooth(base, base - 0.36, v);
+          const w = Math.exp((z + r * 0.35) * 55);
+          weight[o] += w;
+          // Lit from above and a little to one side.
+          light[o] += w * Math.max(0, (-dy * 0.8 - dx * 0.2 + z * 0.55) / r);
         }
-        const foot = smooth(base + 0.012, base - 0.02, v);
-        const alpha = smooth(-0.5, 2.5, edge) * foot;
-        // The underside sinks into its own shade.
-        const under = smooth(base + 0.02, base - 0.26, v);
+      }
+    }
+    for (let y = 0; y < S; y++) {
+      const v = y / S;
+      const foot = smooth(base + 0.012, base - 0.02, v);
+      // The underside sinks into its own shade.
+      const under = 0.55 + 0.45 * smooth(base + 0.02, base - 0.2, v);
+      const high = 0.5 * smooth(base, base - 0.34, v);
+      for (let x = 0; x < S; x++) {
+        const o = y * S + x;
         const i = ((oy + y) * S * 2 + ox + x) * 4;
-        data[i] = Math.round(255 * Math.min(1, (0.18 + 0.82 * light) * (0.42 + 0.58 * under)));
-        data[i + 1] = data[i + 2] = data[i];
-        data[i + 3] = Math.round(alpha * 255);
+        const l = weight[o] > 0 ? light[o] / weight[o] : 0.5;
+        data[i] = data[i + 1] = data[i + 2] = Math.round(255 * Math.min(1, (0.26 + 0.5 * l + high) * under));
+        data[i + 3] = Math.round(255 * smooth(-0.5, 2.5, edge[o]) * foot);
       }
     }
   }
