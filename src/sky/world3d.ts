@@ -1100,7 +1100,7 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture) {
         float light = t.r;
         vec3 lit = mix(uShade, uLight * (1.3 + toward * 1.8), smoothstep(0.0, 0.85, light) * (0.65 + 0.55 * vCrown));
         // By day, clean white billows on blue-grey bases, brightest beside the sun.
-        lit = mix(lit, mix(vec3(0.44, 0.54, 0.72), uLight * (0.98 + toward * 0.8), smoothstep(0.12, 0.62, light)), uDay);
+        lit = mix(lit, mix(vec3(0.5, 0.6, 0.78), uLight * (1.9 + toward * 0.8), smoothstep(0.12, 0.8, light)), uDay);
         // At night: moonlit tops, and bases lit orange by the city below.
         // Dark shapes against the glow, their bellies faintly lit by the city's light.
         vec3 nightLit = mix(uCityGlow * 0.32, vec3(0.035, 0.042, 0.07), smoothstep(0.35, 0.8, vCrown)) * (0.55 + 0.45 * light);
