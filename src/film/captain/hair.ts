@@ -54,11 +54,15 @@ const VERTEX = /* glsl */ `
       if (own.z > 1.5) { each = min(each, 1.6); if (c > 0) each = 0.; }
     #endif
     #ifdef ON_SKIN
-      float fade = own.z > .5 ? 1. : mix(.30, 1., smoothstep(1500., 6000., px));
+      float fade = own.z > .5 ? 1. : mix(.50, 1., smoothstep(1500., 6000., px));
     #else
       float fade = 1.;
     #endif
-    float thick = uThick * each * (1. - .72 * position.x * position.x) * (.75 + .5 * h1(id + .1)), r = thick * px, drawn = max(r, .62); vFade = min(1., r / drawn) * fade; vU = position.y; vWho = h1(id + .45);
+    float thick = uThick * each * (1. - .72 * position.x * position.x) * (.75 + .5 * h1(id + .1)), r = thick * px, drawn = max(r, .62); vFade = min(1., r / drawn) * fade;
+    #ifndef ON_SKIN
+      vFade = max(vFade, .5);
+    #endif
+    vU = position.y; vWho = h1(id + .45);
     clip.xy += vec2(-dir.y, dir.x) / wide * position.y * drawn * 2. / uTall * clip.w; gl_Position = clip;
     vSun = sunSeen(vRoom + vOut * .006, vOut).y;
   }`;
@@ -73,7 +77,7 @@ const FRAGMENT = /* glsl */ `
   // One light on one hair: a bright line off the surface, a broader brown one that went in and came back, and light passing through.
   vec3 strand(vec3 t, vec3 v, vec3 l, vec3 colour, float seed, vec3 n){
     float tl = dot(t, l), tv = dot(t, v), th = (asin(clamp(tl, -1., 1.)) + asin(clamp(tv, -1., 1.))) * .5, cl = sqrt(max(0., 1. - tl * tl)); vec3 lp = normalize(l - t * tl + 1e-4), vp = normalize(v - t * tv + 1e-4); float phi = dot(lp, vp), half_ = sqrt(max(0., .5 + .5 * phi));
-    float jit = (seed - .5) * .06; vec3 o = vec3(.026) * lobe(th, -.055 + jit, .14) * half_ + colour * 4. * lobe(th, .085 + jit, .21) * (.35 + .65 * half_) * .30;
+    float jit = (seed - .5) * .06; vec3 o = vec3(.022, .0185, .0155) * lobe(th, -.055 + jit, .14) * half_ + colour * 4. * lobe(th, .085 + jit, .21) * (.35 + .65 * half_) * .30;
     o += pow(colour * 9., vec3(1.15)) * .42 * pow(max(0., -phi), 3.) * lobe(th, .03, .20);
     return (o * smoothstep(-.35, .35, dot(n, l)) + colour * .30 * clamp((dot(n, l) + .45) / 1.45, 0., 1.)) * cl; }
   void main(){
@@ -97,7 +101,7 @@ const FRAGMENT = /* glsl */ `
     vec3 c = strand(t, v, l, colour, seed, n) * uLampC * (2.2 / (far * far)) * ao * 1.25;
     c += strand(t, v, SUN_AT, colour, seed, n) * uSunC * uPower * vSun * ao * 1.5;
     c += strand(t, v, RIM_D, colour, seed, n) * uRimC * ao * 1.1;
-    vec3 r = reflect(-v, normalize(n)); c += (colour * .32 * roomLight(n) + .0045 * roomLight(r) * (.4 + .6 * abs(dot(t, normalize(vec3(.8, .2, .5)))))) * ao;
+    vec3 r = reflect(-v, normalize(n)); c += (colour * .32 * roomLight(n) + vec3(.0034, .0030, .0026) * roomLight(r) * (.4 + .6 * abs(dot(t, normalize(vec3(.8, .2, .5)))))) * ao;
     gl_FragColor = vec4(c + cabinAir(), a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -140,7 +144,7 @@ export function buildHair(pack: Pack, skin: Skin, light: CaptainLight, bone: THR
   for (const m of made) m.mesh.onBeforeRender = (renderer, _s, camera) => {
     const to = renderer.getRenderTarget(); tall.value = to ? to.height : renderer.getDrawingBufferSize(size).y;
     const mm = (m.mesh.matrixWorld.getMaxScaleOnAxis() * camera.projectionMatrix.elements[5] * tall.value * 0.5) / Math.max(1e-4, m.mesh.getWorldPosition(p).distanceTo(camera.getWorldPosition(q))) / 1000; // pixels in a millimetre of him
-    if (m.fuller) m.each.value = Math.min(9, Math.max(1, (m.mesh.name === "hair" ? 0.55 : 0.36) / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
+    if (m.fuller) m.each.value = Math.min(9, Math.max(1, (m.mesh.name === "hair" ? 0.7 : 0.36) / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
     m.g.instanceCount = m.n * (m.fuller ? Math.min(m.most, Math.max(1, Math.round(REAL / m.each.value))) : 1);
     (m.mesh.material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   };

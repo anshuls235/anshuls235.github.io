@@ -30,7 +30,6 @@ const SCREENS = [-0.79, -0.545, -0.165, 0.165, 0.545, 0.79];
 /** The captain's hips, at the controls and with the chair run back. */
 const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = -0.03, SEAT_BACK = -0.52, SEAT_IN = 0.06;
 /** How far the folds of his smile show, 0 to 1. */
-const creases = { value: 0 };
 
 const air = deckLight();
 /* A still surface: its baked look, plus the bright windshield mirrored in it. No
@@ -124,51 +123,20 @@ function cabinProbe() {
   return new THREE.LightProbe(new THREE.SphericalHarmonics3().set([c.clone(), y.clone(), x.clone(), z.clone().negate(), yz.clone().negate(), xy.clone(), mix(z2, -0.5, x2, k), xz.clone().negate(), mix(z2, k, x2, 0.5)]), 0);
 }
 
-/* The captain and his chair: ordinary lit surfaces, with the low sun catching their
-   edges. Skin also lets a little light through, redder where it turns away. */
-type Look = { self?: number; rim?: number; edge?: number; round?: number; cloth?: boolean; skin?: boolean; hair?: boolean };
-function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, round = 0, cloth = false, skin = false, hair = false }: Look = {}) {
+/* His clothes, his hands and his chair: ordinary lit surfaces, with the low sun
+   catching their edges. His head has its own materials, in captain/. */
+type Look = { self?: number; rim?: number; edge?: number; cloth?: boolean };
+function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0, rim = 0.05, edge = 0.8, cloth = false }: Look = {}) {
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
     inCabin(s, air);
-    if (skin) s.uniforms.uCrease = creases;
     // His clothes: x and y of the fold in red and green, the shade inside it in blue.
     if (cloth) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
       .replace("#include <normal_fragment_maps>", "vec2 tilt = (fold.xy * 2. - 1.) * normalScale; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));");
     // Low sun from behind leaves white sparks on lids, lips and hair tips seen edge on; `edge` draws that light instead.
     if (!cloth) s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", THREE.ShaderChunk.lights_physical_pars_fragment.replace("vec3 irradiance = dotNL * directLight.color;", "vec3 irradiance = dotNL * directLight.color;\n irradiance *= smoothstep(.05, .4, dot(geometryNormal, geometryViewDir));"));
-    // His skin: relief in red and green, how matt it is in blue.
-    if (skin) s.fragmentShader = s.fragmentShader
-      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularF90 = .3; { float hairy = smoothstep(.05, .16, dot(diffuseColor.rgb, vec3(.33))); material.specularColor *= hairy; material.specularF90 *= hairy; }")
-      .replace("#include <roughnessmap_fragment>", "vec3 pore = texture2D(normalMap, vNormalMapUv).xyz; float roughnessFactor = pore.b;")
-      .replace("#include <map_fragment>", `#include <map_fragment>
-        // The folds of a smile, from nose to mouth and under the eyes, drawn in his own skin's coordinates.
-        float fx = abs(vMapUv.x - .5), fc = .070 + .045 * smoothstep(.53, .71, vMapUv.y), fd = (fx - fc) / .0125;
-        float foldA = exp(-fd * fd) * smoothstep(.520, .560, vMapUv.y) * smoothstep(.735, .690, vMapUv.y) * ${hair ? "0." : "uCrease"};
-        float ue = (vMapUv.y - (.4475 - .010 * pow((fx - .080) / .032, 2.))) / .0036, foldB = exp(-ue * ue) * smoothstep(.040, .055, fx) * smoothstep(.122, .105, fx) * ${hair ? "0." : "uCrease"};
-        diffuseColor.rgb *= 1. - vec3(.20, .30, .32) * foldA - vec3(.10, .16, .17) * foldB;`)
-      .replace("#include <normal_fragment_maps>", "vec2 tilt = (pore.xy * 2. - 1.) * normalScale; tilt.x += sign(vMapUv.x - .5) * fd * foldA * .55; normal = normalize(tbn * vec3(tilt, sqrt(max(.05, 1. - dot(tilt, tilt)))));")
-      .replace("vec3 irradiance = dotNL * directLight.color;", "vec3 through = vec3(.34, .15, .09); vec3 irradiance = saturate((vec3(dot(geometryNormal, directLight.direction)) + through) / ((1. + through) * (1. + through))) * directLight.color;");
-    // Hair is lit as one soft mass, with only a hint of each lock; the dark layer under the locks has no shine.
-    if (round) s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(1., roughness, smoothstep(.0010, .0030, vColor.g));").replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n material.specularColor *= mix(.15, .42, smoothstep(.003, .016, vColor.g)) * smoothstep(.0010, .0030, vColor.g) * smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4)); material.specularF90 *= smoothstep(.75, 1.05, vColor.b / max(vColor.g, 1e-4));");
-    // Each lock is a ribbon of many strands: they part toward the tips, and each has its own shade.
-    if (round) s.fragmentShader = s.fragmentShader
-      .replace("#include <color_fragment>", `#include <color_fragment>
-        float strand = 0., far = 1.;
-        if (vUv.x > .005) {
-          float slot = floor(vUv.x * 64.), across = fract(vUv.x * 64.), along = vUv.y, wide = STRANDS * across + sin(along * 6. + slot) * .3, id = floor(wide), px = fwidth(vUv.x) * 64. * STRANDS;
-          float r1 = fract(sin(id * 12.99 + slot * 78.23) * 43758.55), r2 = fract(sin(id * 39.35 + slot * 11.13) * 24634.63); strand = fract(wide) - .5;
-          float tip = (.60 + .40 * r1) * (1. - .30 * pow(abs(across * 2. - 1.), 3.)), w = .66 * (1. - smoothstep(tip - .40, tip, along)) * smoothstep(-.02, .02 + .10 * r2, along);
-          far = smoothstep(.5, 1.5, px);
-          diffuseColor.a = mix(clamp((w - abs(strand)) / max(px, .04) + .5, 0., 1.), min(1., 2. * w), far);
-          if (diffuseColor.a < .04) discard;
-          diffuseColor.rgb *= mix(.45, 1.65, r2) * mix(.62 + .5 * cos(strand * 3.1), .72, far) * mix(.85, 1.1, smoothstep(0., .3, along));
-        }`)
-      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-        if (vUv.x > .005) { vec3 over = dFdx(vViewPosition) * dFdy(vUv).y - dFdy(vViewPosition) * dFdx(vUv).y; normal = normalize(normal + normalize(over + 1e-9) * strand * 1.1 * (1. - far)); }`);
-    if (round) s.vertexShader = s.vertexShader.replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position), ${round.toFixed(2)}));`);
-    s.fragmentShader = `uniform vec3 uSunV; ${skin ? "uniform float uCrease;" : ""}\n${s.fragmentShader}`.replace(
+    s.fragmentShader = `uniform vec3 uSunV; \n${s.fragmentShader}`.replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
        { // cloth pressed flat against cloth can hold a stray direction: only a surface that really turns away gets a rim, in the jacket's own blue
@@ -176,11 +144,10 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
          float f = turned * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
          totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(2)} + mix(${cloth ? "vec3(.10,.12,.24)" : "vec3(.10,.42,.40)"}, vec3(1.,.62,.34), saturate(normal.y * .5 + .5)) * f * ${rim.toFixed(2)};
          // the low sun behind him, catching his edge
-         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${cloth ? " * turned" : ""}${round ? "" : " * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.)"}; }`,
+         totalEmissiveRadiance += vec3(1., .56, .24) * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.2) * pow(saturate(dot(normal, uSunV) * .75 + .25), 2.) * saturate(-uSunV.z) * ${edge.toFixed(2)}${cloth ? " * turned" : ""} * (gl_FrontFacing ? smoothstep(-.10, .04, dot(normal, normalize(vViewPosition))) : 0.); }`,
     );
   };
-  if (round) { m.defines = { ...m.defines, USE_UV: "", STRANDS: "15." }; m.alphaToCoverage = true; }
-  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${round}${cloth}${skin}${hair}`;
+  m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${cloth}`;
   return m;
 }
 
@@ -224,8 +191,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t;
   };
   const size = small ? "-1024" : "";
-  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false), pores = tex("skin.webp", false), face = tex(`face${size}.webp`), mane = tex(`hair${size}.webp`), combed = tex("hair-relief.webp", false), iris = tex("eye.webp");
-  face.wrapS = pores.wrapS = THREE.RepeatWrapping;
+  const light = tex(`light${size}.webp`), art = tex(`panels${size}.webp`), hide = tex("seat.webp"), folds = tex("cloth.webp", false);
 
   // Displays: one plane each, dark until the deck has power.
   const paint = (d: (g: CanvasRenderingContext2D, w: number, h: number) => void) => canvasTex(512, 512, d);
@@ -281,11 +247,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (m.morphTargetInfluences && !o.name.startsWith("body")) m.visible = false;
-        else if (o.name === "mane" || o.name === "hair") m.visible = false;
-        else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
-        else if (o.name.startsWith("eye")) m.visible = false;
-        else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, edge: 0.45, cloth: true });
+        if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, edge: 0.45, cloth: true });
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.

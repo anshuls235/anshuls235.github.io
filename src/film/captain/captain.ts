@@ -61,6 +61,8 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
   head.name = "face"; head.frustumCulled = false; head.castShadow = true; head.receiveShadow = false; head.updateMorphTargets(); head.morphTargetInfluences = names.map(() => 0);
   head.position.copy(body.position); head.quaternion.copy(body.quaternion); head.scale.copy(body.scale); body.parent!.add(head); head.bind(body.skeleton, body.bindMatrix); skin.attach(head, bone);
 
+  tuck(body, toHead);
+
   // —— his scalp: dark where hair stands on it, skin where the hairline thins
   const cap = new THREE.BufferGeometry(); cap.setAttribute("position", new THREE.BufferAttribute(pack.real("capPos"), 3)); cap.setAttribute("normal", new THREE.BufferAttribute(pack.real("capNor"), 3)); cap.setAttribute("over", new THREE.BufferAttribute(pack.whole("capOver"), 1)); cap.setIndex(new THREE.BufferAttribute(pack.whole("capTri"), 1));
   const under = new THREE.Mesh(cap, scalpMaterial(light)); under.name = "under"; under.castShadow = true; under.frustumCulled = false; bone.add(under);
@@ -70,6 +72,18 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
   const eyes = buildEyes(pack.meta.eyes as number[][], pack.meta.iris as number, pack.real("lids"), pack.meta.lidShapes as string[], light, bone, full);
   const parts: THREE.Object3D[] = [head, under, ...hair.parts];
   return { head, light, skin, eyes, parts, shape(name, amount) { const i = names.indexOf(name); weights[name] = amount; if (i >= 0) head.morphTargetInfluences![i] = amount; }, settle() { eyes.lids(weights); } };
+}
+
+/** The jacket's mesh carries a plain patch of neck: sink it, so the real skin runs down to his shirt; and tone his hands. */
+function tuck(body: THREE.SkinnedMesh, toHead: THREE.Matrix4) {
+  const g = body.geometry, p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, back = toHead.clone().invert(), v = new THREE.Vector3(), d = new THREE.Vector3(), turn = new THREE.Matrix3().setFromMatrix4(toHead);
+  for (let i = 0; i < p.count; i++) {
+    if (!(c.getX(i) > 0.12 && c.getX(i) > c.getY(i) * 1.6)) continue; // skin, not cloth or the zip
+    c.setXYZ(i, c.getX(i) * 0.9, c.getY(i) * 1.1, c.getZ(i) * 1.04); // his hands, in the tone of his face
+    v.fromBufferAttribute(p, i).applyMatrix4(toHead); if (Math.abs(v.x) > 0.11 || v.y > -0.05 || v.y < -0.24) continue;
+    d.fromBufferAttribute(n, i).applyMatrix3(turn).normalize(); v.addScaledVector(d, -0.007).applyMatrix4(back); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  p.needsUpdate = c.needsUpdate = true;
 }
 
 function scalpMaterial(light: CaptainLight) {
