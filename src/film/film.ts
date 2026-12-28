@@ -205,7 +205,8 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       dirty = true;
     }
     last = now;
-    if (np === raw && !dirty) return;
+    // A picture that arrives while the film is scrolled away waits: the observer above draws it on the way back.
+    if (np === raw && (!dirty || !onScreen)) return;
     // The outside keeps its own 0..0.865 clock; past that q runs 0..1 on the flight deck.
     const svh = np * (OUTSIDE_SVH + DECK_SVH), q01 = Math.min(1, Math.max(0, (svh - OUTSIDE_SVH) / DECK_SVH));
     raw = np; p = svh <= OUTSIDE_SVH ? svh / 1000 : 0.8651 + q01 * 0.1349; dirty = false;
