@@ -9,9 +9,12 @@
 // Inside `room` the units are metres with the Blender axes turned to three's:
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
+import { faceAt, lidFollow, pupilAt } from "./captain/life";
 import { aimHead, BLINK_S, DEG, headAngle, headTurn, lidAt, lifeAt, lookAtPoint, PoseKeeper, SMILE_AT, SMILE_S, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
+import { buildCaptain, KAPPA, type Captain } from "./captain/captain";
+import { unzipped } from "./captain/pack";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -182,19 +185,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
 }
 
 export async function glb(loader: GLTFLoader, url: string) {
-  let buf: ArrayBuffer | null = null;
-  if ("DecompressionStream" in window) {
-    try {
-      const res = await fetch(url + ".gz");
-      if (res.ok) {
-        const raw = await res.arrayBuffer(), head = new Uint8Array(raw, 0, 2);
-        // A host may already have unzipped it on the way.
-        buf = head[0] === 0x1f && head[1] === 0x8b ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : raw;
-      }
-    } catch { buf = null; }
-  }
-  if (!buf) { const res = await fetch(url); if (!res.ok) throw new Error(url); buf = await res.arrayBuffer(); }
-  return loader.parseAsync(buf, "");
+  return loader.parseAsync(await unzipped(url), "");
 }
 
 type Shot = { eye: THREE.Vector3; look: THREE.Vector3; fov: number };
@@ -267,7 +258,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, chest: THREE.Bone | null = null;
   const headRest = new THREE.Quaternion();
   const eyes: { o: THREE.Object3D; rest: THREE.Quaternion; ahead: THREE.Vector3 }[] = [], shoulders: THREE.Bone[] = [];
-  let faceMesh: THREE.SkinnedMesh | null = null, jacket: THREE.SkinnedMesh | null = null;
+  let captain: Captain | null = null, jacket: THREE.SkinnedMesh | null = null;
   const pilot = new THREE.Group();
   const body: THREE.Object3D[] = [];
   let ready = false;
@@ -290,11 +281,10 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (m.morphTargetInfluences && !o.name.startsWith("body")) { faceMesh = m as THREE.SkinnedMesh; m.material = drawnMaterial({ map: face, normalMap: pores, normalScale: new THREE.Vector2(0.9, -0.9) }, { skin: true, edge: 0.3 }); }
-        else if (o.name === "mane") m.material = drawnMaterial({ map: mane, normalMap: combed, normalScale: new THREE.Vector2(0.9, -0.9), side: THREE.DoubleSide }, { skin: true, hair: true, edge: 0.2 });
+        if (m.morphTargetInfluences && !o.name.startsWith("body")) m.visible = false;
+        else if (o.name === "mane" || o.name === "hair") m.visible = false;
         else if (o.name.startsWith("teeth")) { m.material = new THREE.MeshBasicMaterial({ color: "#1a0f0d", side: THREE.DoubleSide }); m.castShadow = false; } // the dark behind closed lips
-        else if (o.name === "hair") m.material = drawnMaterial({ vertexColors: true, color: new THREE.Color(0.56, 0.54, 0.57), roughness: 0.48, side: THREE.DoubleSide }, { rim: 0.05, edge: 0.1, round: 0.35 });
-        else if (o.name.startsWith("eye")) { m.material = drawnMaterial({ map: iris, roughness: 0.3 }, { edge: 0, rim: 0 }); m.castShadow = false; eyes.push({ o, rest: o.quaternion.clone(), ahead: V(0, 0, 1) }); }
+        else if (o.name.startsWith("eye")) m.visible = false;
         else if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, edge: 0.45, cloth: true });
         body.push(m);
       }
@@ -313,8 +303,9 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     // In the bind pose he faces straight ahead: remember what that looks like from the chest.
     man.scene.updateMatrixWorld(true);
     if (head && chest) headRest.copy((head as THREE.Bone).getWorldQuaternion(new THREE.Quaternion())).invert().multiply((chest as THREE.Bone).getWorldQuaternion(new THREE.Quaternion()));
+    captain = await buildCaptain(base, small, air, PROBE, jacket!, head!, changed);
+    for (const o of captain.eyes.balls) eyes.push({ o, rest: o.quaternion.clone(), ahead: V(-Math.sin(KAPPA) * Math.sign(o.parent!.position.x), 0, Math.cos(KAPPA)) }); // we look a little to the nose side of where an eye points
     pilot.updateMatrixWorld(true);
-    for (const y of eyes) y.ahead.set(0, 0, 1).applyQuaternion(pilot.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(y.o.getWorldQuaternion(new THREE.Quaternion()).invert());
     mixer.clipAction(man.animations[0]).play();
     keeper = new PoseKeeper(mixer, [head, neck, chest, ...shoulders].flatMap((b) => (b ? [b as THREE.Bone] : [])));
     ready = true;
@@ -335,7 +326,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
   let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileFrom = 0, smileAt = 0, blinkAt = -1e9;
-  const gazeAt = V(0, 0, 0);
+  const gazeAt = V(0, 0, 0), gaze = V(0, 0, 0);
   const e = new THREE.Euler(), pilotQ = new THREE.Quaternion();
   const eyeP = V(0, 0, 0), lookP = V(0, 0, 0);
 
@@ -413,8 +404,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         for (const y of eyes) lookAtPoint(y.o, y.rest, y.ahead, gazeAt, meet, 24 * DEG); // both at one point, so they converge as eyes do
         if (head) { const h = (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).applyMatrix4(air.toRoom.value); air.head.value.set(h.x, h.y + 0.11, h.z, 0.105); air.chest.value.set(h.x, h.y - 0.22, h.z, 0.20); }
         const hang = (jacket as THREE.SkinnedMesh | null)?.morphTargetInfluences; if (hang) hang[0] = 1 - ss(0.1, 0.75, turn); // his jacket falls differently with his hands on the controls
-        const f = (faceMesh as THREE.SkinnedMesh | null)?.morphTargetInfluences;
-        if (f) {
+        if (captain) {
+          captain.light.shadow(sun, room);
           // He is serious at the controls. The smile starts as his head arrives and takes 0.4 s, however the page is scrolled.
           const glad = q > SMILE_AT;
           if (glad !== smiling) { smiling = glad; smileFrom = smile; smileAt = t; if (glad) blinkAt = t + 40; }
@@ -423,9 +414,13 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
           const since = (t - blinkAt) / 1000; if (since >= 0 && since < BLINK_S) busy = true;
           const blink = Math.max(lidAt(since), since > 1.6 ? life.blink * calm : 0); // no second blink on top of the smile's own
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
-          f[0] = smile * smile * (3 - 2 * smile);
-          f[1] = blink; f[2] = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0);
-          creases.value = f[0] * 0.3; // a hint of a fold: from the side a deeper one reads as a cut
+          const glow = smile * smile * (3 - 2 * smile);
+          const face = faceAt(t / 1000, life.breath), k2 = calm, still = 1 - 0.6 * glow, look = gaze.copy(eyes[0].ahead).applyQuaternion(eyes[0].o.quaternion), follow = lidFollow(Math.asin(Math.max(-1, Math.min(1, look.y))));
+          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.08 * glow); captain.shape("browUp", face.browUp * k2 * still); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
+          captain.shape("corner", face.corner * k2); captain.shape("jaw", face.jaw * k2 * still); captain.shape("flare", face.flare * k2);
+          const shut = [blink, Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0)]; captain.shape("blinkL", shut[0]); captain.shape("blinkR", shut[1]); captain.shape("lidDown", (follow - 0.1 - face.wide * k2) * (1 - blink));
+          captain.eyes.pupil.value = pupilAt(t / 1000, lit * (1 - 0.5 * turn), blink);
+          captain.skin.strain.set(face.browUp * k2 * still, face.frown * k2 * (1 - glow) * 1.6, glow, face.press * k2 * (1 - glow)); captain.settle();
         }
       }
       if (!busy) last = 0;
