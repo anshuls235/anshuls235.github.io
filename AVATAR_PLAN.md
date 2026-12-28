@@ -80,14 +80,16 @@ Each ends with the same three shots, laptop and phone, beside the ones above, at
 | | First captain | Now |
 |---|---|---|
 | Download for him, zipped, laptop / phone | 2.2 / 2.0 MB | 2.6 / 2.2 MB |
-| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.5 % of face width |
-| One frame drawn in software, laptop / phone size | 1322 / 694 ms | 1621 / 897 ms |
+| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.4 to 1.5 % of face width; brows 1.25 % (was 1.5) |
+| One frame drawn in software, laptop / phone size | 1322 / 694 ms | about 1750 / 980 ms |
 
 Software drawing only compares old with new. No real MacBook or iPhone has been measured yet.
 
 Changed on the way: guide hairs are grown by rule to the cut in his newest photo (7,000 of them), not traced on the scan, because his hair is shorter now. The ribbons for phones carry several hairs each.
 
-Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; the backs of the ears are rough where the scan could not see; his smile keeps the shape approved in December and does not lift the cheeks as a real one would.
+Second round, after he looked at the first preview: "my jawline is surely not this bad", the eyes, the side hair. The first captain's face had no jaw corner, so the scan's beard was taken off as shape (`jaw.py`), both sides averaged, and the moving face slid onto that (`carry.py`). The sides and back of the head and neck are one even net (`skull.py`) and the ears come whole from the scan. The fade, sideburn and beard edges were read as numbers off a side photo, unrolled round the head by bearing and height (`trim.py`). Eyes: iris a tenth smaller, whites two fifths darker, lids a little lower, flesh in the corners. Brows moved to the line they have in his photo.
+
+Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; his smile keeps the shape approved in December and does not lift the cheeks as a real one would.
 
 ## 6. Private things
 

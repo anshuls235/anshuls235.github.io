@@ -23,7 +23,7 @@ elif what=='oldface':
     from load_pilot import H; old=np.concatenate([H['UV'],np.zeros((len(z['V'])-len(H['UV']),2))]); src=z['src']; full=np.zeros((len(z['V']),2)); base=np.concatenate([H['UV'],np.full((int(len(src)-len(H['UV'])),2),.5)]); full=base[src] if src.max()<len(base) else base
     l=o.data.uv_layers.new(name='old'); l.data.foreach_set('uv',fl(full)[z['T'].ravel()].astype(np.float32).ravel()); n=m.node_tree; x=n.nodes.new('ShaderNodeTexImage'); x.image=bpy.data.images.load(FIRST+'face_full.png'); x.image.colorspace_settings.name='Non-Color'; u=n.nodes.new('ShaderNodeUVMap'); u.uv_map='old'; n.links.new(u.outputs[0],x.inputs[0]); emit(m,x.outputs[0]); m.node_tree.nodes.active=t; S.cycles.samples=1
 else:
-    c=np.load('cap.npz')
+    c=dict(np.load('cap.npz')); c['T']=c['T'][c['V'][c['T']][:,:,1].min(1)>.080]      # his hair is short below that now
     if what=='ao':
         from load_pilot import skinned,J,g; mesh('cap',c['V'],c['T']); b=skinned('body'); k=b['names'].index('head'); I=b['ibm'][k]; mesh('body',b['V']@I[:3,:3].T+I[:3,3],b['T'])
         for e in('eye0','eye1'):

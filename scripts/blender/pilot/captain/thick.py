@@ -1,7 +1,7 @@
 """How much flesh lies behind each point, in mm: rays sent in from the skin; and the same for the creases of the ears."""
 import sys
 import bpy, numpy as np, cv2; from mathutils.bvhtree import BVHTree; from mathutils import Vector
-z=np.load('skinmesh2.npz'); c=np.load('cap.npz'); V,T,N,UV=z['V'],z['T'],z['N'],z['UV']; n=len(V); bv=BVHTree.FromPolygons(np.concatenate([V,c['V']]).tolist(),T.tolist()+(c['T']+n).tolist()); rng=np.random.default_rng(2); o=np.zeros(n); near=np.where((np.abs(V[:,0])>.060)|(V[:,2]>.105),1,0)
+z=np.load('skinmesh2.npz'); c=dict(np.load('cap.npz')); c['T']=c['T'][c['V'][c['T']][:,:,1].min(1)>.080]; V,T,N,UV=z['V'],z['T'],z['N'],z['UV']; n=len(V); bv=BVHTree.FromPolygons(np.concatenate([V,c['V']]).tolist(),T.tolist()+(c['T']+n).tolist()); rng=np.random.default_rng(2); o=np.zeros(n); near=np.where((np.abs(V[:,0])>.060)|(V[:,2]>.105),1,0)
 for i in range(n):
     if not near[i]: o[i]=30; continue
     d=[]

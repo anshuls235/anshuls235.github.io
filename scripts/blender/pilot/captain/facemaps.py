@@ -26,6 +26,10 @@ def split(rgb):
     um=((i%n)*w).sum(1)/(n-1); ub=((i//n)*w).sum(1)/(n-1); um=um.reshape(p.shape[:-1]); ub=ub.reshape(p.shape[:-1]); return um,ub
 TAB=flesh.table(128).astype(np.float32)
 def back(um,ub): return cv2.remap(TAB,(np.clip(um,0,1)*127).astype(np.float32),(np.clip(ub,0,1)*127).astype(np.float32),cv2.INTER_LINEAR)
+INK=(0,0)      # what the drawn hairs take off the skin, and where they are: laid on last
+def charted(sid):
+    """the trim of his sides laid on the map: ink of the drawn hairs, and the shade among them"""
+    import trim; az,Y,k=sid; L,R=trim.drawn(); u=((np.abs(az)-trim.A0)*trim.DEG*trim.PX).astype(np.float32); v=((trim.Y1-Y)*trim.PX).astype(np.float32); s=lambda a:cv2.remap(cv2.GaussianBlur(a,(0,0),.9),u,v,cv2.INTER_AREA,borderMode=cv2.BORDER_REPLICATE); ink=np.where(az>0,s(L),s(R)); t=trim.at(0,az,Y); return np.clip(ink*1.05,0,1)*(k>0),(.27*t+.34*trim.S(.62,1.,t))*(k>0)
 def groomed(d,hair,um,ub,ear,mm,lips):
     """Take the scan's long beard and heavy brows off the skin, and draw the trim he wears now, hair by hair."""
     from hairfield import lie
@@ -47,9 +51,9 @@ def groomed(d,hair,um,ub,ear,mm,lips):
             out=1-(1-out)*(1-lay/255.*dark)
         return G(out,thick)*(1+thick*.55)
     beard=dens*(1-browz); b1=draw(15000,np.clip(beard,0,1)**1.2,lambda x,y:np.where(y<.80,22,24)*(np.where((np.abs(x-.5)<.14)&(y<.83),1.05,1)),.45,.78); b2=draw(2600,np.clip(dens*(browz>0)*1.2,0,1),lambda x,y:np.where(np.abs(x-.5)>.17,36,np.where(np.abs(x-.5)<.085,40,46))*1.,.45,.66)
-    ink=np.clip(b1*np.clip(beard*2.6,0,1)*1.15+b2*.86,0,1)*(1-lips); d2=skin+np.log(1-.93*ink*.93)-G(np.clip(beard,0,1)*np.where((yy<.80)&(np.abs(xx-.5)<.15),.75,1.30)*(1-lips),4.); hair=np.maximum(hair,np.clip(ink*1.25,0,1)); hair=np.maximum(hair,.55*under*(1-lips))
+    ink=np.clip(b1*np.clip(beard*2.6,0,1)*1.15+b2*.86,0,1)*(1-lips); sid=np.load('side.npy'); ks=sid[2]*(yy>.2); ci,ct=charted(sid); ink=ink*(1-ks)+ci*ks; global INK; INK=(np.log(1-.93*ink*.93)-G(np.clip(beard,0,1)*np.where((yy<.80)&(np.abs(xx-.5)<.15),.75,1.30)*(1-lips)*(1-ks),4.)-ct*ks,np.maximum(np.clip(ink*1.25,0,1),1.3*ct*ks)); INK=tuple(a*np.where((yy<.405)&(yy>.2),0,1) for a in INK); d2=skin; hair=0*hair
     for u,v,r,q in g['moles']: k=np.exp(-(((xx-u)*N/r)**2+((yy-v)*N/r)**2)**1.4); d2=d2+q*k; um=um+.18*k
-    print('hairs drawn; beard darkness',np.exp(d2[(beard>.7)]).mean().round(3)); np.save('off.npy',off.astype(np.float16)); return d2,hair,um,ub
+    print('hairs drawn; beard darkness',np.exp((d2+INK[0])[(beard>.7)]).mean().round(3)); np.save('off.npy',off.astype(np.float16)); return d2,hair,um,ub
 oval_=lambda x,y,cx,cy,rx,ry:np.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2)**1.3)
 def main():
     a=np.load('bk_colour.npy').astype(np.float32); o=np.load('bk_oldface.npy').astype(np.float32); m=(o[...,3]>.5); q=np.load('pos.npz'); cv_=np.zeros((N,N),bool); cv_[q['ys'],q['xs']]=True; m=cv_ if len(sys.argv)<2 else m; yy,xx=np.mgrid[0:N,0:N]/N; ear=yy<.2
@@ -62,7 +66,7 @@ def main():
     k=np.maximum(lid*.75,np.maximum(under,side)); k=np.where(hit,k,1.)*(~ear); k=G(k.astype(np.float32),5); k=np.where(ear,0,k)
     c=new*(1-k[...,None])+old*k[...,None]; mm=m&(hit|(k>.5)); c=spread(c,mm); 
     um,ub=split(c); y=c@[.25,.65,.10]
-    lips=S(1.12,.86,((np.abs(xx-.5)/.094)**1.55+(np.abs(yy-.770-.6*(xx-.5)**2)/np.where(yy<.770,.0265*(1-.16*np.exp(-((xx-.5)/.012)**2)),.034))**1.55)**(1/1.55))*(~ear)
+    lips=S(1.12,.86,((np.abs(xx-.5)/.091)**1.55+(np.abs(yy-.770-.6*(xx-.5)**2)/np.where(yy<.770,.0345*(1-.20*np.exp(-((xx-.5)/.013)**2)),.034))**1.55)**(1/1.55))*(~ear)
     # hair on the skin: much darker than the skin round it
     wide=np.exp(nblur(np.log(np.maximum(y,1e-3)),mm.astype(np.float32),46)); skiny=np.percentile(y[mm],72); hairy=S(.62,.20,y/skiny); hairy=G(hairy,2.0)
     zone=S(.565,.60,yy)*(~ear)*S(1.25,1.45,np.hypot((xx-.5)/.12,(yy-.615)/.075)) ; temple=np.maximum(S(.235,.20,xx),S(.765,.80,xx))*(~ear); brow=np.max([S(1.,.75,np.hypot((xx-e)/.105,(yy-.437)/.040)) for e in(.355,.645)],0); hair=hairy*np.clip(zone+temple+brow+S(.37,.34,yy)*(~ear),0,1); hair=np.clip(hair*1.15,0,1); hair*=(1-lid*(1-brow))*(1-lips)
@@ -84,7 +88,7 @@ def main():
     r_=np.random.default_rng(11); hy=np.zeros((N,N),np.float32); wh=np.clip(oval_(xx,yy,.5,.60,.055,.10)+.8*oval_(xx,yy,.33,.61,.10,.075)+.8*oval_(xx,yy,.67,.61,.10,.075)+.45*oval_(xx,yy,.5,.35,.19,.07)+.5*oval_(xx,yy,.5,.85,.10,.05)+.12,0,1)
     px_,py_=r_.integers(8,N-8,220000),r_.integers(420,N-8,220000); ok_=r_.random(220000)<wh[py_,px_]; px_,py_=px_[ok_],py_[ok_]; np.add.at(hy,(py_,px_),r_.uniform(.5,1.,len(px_))); pore=G(hy,1.15)*8.3; mot=sum(w_*(lambda q:q/q.std())(G(r_.normal(0,1,(N,N)).astype(np.float32),s_)) for s_,w_ in((3,.022),(8,.016),(22,.012))); d=d-np.clip(pore,0,1.3)*.10*(~ear)*(1-lips)+mot*(~ear)
     m2=G(r_.normal(0,1,(N,N)).astype(np.float32),14); ub2=ub2+.010*m2/m2.std()*(~ear)
-    if os.path.exists('guides.npz'): d,hair,um2,ub2=groomed(d,hair,um2,ub2,ear,mm,lips)
+    if os.path.exists('guides.npz') and len(sys.argv)<2: d,hair,um2,ub2=groomed(d,hair,um2,ub2,ear,mm,lips)
     # round the eyes: the fold of the lid, the shade under the brow bone, the dark line of the lashes, and the tired brown below (all in mm from the middle of each eye, sizes read off the photo)
     from eyefit import balls; q=np.load('pos.npz'); X_=np.full((N,N,3),99.,np.float32); X_[q['ys'],q['xs']]=q['P']; bl=lambda t:np.exp(-.5*t*t)
     for k_,(c_,r_1) in enumerate(balls()):
@@ -92,12 +96,20 @@ def main():
         up=np.interp(ox,[-13,-9,-7,-5,-3,-1,1,3,5,7,9,11,14],[-1.6,.3,1.0,1.6,2.1,2.4,2.4,2.3,1.9,1.4,.7,-.6,-1.8]); dn=np.interp(ox,[-13,-9,-7,-5,-3,-1,1,3,5,7,9,11,14],[-2.4,-4.4,-4.9,-5.3,-5.5,-5.6,-5.6,-5.4,-5.0,-4.5,-3.9,-3.0,-1.9])
         cr=up+6.0-1.6*S(-6,-14,ox)-1.4*S(8,15,ox); wd=S(-15.5,-10,ox)*S(17.5,12,ox); a_=oy-cr
         d=d-on*(.62*bl(a_/.62)*wd+.42*np.where(a_>0,np.exp(-a_/4.2),bl(a_/.9))*S(-17,-9,ox)*S(19,9,ox)*(1+.35*S(2,-10,ox)))
-        d=d-on*(1.6*bl((oy-up-.25)/.8)*S(-10.5,-7.5,ox)*S(14.5,11,ox)+.62*bl((oy-dn+.25)/.55)*S(-9,-5,ox)*S(13,10,ox)+.20*S(-.5,-2.5,oy-dn)*S(-12,-5,oy-dn)*S(-14,-8,ox)*S(15,8,ox))
+        # deep-set: brown shade under the brow bone, deepest by the nose, and a tired hollow below
+        hol=(.24+.16*S(5,-11,ox))*bl((oy-up-6.6)/4.4)*S(-21,-10,ox)*S(19,7,ox)+.20*bl((ox+14.5)/4.6)*bl((oy-1.5)/7.5)+.30*bl((oy-dn+4.6)/3.4)*S(-17,-9,ox)*S(17,7,ox)+.16*S(.4,1.6,oy-up)*S(6.4,5,oy-up)*S(-13,-8,ox)*S(15,9,ox); d=d-on*hol; um2=um2+on*.10*hol
+        d=d-on*(2.0*bl((oy-up-.25)/.9)*S(-10.5,-7.5,ox)*S(14.5,11,ox)+.62*bl((oy-dn+.25)/.55)*S(-9,-5,ox)*S(13,10,ox)+.20*S(-.5,-2.5,oy-dn)*S(-12,-5,oy-dn)*S(-14,-8,ox)*S(15,8,ox))
+        cn=on*S(8.8,10.2,np.abs(ox))*S(16.5,14.5,np.abs(ox))*S(.9,.0,oy-up)*S(-1.1,-.1,oy-dn)*S(9.4,8.6,X_[...,2]*1000-c_[2]*1000); d=d*(1-cn)+(-.62)*cn      # in the corners the lids fold behind each other: one plain shade
         d=d-on*.30*bl((ox+13.5)/3.6)*bl((oy-3.5)/6.5); um2=um2+on*.045*S(-.5,-2.5,oy-dn)*S(-12,-5,oy-dn)*S(-14,-8,ox)*S(15,8,ox)
+    d[int(.945*N):int(.985*N),int(.965*N):]=-.62
     # lips in the shade his photo has them, and the dark line where they meet
-    li=S(.35,.8,lips); d=d*(1-li)+G(d.astype(np.float32),2.6)*li; um2=um2*(1-li)+nblur(um2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; ub2=ub2*(1-li)+nblur(ub2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; lo_=li*S(.768,.780,yy); d=d-.24*lo_-.02*li; ub2=ub2+.08*li; um2=um2-.05*li
+    li=S(.35,.8,lips); d=d*(1-li)+G(d.astype(np.float32),2.6)*li; um2=um2*(1-li)+nblur(um2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; ub2=ub2*(1-li)+nblur(ub2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; lo_=li*S(.768,.780,yy); d=d-.24*lo_-.02*li; ub2=ub2+.03*li; um2=um2+.02*li; d=d-.10*li
+    ab=np.exp(-((yy-.728)/.016)**2)*S(.115,.085,np.abs(xx-.5))*(1-li); ck9=(np.hypot((np.abs(xx-.5)-.165)/.03,(yy-.62)/.02)<1)
+    for a_ in(um2,ub2): a_[:]=a_*(1-.8*ab)+np.median(a_[ck9])*.8*ab
+    loL=(li>.9)&(yy>.782)&(np.abs(xx-.5)<.05); uL=li*S(.774,.766,yy); m_=np.median(d[loL]); d=d*(1-uL)+(m_-.06+.5*(d-G(d.astype(np.float32),9)))*uL      # the scan's moustache lay over his upper lip: give it the lower one's colour, a shade darker
+    for a_,o_ in((um2,.02),(ub2,.0)): a_[:]=a_*(1-uL)+(np.median(a_[loL])+o_)*uL
     z_=np.load('skinmesh2.npz'); e_=np.sort(np.concatenate([z_['T'][:,[0,1]],z_['T'][:,[1,2]],z_['T'][:,[2,0]]]),1); q_,c_=np.unique(e_,axis=0,return_counts=True); q_=q_[c_==1]; u_=z_['UV'][q_].astype(float); b_=(np.abs(u_[...,0]-.5)<.084).all(1)&(np.abs(u_[...,1]-.775)<.03).all(1); sm_=np.zeros((N,N),np.uint8); [cv2.line(sm_,tuple(int(v) for v in np.round(a_[0]*N)),tuple(int(v) for v in np.round(a_[1]*N)),255,5) for a_ in u_[b_]]; print('lip line',int(b_.sum())); d=d-.75*np.clip(G(sm_.astype(np.float32)/255,3.6)*1.6,0,1)*S(.088,.05,np.abs(xx-.5))
-    ub2=ub2-.35*S(1.3,.8,np.hypot((np.abs(xx-.5)-.034)/.026,(yy-.660)/.016)); d=d-1.1*S(1.25,.55,np.hypot((np.abs(xx-.5)-.036)/.024,(yy-.657)/.015))      # inside his nostrils
+    d=d-1.15*S(1.15,.40,np.hypot((np.abs(xx-.5)-.036)/.021,(yy-.657)/.013))      # inside his nostrils
     if os.path.exists('pos.npz'):      # the strips of skin along the hair line look like the face next to them
         from scipy.spatial import cKDTree
         q=np.load('pos.npz'); P,ys,xs=q['P'],q['ys'].astype(int),q['xs'].astype(int); band=ys<.2*N; from band import RECT
@@ -105,12 +117,20 @@ def main():
         fc_=np.zeros((N,N),np.uint8); fc_[ys[~band],xs[~band]]=1; edge=cv2.distanceTransform(fc_,cv2.DIST_L2,5); rim=(1-S(26,52,edge))*(yy>.2)*S(.70,.62,yy)*(fc_>0); rim=np.maximum(rim,(1-S(18,40,edge))*S(.55,.62,yy)*(fc_>0)*(yy<.92)); rim=rim*(1-S(1.25,1.,np.hypot((xx-.5)/.13,(yy-.775)/.06)))*(1-S(1.4,1.,np.hypot((xx-.5)/.075,(yy-.655)/.03)));      # the gap between his lips and his nostrils are no edge
         good=(mm&(edge>50)&(yy>.2)).astype(np.float32); e1=np.where(yy>.2,rim,0)
         for a_ in(um2,ub2,d): f_=spread(a_[...,None],good)[...,0]; f_=nblur(f_.astype(np.float32),np.ones((N,N),np.float32),10); a_[:]=np.where(e1>0,a_*(1-e1)+f_*e1,a_)
-        np.save('rim.npy',e1.astype(np.float16)); rc=(xs>=RECT[0]*N)&(xs<=RECT[2]*N)&(ys>=RECT[1]*N)&(ys<=RECT[3]*N)&band; own=band&~rc; st=np.where(rc)[0]; fc=np.where(~band&(ys%2==0)&(xs%2==0)&mm[ys,xs])[0]; D,i=cKDTree(P[fc]).query(P[st],k=3,workers=4); j=fc[i]; w_=1/(D+2e-4); w_/=w_.sum(1,keepdims=True)
-        for a_ in(d,hair,um2,ub2): a_[ys[st],xs[st]]=(a_[ys[j],xs[j]]*w_).sum(1)
-        strip=np.zeros((N,N),np.uint8); strip[ys[st],xs[st]]=1; np.save('strip.npy',strip); print('strip texels',len(st),'mm to the face',(np.median(D[:,0])*1000).round(2))
+        np.save('rim.npy',e1.astype(np.float16)); rc=(xs>=RECT[0]*N)&(xs<=RECT[2]*N)&(ys>=RECT[1]*N)&(ys<=RECT[3]*N)&band; own=band&~rc; st=np.where(rc)[0]; fc=np.where(~band&(ys%3==0)&(xs%3==0)&mm[ys,xs]&(edge[ys,xs]>4)&(ys<.92*N))[0]; D,i=cKDTree(P[fc]).query(P[st],k=5,workers=4); j=fc[i]; w_=1/(D+.002)**2; w_/=w_.sum(1,keepdims=True)
+        for a_ in(d,um2,ub2): b_=nblur(a_.astype(np.float32),(fc_>0).astype(np.float32),4); a_[ys[st],xs[st]]=(b_[ys[j],xs[j]]*w_).sum(1)
+        for a_ in(d,um2,ub2): b_=nblur(a_.astype(np.float32),(np.isin(np.arange(N*N).reshape(N,N),ys[st].astype(np.int64)*N+xs[st])).astype(np.float32),4); a_[ys[st],xs[st]]=b_[ys[st],xs[st]]
+        d+=INK[0]; hair=np.maximum(hair,INK[1])
+        d[ys[st],xs[st]]+=mot[ys[st],xs[st]]; sid=np.load('side.npy') if len(sys.argv)<2 else np.zeros((3,N,N),np.float32); ci,ct=charted(sid) if sid.any() else (0*sid[0],0*sid[0]); y_,x_=ys[st],xs[st]; d[y_,x_]+=np.log(1-.86*ci[y_,x_])-ct[y_,x_]; hair[y_,x_]=np.clip(ci[y_,x_]*1.1+1.3*ct[y_,x_],0,1)
+        Q=q['N']; ud=S(-.10,-.60,Q[:,1])*S(-.058,-.068,P[:,1])*S(-.108,-.092,P[:,1])*S(.0,.035,P[:,2])*(~band); d[ys,xs]-=.42*ud      # under his chin and jaw the light falls off, so the jaw keeps its edge
+        strip=np.zeros((N,N),np.uint8); strip[ys[st],xs[st]]=1; np.save('strip.npy',strip); d[y_,x_]-=1.5*np.exp(-(np.linalg.norm(P[st]-np.array([-.066,.017,.009]),axis=1)/.006)**2); wrap=[]
+        for a_ in(d,hair,um2,ub2):      # the net closes at the back of his head: carry a few texels past the join
+            x0,x1=int(np.ceil((RECT[0]+.003)*N)),int((RECT[2]-.003)*N); r0=slice(int(RECT[1]*N),int(RECT[3]*N)); w9=x1-x0
+            for k in range(1,7): a_[r0,x0-k]=a_[r0,x0-k+w9]; a_[r0,x1+k-1]=a_[r0,x1+k-1-w9]
+        print('strip texels',len(st))      # and the dark of his right ear's canal
     if os.path.exists('pos.npz'):      # above the hairline: scalp, dark with the roots of cut hair
         from strands import line,bearing
-        ov=P[:,1]-line(bearing(P)[0]); r_=np.random.default_rng(2); jit=G(r_.normal(0,1,(N,N)).astype(np.float32),2.2); jit/=jit.std(); e_=np.clip((ov+.0026*jit[ys,xs]+.0005)/.0125,0,1)*(~own)*(ys>.0); e_=np.where((P[:,2]>-.03)&(P[:,2]<.024)&(np.abs(P[:,0])>.066)&(P[:,1]<.046),0,e_); d[ys,xs]=d[ys,xs]*(1-e_)+(-2.3)*e_; hair[ys,xs]=np.maximum(hair[ys,xs],e_)
+        ov=P[:,1]-line(bearing(P)[0]); r_=np.random.default_rng(2); jit=G(r_.normal(0,1,(N,N)).astype(np.float32),2.2); jit/=jit.std(); e_=np.clip((ov+.0012*jit[ys,xs]-.0045*S(50,30,np.abs(bearing(P)[0])))/.0125,0,1)*(~own)*(ys>.0); d[ys,xs]=d[ys,xs]*(1-e_)+(-2.3)*e_; hair[ys,xs]=np.maximum(hair[ys,xs],e_)
     np.savez('maps.npz' if os.path.exists('guides.npz') and len(sys.argv)<2 else 'maps0.npz',um=um2.astype(np.float16),ub=ub2.astype(np.float16),d=d.astype(np.float16),lv=lv,hair=hair.astype(np.float16),m=mm,cover=m)
     out=back(um2,ub2)*np.exp(d+lv)[...,None]; cv2.imwrite('look_fm.png',(np.clip(srgb(out),0,1)[...,::-1]*255).astype(np.uint8)); cv2.imwrite('look_fm_src.png',(np.clip(srgb(c),0,1)[...,::-1]*255).astype(np.uint8)); cv2.imwrite('look_fm_mb.png',(np.stack([hair,ub2,um2],-1)*255).clip(0,255).astype(np.uint8))
 if __name__=="__main__": main()

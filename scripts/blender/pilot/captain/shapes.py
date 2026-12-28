@@ -21,7 +21,7 @@ def build():
     # at rest his lids sit as in his newest photo: a millimetre and a half over the top of the iris
     rest=np.zeros_like(V)
     for k in(0,1): u,lo,ex=lid[k]; rest+=turn(k,u*np.radians(OPEN_UP))+turn(k,-lo*np.radians(OPEN_DN))
-    up_=bell((ax-.0215)/.0085)*bell((y+.0300)/.0080); rest+=np.stack([sx*up_*.0003,up_*.0011,0*x],1)*front[:,None]      # his mouth runs level at rest in his newest photo
+    up_=bell((ax-.0215)/.0085)*bell((y+.0300)/.0080); li_=S(.036,.030,ax)*front; rest[:,1]+=li_*.00045*(np.where(N[:,1]<0,-1,1)*bell((y+.0308)/.0012)); rest+=np.stack([sx*up_*.0003,up_*.0011,0*x],1)*front[:,None]      # his mouth runs level at rest in his newest photo
     for n,b,k in(('blinkL',bL,0),('blinkR',bR,1)):
         near=np.linalg.norm(V-E[k][0],axis=1)<.045; out[n]=b-rest*near[:,None]*(lid[k][0]>0)[:,None]
     out['smile']=smile
@@ -66,5 +66,5 @@ def folds(out,n=512):
     line(2,y-(24.6-.035*(ax-28)**2*.35),.5,.55*S(15,20,ax)*S(41,34,ax))      # under the eye
     t=np.clip((4-y)/34,0,1); line(2,(ax-(19.5+15*t**1.25)),1.15,.95*S(5,0,y)*S(-31,-24,y)*(y<6)); img[...,0]*=.55      # nose to mouth corner
     o=np.clip(.5+img*here[...,None]*.42,0,1); o=cv2.resize(cv2.GaussianBlur(o,(0,0),1.6),(n,n),interpolation=cv2.INTER_AREA); from PIL import Image; import os; Image.fromarray((o*255+.5).astype(np.uint8)).save(out,quality=90,method=6); print('folds',os.path.getsize(out)//1024,'KB')
-OPEN_UP,OPEN_DN=8.4,0.4
+OPEN_UP,OPEN_DN=9.0,0.9
 if __name__=='__main__': build(); folds(OUT+'folds.webp')

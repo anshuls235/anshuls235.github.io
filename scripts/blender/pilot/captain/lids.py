@@ -24,4 +24,4 @@ if __name__=='__main__':
         for s,m in enumerate(M):
             if not (np.linalg.norm(m,axis=1)[np.unique(T[near[k]])]>1e-4).any(): continue
             w=.5 if names[s].startswith('blink') else 1.; b,o2=curve(V+m*w,k); midb=np.interp(XS,XS[o2],((b[0]+b[1])/2)[o2]) if o2.any() else mid; b=np.where(o2,b,midb); C[k,s+1]=(b-rest)/w
-    X=np.load('lm3.npy'); w=[np.linalg.norm(X[33]-X[133])*1000,np.linalg.norm(X[362]-X[263])*1000]; print('eye width mm',np.round(w,1)); iris=.43*np.mean(w)/2; print('iris radius',iris.round(2)); print(C[0,0].round(1)); np.savez('lids.npz',C=C,names=np.array(names),iris=iris)
+    X=np.load('lm3.npy'); w=[np.linalg.norm(X[33]-X[133])*1000,np.linalg.norm(X[362]-X[263])*1000]; print('eye width mm',np.round(w,1)); iris=.39*np.mean(w)/2; print('iris radius',iris.round(2)); print(C[0,0].round(1)); np.savez('lids.npz',C=C,names=np.array(names),iris=iris)

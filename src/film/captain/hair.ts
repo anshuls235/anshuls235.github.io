@@ -93,14 +93,19 @@ const FRAGMENT = /* glsl */ `
     { float h = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(seed * 211.) * vec2(5.13, 3.71) + floor(vWho * 97.) * vec2(2.17, 7.31), vec2(.06711056, .00583715)))); a = clamp((a - h) * 1.6 + .5, 0., 1.); }
     #endif
     if (a < .05) discard;
-    float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0095, .0068, .0056), vec3(.0145, .0098, .0074), seed * seed);
+    float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0066, .0051, .0044), vec3(.0098, .0072, .0058), seed * seed);
     #ifdef ON_SKIN
       ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.32, .42, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : .6;
     #endif
     vec3 l = LAMP_AT - vRoom; float far = length(l); l /= far;
     vec3 c = strand(t, v, l, colour, seed, n) * uLampC * (2.2 / (far * far)) * ao * 1.25;
-    c += strand(t, v, SUN_AT, colour, seed, n) * uSunC * uPower * vSun * ao * 1.5;
-    c += strand(t, v, RIM_D, colour, seed, n) * uRimC * ao * 1.1;
+    #ifdef ON_SKIN
+      const float back = .30;      // short hair lies in the shade of its neighbours: little of the light behind him gets through
+    #else
+      const float back = 1.;
+    #endif
+    c += strand(t, v, SUN_AT, colour, seed, n) * uSunC * uPower * vSun * ao * 1.5 * back;
+    c += strand(t, v, RIM_D, colour, seed, n) * uRimC * ao * 1.1 * back;
     vec3 r = reflect(-v, normalize(n)); c += (colour * .32 * roomLight(n) + vec3(.0034, .0030, .0026) * roomLight(r) * (.4 + .6 * abs(dot(t, normalize(vec3(.8, .2, .5)))))) * ao;
     gl_FragColor = vec4(c + cabinAir(), a);
     #include <tonemapping_fragment>
@@ -144,7 +149,7 @@ export function buildHair(pack: Pack, skin: Skin, light: CaptainLight, bone: THR
   for (const m of made) m.mesh.onBeforeRender = (renderer, _s, camera) => {
     const to = renderer.getRenderTarget(); tall.value = to ? to.height : renderer.getDrawingBufferSize(size).y;
     const mm = (m.mesh.matrixWorld.getMaxScaleOnAxis() * camera.projectionMatrix.elements[5] * tall.value * 0.5) / Math.max(1e-4, m.mesh.getWorldPosition(p).distanceTo(camera.getWorldPosition(q))) / 1000; // pixels in a millimetre of him
-    if (m.fuller) m.each.value = Math.min(9, Math.max(1, (m.mesh.name === "hair" ? 0.7 : 0.36) / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
+    if (m.fuller) m.each.value = Math.min(9, Math.max(1, (m.mesh.name === "hair" ? 0.7 : 0.25) / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
     m.g.instanceCount = m.n * (m.fuller ? Math.min(m.most, Math.max(1, Math.round(REAL / m.each.value))) : 1);
     (m.mesh.material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   };

@@ -45,6 +45,21 @@ function eyeGeometry(r: number, limbus: number) {
   return g;
 }
 
+/** Two small curved patches, one at each corner of the lids; `side` is 1 for his left eye. */
+function cornerGeometry(side: number) {
+  const pos: number[] = [], flat: number[] = [], nor: number[] = [], tri: number[] = [], n = 6;
+  for (const out of [1, -1]) {
+    const base = pos.length / 3;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+      const x = 8 + (i / n) * 7, y = -6 + (j / n) * 12, z = (out > 0 ? 7 - 0.27 * (x - 8) : 9) - 0.035 * y * y; pos.push(x * out * side, y, z); flat.push(z); nor.push(0.25 * out * side, 0, 0.97);
+      if (i < n && j < n) { const p = base + i * (n + 1) + j, q = p + n + 1; tri.push(p, q, p + 1, p + 1, q, q + 1); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("ball", new THREE.Float32BufferAttribute(flat, 1)); g.setIndex(tri);
+  return g;
+}
+
 const VERTEX = /* glsl */ `
   uniform mat4 uToRoom, uToEye; attribute float ball; varying vec3 vRoom, vN, vP, vS, vEyeV;
   void main(){
@@ -82,8 +97,8 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
         void main(){
           vec3 n = normalize(vN), N = normalize(vP), v = normalize(uEye - vRoom), look = normalize(vP - vEyeV); vec2 lid = lidsAt(vS.x); vec3 shade = lidShade(vS, lid); float d = length(vP.xy);
           // —— the white: never white. Yellowish, bluer near the iris, red toward the corners, with veins that thin out toward the front
-          float corner = smoothstep(4., 11., abs(vS.x)), nose = smoothstep(5.5, 9.5, -vS.x * uSide);
-          vec3 sclera = mix(vec3(.275, .255, .24), vec3(.255, .185, .16), corner * .7); vec2 q = vec2(atan(vP.y, abs(vP.x)) * 9., d * .55); float warp = en(q * 1.3 + uSide * 3.) * 2.2, thread = abs(en(vec2(q.x * 1.5 + warp, q.y * .7) + 9.) - .5), thin = abs(en(vec2(q.x * 3.7 + warp * 1.7, q.y * 1.3) + 31.) - .5);
+          float corner = smoothstep(4., 11., abs(vS.x)), nose = smoothstep(8., 11.5, -vS.x * uSide);
+          vec3 sclera = mix(vec3(.156, .147, .141), vec3(.140, .104, .090), corner * .7); vec2 q = vec2(atan(vP.y, abs(vP.x)) * 9., d * .55); float warp = en(q * 1.3 + uSide * 3.) * 2.2, thread = abs(en(vec2(q.x * 1.5 + warp, q.y * .7) + 9.) - .5), thin = abs(en(vec2(q.x * 3.7 + warp * 1.7, q.y * 1.3) + 31.) - .5);
           float veins = (smoothstep(.045, .0, thread) * .65 + smoothstep(.03, .0, thin) * .35) * smoothstep(uIris + .8, uIris + 5.5, d); sclera *= 1. - vec3(.10, .52, .50) * veins;
           vec3 soft = normalize(n + .25 * v), l = LAMP_AT - vRoom; float far = length(l); l /= far; vec2 sun = sunSeen(vRoom, n);
           vec3 lamp = uLampC * (2.2 / (far * far)); float wrapped = clamp((dot(n, l) + .35) / 1.82, 0., 1.);
@@ -92,17 +107,17 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
           vec3 face = normalize(vec3(vP.xy / ${CORNEA_R.toFixed(1)}, sqrt(max(.02, 1. - dot(vP.xy, vP.xy) / ${(CORNEA_R * CORNEA_R).toFixed(2)})))), into = refract(look, face, 1. / 1.336); float plane = sqrt(uBall * uBall - uIris * uIris) - .55; vec2 hit = vP.xy + into.xy * ((plane - vP.z) / min(into.z, -.2)); float rad = length(hit) / uIris, ang = atan(hit.y, hit.x);
           float hole = uPupil / uIris, across = clamp((rad - hole) / (1. - hole), 0., 1.); // fibres stretch as the pupil opens
           float fibre = en(vec2(ang * 26., across * 2.2 + 4.)) * .6 + en(vec2(ang * 61., across * 4. + 8.)) * .4, ring = smoothstep(.20, .34, across + (en(vec2(ang * 9., 2.)) - .5) * .12), crypt = smoothstep(.72, .9, en(vec2(ang * 7., across * 5.))) * smoothstep(.1, .4, across);
-          vec3 brown = mix(vec3(.0135, .0080, .0054), vec3(.0080, .0052, .0040), ring); brown *= .45 + 1.15 * fibre; brown *= 1. - .5 * crypt; brown *= 1. - .82 * smoothstep(.72, 1.02, rad);
+          vec3 brown = mix(vec3(.0100, .0060, .0042), vec3(.0060, .0040, .0032), ring); brown *= .45 + 1.15 * fibre; brown *= 1. - .5 * crypt; brown *= 1. - .82 * smoothstep(.72, 1.02, rad);
           vec3 il = normalize((vec4(l, 0.) * uToRoom * modelMatrix0).xyz); float pool = pow(clamp(.5 - .5 * dot(normalize(hit + 1e-4), il.xy), 0., 1.), 2.) * smoothstep(.2, .9, rad); // light crossing the front lands on the far side
           vec3 inside = brown * (roomLight(n) * .9 + lamp * (.35 + 1.9 * pool) * clamp(dot(n, l) + .25, 0., 1.)) * .31831 * 1.6; inside = mix(vec3(.0025, .002, .002), inside, smoothstep(hole - .035, hole + .03, rad));
           float limbus = smoothstep(uIris + .55, uIris - .75, d + (en(vec2(ang * 5., 1.)) - .5) * .25); vec3 c = mix(white, inside, limbus);
           // —— the pink corner by the nose
-          vec2 cq = vec2(-vS.x * uSide - 9.6, vS.y - mix(lid.y, lid.x, .42)); float flesh = nose * smoothstep(3.6, 1.6, length(cq * vec2(1., 1.25)) + (en(vS.xy * 1.4) - .5) * .8); c = mix(c, vec3(.27, .125, .10) * (roomLight(n) + lamp * wrapped) * .31831, max(flesh, .35 * nose));
+          vec2 cq = vec2(-vS.x * uSide - 11.2, vS.y - mix(lid.y, lid.x, .42)); float flesh = nose * smoothstep(2.7, 1.2, length(cq * vec2(1., 1.25)) + (en(vS.xy * 1.4) - .5) * .8); c = mix(c, vec3(.17, .082, .068) * (roomLight(n) + lamp * wrapped) * .31831, max(flesh, .35 * nose));
           c *= shade;
           // toward the nose the lids run together to a point: skin takes over from the eye there
-          { float n0 = smoothstep(5.8, 11., -vS.x * uSide), low = mix(lid.y, lid.x, .36), hi2 = mix(lid.x, low + .3, n0 * n0 * (3. - 2. * n0)), lo2 = mix(lid.y, low - .3, n0); float past = max(vS.y - hi2, lo2 - vS.y); c = mix(c, vec3(.150, .076, .052) * (roomLight(vec3(0., .2, .9)) + lamp * .7) * .31831 * (1. - .35 * smoothstep(1.2, .0, past)), smoothstep(-.12, .22, past)); }
+          { float n0 = smoothstep(8.4, 13., -vS.x * uSide), low = mix(lid.y, lid.x, .36), hi2 = mix(lid.x, low + .3, n0 * n0 * (3. - 2. * n0)), lo2 = mix(lid.y, low - .3, n0); float past = max(vS.y - hi2, lo2 - vS.y); c = mix(c, vec3(.150, .076, .052) * (roomLight(vec3(0., .2, .9)) + lamp * .7) * .31831 * (1. - .35 * smoothstep(1.2, .0, past)), smoothstep(-.12, .22, past)); }
           // the wet rim of the lower lid, before the skin starts
-          float rim = smoothstep(.75, .15, vS.y - lid.y); c = mix(c, vec3(.28, .15, .125) * (roomLight(vec3(0., .8, .6)) + lamp * .6) * .31831 * .8, rim * .55);
+          float rim = smoothstep(.75, .15, vS.y - lid.y); c = mix(c, vec3(.18, .098, .082) * (roomLight(vec3(0., .8, .6)) + lamp * .6) * .31831 * .8, rim * .55);
           gl_FragColor = vec4(c + cabinAir(), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -128,7 +143,7 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
           vec3 r = reflect(-v, n), rb = reflect(-v, nb), at = onLamp(vRoom, r), ab = onLamp(vRoom, rb); float f = schlick(.025, dot(n, v));
           // the lamp, seen in the eye as the long rectangle it is, cut by the lid and softened by lashes
           float w = .30 + .5 * rough, box = at.z > 0. ? smoothstep(1. + w, 1. - w, abs(at.x)) * smoothstep(1. + w, 1. - w, abs(at.y)) : 0.; float open = smoothstep(.2, 2.0, up + 1.2 * r.y * 0.) * smoothstep(-.1, .5, dn);
-          vec3 c = uLampC * box * f * 8.5 * (1. - .72 * rough) * open;
+          vec3 c = uLampC * box * f * 6. * (1. - .72 * rough) * open;
           c += (roomLight(r) * .32 * smoothstep(.9, -.3, r.y) + windowIn(vRoom, r, .12 + .5 * rough) * uPower * .9) * f * open;
           float wide = ab.z > 0. ? smoothstep(2.6, .4, abs(ab.x)) * smoothstep(3.4, .4, abs(ab.y)) : 0.; c += (uLampC * wide * 1.7 + roomLight(rb) * .25) * schlick(.025, dot(nb, v)) * bead * (.55 + .9 * en(vec2(vS.x * 1.3, 3.))) * smoothstep(.0, .12, dn);
           gl_FragColor = vec4(c, 1.);
@@ -136,6 +151,23 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
           #include <colorspace_fragment>
         }`,
     }));
+    // —— the corners: flesh behind the ball, where the lids run on past it
+    const flesh = new THREE.Mesh(cornerGeometry(x > 0 ? 1 : -1), new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uToEye: { value: new THREE.Matrix4() } }, side: THREE.DoubleSide, vertexShader: VERTEX,
+      fragmentShader: /* glsl */ `
+        #include <common>
+        #include <packing>
+        ${LIGHT_GLSL}
+        ${CAPTAIN_GLSL}
+        ${SHADE}
+        void main(){
+          vec3 l = LAMP_AT - vRoom; float far = length(l); vec3 lamp = uLampC * (2.2 / (far * far)); vec2 lid = lidsAt(vS.x);
+          vec3 c = vec3(.105, .050, .036) * (roomLight(normalize(vN)) + lamp * .5) * .31831 * mix(.55, 1., smoothstep(0., 1.6, min(lid.x - vS.y, vS.y - lid.y)));
+          gl_FragColor = vec4(c + cabinAir(), 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    })); flesh.frustumCulled = false; socket.add(flesh);
     shell.renderOrder = 2; ball.frustumCulled = shell.frustumCulled = false; eye.add(ball, shell); out.push(eye);
   });
   const each = LID_POINTS * 2, shapes = lidShapes.length + 1;
