@@ -54,7 +54,7 @@ const VERTEX = /* glsl */ `
       if (own.z > 1.5) { each = min(each, 1.6); if (c > 0) each = 0.; }
     #endif
     #ifdef ON_SKIN
-      float fade = own.z > .5 ? 1. : mix(.30, 1., smoothstep(700., 2600., px));
+      float fade = own.z > .5 ? 1. : mix(.30, 1., smoothstep(1500., 6000., px));
     #else
       float fade = 1.;
     #endif
@@ -85,9 +85,11 @@ const FRAGMENT = /* glsl */ `
       a *= smoothstep(1., .55, abs(vU) * step(.99, vFade)) * smoothstep(1.02, .8, tip);
     #endif
     // each hair picks its own pixels, so hairs lying over one another add up
+    #ifndef ON_SKIN
     { float h = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(seed * 211.) * vec2(5.13, 3.71) + floor(vWho * 97.) * vec2(2.17, 7.31), vec2(.06711056, .00583715)))); a = clamp((a - h) * 1.6 + .5, 0., 1.); }
+    #endif
     if (a < .05) discard;
-    float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0125, .0082, .0062), vec3(.020, .0125, .0085), seed * seed);
+    float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0095, .0068, .0056), vec3(.0145, .0098, .0074), seed * seed);
     #ifdef ON_SKIN
       ao = mix(.45, .62, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .7 : 1.15;
     #endif
@@ -132,13 +134,13 @@ export function buildHair(pack: Pack, skin: Skin, light: CaptainLight, bone: THR
     const mesh = new THREE.Mesh(g, m); mesh.name = name; mesh.frustumCulled = false; mesh.renderOrder = 1; bone.add(mesh); made.push({ mesh, g, n: d.n, most, each, fuller: full || onSkin, thick });
   };
   make(head, "hair", full ? 11 : 6, full ? MOST : 1, 0.0021, full ? 0.00006 : 0.00075, false);
-  make(face, "whiskers", full ? 5 : 3, full ? 3 : 1, 0.0007, 0.000045, true);
+  make(face, "whiskers", full ? 5 : 3, full ? 3 : 1, 0.0007, 0.000036, true);
   // How many to draw goes by how large he is on the screen: fewer, fuller ones from afar.
   const p = new THREE.Vector3(), q = new THREE.Vector3(), size = new THREE.Vector2();
   for (const m of made) m.mesh.onBeforeRender = (renderer, _s, camera) => {
     const to = renderer.getRenderTarget(); tall.value = to ? to.height : renderer.getDrawingBufferSize(size).y;
     const mm = (m.mesh.matrixWorld.getMaxScaleOnAxis() * camera.projectionMatrix.elements[5] * tall.value * 0.5) / Math.max(1e-4, m.mesh.getWorldPosition(p).distanceTo(camera.getWorldPosition(q))) / 1000; // pixels in a millimetre of him
-    if (m.fuller) m.each.value = Math.min(9, Math.max(1, 0.55 / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
+    if (m.fuller) m.each.value = Math.min(9, Math.max(1, (m.mesh.name === "hair" ? 0.55 : 0.36) / (m.thick * 1000 * mm))); // wide enough to fill about a pixel
     m.g.instanceCount = m.n * (m.fuller ? Math.min(m.most, Math.max(1, Math.round(REAL / m.each.value))) : 1);
     (m.mesh.material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   };

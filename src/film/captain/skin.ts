@@ -130,13 +130,13 @@ export function buildSkin(maps: SkinMaps, light: CaptainLight, toHead: THREE.Mat
         float lit = smoothstep(.15, .75, deep.r) * sheen * (1. - .72 * hairy) * smoothstep(0., .25, deep.b + .1);
         // the lamp is wide: its reflection is a soft patch, not a spot
         vec3 at = onLamp(vRoom, r); vec2 k = clamp(at.xy, -1., 1.); vec3 lr = normalize(LAMP_AT + LAMP_W * k.x + LAMP_H * k.y - vRoom); float wide1 = a1 + .10;
-        float f = schlick(.028, dot(v, normalize(lr + v))); shine += uLampC * f * (.45 * glint(nf, v, lr, wide1) + .55 * glint(n, v, lr, a2 + .05)) * .72;
+        float f = schlick(.028, dot(v, normalize(lr + v))); shine += uLampC * f * (.45 * glint(nf, v, lr, wide1) + .55 * glint(n, v, lr, a2 + .05)) * .58;
         shine += uSunC * uPower * sun.x * min(schlick(.028, dot(v, normalize(SUN_AT + v))), .34) * (.4 * glint(nf, v, SUN_AT, a1 + .06) + .6 * glint(n, v, SUN_AT, a2)) * .55;
-        shine += uRimC * min(schlick(.028, dot(v, normalize(RIM_D + v))), .22) * glint(n, v, RIM_D, a2 + .10) * .8;
-        float g0 = schlick(.028, nv) * (1. - rough * .75); shine += roomLight(r) * g0 * .30 + windowIn(vRoom, r, .5 + .4 * rough) * g0 * .4;
+        shine += uRimC * min(schlick(.028, dot(v, normalize(RIM_D + v))), .22) * glint(n, v, RIM_D, a2 + .10) * .40;
+        float g0 = schlick(.028, nv) * (1. - rough * .75); g0 = min(g0, .16); shine += roomLight(r) * g0 * .26 + windowIn(vRoom, r, .5 + .4 * rough) * g0 * .3;
         col += shine * lit;
         // the finest hairs on his skin catch light where he turns away
-        float edge = pow(1. - nv, 3.5); col += (roomLight(-v) * .035 + uSunC * uPower * sun.y * .05 * smoothstep(.1, .8, dot(-v, SUN_AT))) * edge * (1. - hairy) * deep.r;
+        float edge = pow(1. - nv, 3.5); col += (roomLight(-v) * .010 + uSunC * uPower * sun.y * .022 * smoothstep(.1, .8, dot(-v, SUN_AT))) * edge * (1. - hairy) * deep.r;
         gl_FragColor = vec4(col + cabinAir(), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
