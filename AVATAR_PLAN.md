@@ -97,7 +97,15 @@ Third round, after he looked on his phone: "this looks like a duck", "the ears a
 - Nose: a round tip that hangs below the wings, a groove beside each wing, and small nostrils in place of the scan's smeared shadow.
 - Brows start further apart and thin out at both ends; the beard stays dark in the sun; the chin draws in as he smiles.
 
-Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; in the sunset his beard looks browner than in daylight.
+Fourth round, after he looked again: "why the smile suddenly", "why is a patch of hair missing from the back of my head", "do you think eyes are matching now?", "jaw looks a bit broad".
+
+- `tune.py` bends the space round the head just before packing, so skin, eyes, hair, beard and mouth move together: eyes 1.75 mm closer to the nose each side, lower face 5 mm longer at rest, jaw drawn in toward the chin, sides of the hair 2.5 mm wider. Sized against both front photos laid over the render in strips.
+- Eyes: the shade under the brow's tail, below the eye and beside the root of the nose is set from how dark each spot is against his cheek in the photos.
+- Fade: the two halves of the nape had different skin tones and hair that parted down the middle. Both sides now share one tone, hair falls straight there and runs across the join.
+- Smile: it builds with the turn, eyes before mouth, and takes at least a second and a half however fast the page is scrolled.
+- The sun's haze no longer washes out his beard, which draws the jaw.
+
+Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour.
 
 ## 6. Private things
 

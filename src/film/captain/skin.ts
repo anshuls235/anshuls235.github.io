@@ -139,7 +139,7 @@ export function buildSkin(maps: SkinMaps, light: CaptainLight, toHead: THREE.Mat
         col += shine * lit;
         // the finest hairs on his skin catch light where he turns away
         float edge = pow(1. - nv, 3.5); col += (roomLight(-v) * .010 + uSunC * uPower * sun.y * .022 * smoothstep(.1, .8, dot(-v, SUN_AT))) * edge * (1. - hairy) * deep.r;
-        gl_FragColor = vec4(col + cabinAir(), 1.);
+        gl_FragColor = vec4(col + cabinAir() * mix(.8, .3, hairy * smoothstep(.56, .64, vUv.y)), 1.); // the haze must not wash out his beard: it draws his jaw
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

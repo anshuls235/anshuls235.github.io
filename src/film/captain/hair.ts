@@ -108,9 +108,11 @@ const FRAGMENT = /* glsl */ `
     c += strand(t, v, RIM_D, colour, seed, n) * uRimC * ao * 1.1 * back;
     vec3 r = reflect(-v, normalize(n)); c += (colour * .32 * roomLight(n) + vec3(.0034, .0030, .0026) * roomLight(r) * (.4 + .6 * abs(dot(t, normalize(vec3(.8, .2, .5)))))) * ao;
     #ifdef ON_SKIN
-      if (vHair.z < .5) c *= .55;  // his beard is near black, whatever the sun does
+      float haze = vHair.z < .5 ? .3 : .8; if (vHair.z < .5) c *= .55;  // his beard is near black, whatever the sun does
+    #else
+      const float haze = 1.;
     #endif
-    gl_FragColor = vec4(c + cabinAir(), a);
+    gl_FragColor = vec4(c + cabinAir() * haze, a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

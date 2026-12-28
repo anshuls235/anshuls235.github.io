@@ -25,12 +25,14 @@ def main(out):
     z=np.load('shapes.npz') if os.path.exists('shapes.npz') else np.load('skinmesh2.npz'); body=skinned('body'); I0=body['ibm'][body['names'].index('head')]; P=Pack()
     V,N,UV,T,J,W=[z[k] for k in('V','N','UV','T','J','W')]; from strands import line,bearing; ov=V[:,1]-line(bearing(V)[0]); o,s=order(T,len(V)); T=s[T]; V,N,UV,J,W=V[o],N[o],UV[o],J[o],W[o]
     names=[str(x) for x in z['names']]; to=np.array([body['names'].index(n) if n in body['names'] else 0 for n in names]); use=np.unique(J[W>0]); assert all(names[i] in body['names'] for i in use); print('joints',[names[i] for i in use])
+    from tune import bend,turned,LAUGH; V0=V; N=turned(V0,N); V=bend(V0)
     P.add('pos',V,'i16','fit',True); P.add('nor',N,'i8',127); P.add('uv',UV,'i16',30000,True); P.add('tri',T,'u16',None,True); P.add('jnt',to[J],'u8'); w=np.round(W*255); w[np.arange(len(w)),w.argmax(1)]+=255-w.sum(1); P.add('wgt',w,'u8')
     M=z['M'][:,o]; mn=[str(x) for x in z['mnames']] if 'mnames' in z else ['smile','blinkL','blinkR']
     for n,m in zip(mn,M):
+        m=np.where(np.linalg.norm(m,axis=1,keepdims=True)>1e-9,bend(V0+m,LAUGH if n=='smile' else 1.)-V,0) if n!='smile' else bend(V0+m,LAUGH)-V
         i=np.where(np.linalg.norm(m,axis=1)>1.5e-5)[0]; P.add('m_'+n+'_i',i,'u16',None,True); P.add('m_'+n,m[i],'i16',1e6*1.0 if np.abs(m).max()<.032 else 5e5,True)
     P.meta['shapes']=mn; P.meta['toHead']=I0.T.ravel().tolist()      # from the body's own numbers to metres round the head bone, column by column
-    from eyefit import balls; P.meta['eyes']=[[*c.round(6).tolist(),round(float(r),6)] for c,r in balls()]
+    from eyefit import balls; P.meta['eyes']=[[*bend(c).round(6).tolist(),round(float(r),6)] for c,r in balls()]
     
     for f in('strands.npz','lids.npz'):
         if os.path.exists(f):

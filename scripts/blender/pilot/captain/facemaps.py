@@ -24,7 +24,7 @@ def split(rgb):
     from scipy.spatial import cKDTree
     q=np.stack([np.log(T[...,0]/T[...,1]),.8*np.log(T[...,1]/T[...,2])],-1).reshape(-1,2); c=np.maximum(rgb,2e-4); p=np.stack([np.log(c[...,0]/c[...,1]),.8*np.log(c[...,1]/c[...,2])],-1); d,i=cKDTree(q).query(p.reshape(-1,2).astype(np.float32),k=4,workers=4); w=1/(d+1e-4); w/=w.sum(1,keepdims=True)
     um=((i%n)*w).sum(1)/(n-1); ub=((i//n)*w).sum(1)/(n-1); um=um.reshape(p.shape[:-1]); ub=ub.reshape(p.shape[:-1]); return um,ub
-TAB=flesh.table(128).astype(np.float32)
+TAB=flesh.table(128).astype(np.float32); DEEP=1.2      # how much shade lies round his eyes
 def back(um,ub): return cv2.remap(TAB,(np.clip(um,0,1)*127).astype(np.float32),(np.clip(ub,0,1)*127).astype(np.float32),cv2.INTER_LINEAR)
 INK=(0,0)      # what the drawn hairs take off the skin, and where they are: laid on last
 def charted(sid):
@@ -97,11 +97,14 @@ def main():
         cr=up+6.0-1.6*S(-6,-14,ox)-1.4*S(8,15,ox); wd=S(-15.5,-10,ox)*S(17.5,12,ox); a_=oy-cr
         d=d-on*(.62*bl(a_/.62)*wd+.42*np.where(a_>0,np.exp(-a_/4.2),bl(a_/.9))*S(-17,-9,ox)*S(19,9,ox)*(1+.35*S(2,-10,ox)))
         # deep-set: brown shade under the brow bone, deepest by the nose, and a tired hollow below
-        hol=(.24+.16*S(5,-11,ox))*bl((oy-up-6.6)/4.4)*S(-21,-10,ox)*S(19,7,ox)+.20*bl((ox+14.5)/4.6)*bl((oy-1.5)/7.5)+.30*bl((oy-dn+4.6)/3.4)*S(-17,-9,ox)*S(17,7,ox)+.16*S(.4,1.6,oy-up)*S(6.4,5,oy-up)*S(-13,-8,ox)*S(15,9,ox); d=d-on*hol; um2=um2+on*.10*hol
+        hol=(.24+.16*S(5,-11,ox))*bl((oy-up-6.6)/4.4)*S(-21,-10,ox)*S(19,7,ox)+.20*bl((ox+14.5)/4.6)*bl((oy-1.5)/7.5)+.30*bl((oy-dn+4.6)/3.4)*S(-17,-9,ox)*S(17,7,ox)+.16*S(.4,1.6,oy-up)*S(6.4,5,oy-up)*S(-13,-8,ox)*S(15,9,ox); d=d-on*hol*DEEP; um2=um2+on*.10*hol*DEEP
+        # how dark each part of the socket is against his cheek, read off both photos: under the tail of the brow, below the eye, and beside the root of the nose
+        far=.80*(.62*bl((ox-10.5)/6.5)*bl((oy-9.)/4.2)+.36*bl((ox+1.)/12.)*bl((oy+12.)/5.5)+.42*bl((ox+15.)/5.2)*bl((oy+1.5)/9.)+.30*bl((ox+6.)/9.)*bl((oy+17.)/6.5)); d=d-on*far; um2=um2+on*.08*far; ub2=ub2+on*.03*far
         d=d-on*(2.0*bl((oy-up-.25)/.9)*S(-10.5,-7.5,ox)*S(14.5,11,ox)+.62*bl((oy-dn+.25)/.55)*S(-9,-5,ox)*S(13,10,ox)+.20*S(-.5,-2.5,oy-dn)*S(-12,-5,oy-dn)*S(-14,-8,ox)*S(15,8,ox))
         cn=on*S(8.8,10.2,np.abs(ox))*S(16.5,14.5,np.abs(ox))*S(.9,.0,oy-up)*S(-1.1,-.1,oy-dn)*S(9.4,8.6,X_[...,2]*1000-c_[2]*1000); d=d*(1-cn)+(-.62)*cn      # in the corners the lids fold behind each other: one plain shade
         d=d-on*.30*bl((ox+13.5)/3.6)*bl((oy-3.5)/6.5); um2=um2+on*.045*S(-.5,-2.5,oy-dn)*S(-12,-5,oy-dn)*S(-14,-8,ox)*S(15,8,ox)
     d[int(.945*N):int(.985*N),int(.965*N):]=-.62
+    d=d+.17*bl(X_[...,0]*1000/7.5-.13)*bl((X_[...,1]*1000-24)/19)*(X_[...,2]>.08)      # the light on the ridge of his nose
     # lips in the shade his photo has them, and the dark line where they meet
     li=S(.35,.8,lips); d=d*(1-li)+G(d.astype(np.float32),2.6)*li; um2=um2*(1-li)+nblur(um2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; ub2=ub2*(1-li)+nblur(ub2.astype(np.float32),li.astype(np.float32)+1e-6,14)*li; lo_=li*S(.768,.780,yy); d=d-.24*lo_-.02*li; ub2=ub2+.03*li; um2=um2+.02*li; d=d-.10*li
     ab=np.exp(-((yy-.728)/.016)**2)*S(.115,.085,np.abs(xx-.5))*(1-li); ck9=(np.hypot((np.abs(xx-.5)-.165)/.03,(yy-.62)/.02)<1)
@@ -121,6 +124,10 @@ def main():
         for a_ in(d,um2,ub2): b_=nblur(a_.astype(np.float32),(fc_>0).astype(np.float32),4); a_[ys[st],xs[st]]=(b_[ys[j],xs[j]]*w_).sum(1)
         for a_ in(d,um2,ub2): b_=nblur(a_.astype(np.float32),(np.isin(np.arange(N*N).reshape(N,N),ys[st].astype(np.int64)*N+xs[st])).astype(np.float32),4); a_[ys[st],xs[st]]=b_[ys[st],xs[st]]
         d+=INK[0]; hair=np.maximum(hair,INK[1])
+        from skull import find      # behind, both halves of his neck and head are the same skin
+        ba=np.abs(find(P[st])[0]); by=np.clip((P[st][:,1]*1000+120)/4,0,79).astype(int); kb=S(92,125,ba); wb=np.maximum(kb,1e-4)
+        for a_ in(d,um2,ub2):
+            v_=a_[ys[st],xs[st]].astype(float); m_=np.bincount(by,v_*wb,80)/np.maximum(np.bincount(by,wb,80),1e-9); has=np.bincount(by,kb,80)>50; m_=np.interp(np.arange(80),np.where(has)[0],m_[has]); m_=np.convolve(np.pad(m_,4,mode='edge'),np.ones(9)/9,'valid'); a_[ys[st],xs[st]]=v_*(1-kb)+m_[by]*kb
         d[ys[st],xs[st]]+=mot[ys[st],xs[st]]; sid=np.load('side.npy') if len(sys.argv)<2 else np.zeros((3,N,N),np.float32); ci,ct=charted(sid) if sid.any() else (0*sid[0],0*sid[0]); y_,x_=ys[st],xs[st]; d[y_,x_]+=np.log(1-.86*ci[y_,x_])-ct[y_,x_]; hair[y_,x_]=np.clip(ci[y_,x_]*1.1+1.3*ct[y_,x_],0,1)
         Q=q['N']; ud=S(-.10,-.60,Q[:,1])*S(-.058,-.068,P[:,1])*S(-.108,-.092,P[:,1])*S(.0,.035,P[:,2])*(~band); d[ys,xs]-=.42*ud      # under his chin and jaw the light falls off, so the jaw keeps its edge
         strip=np.zeros((N,N),np.uint8); strip[ys[st],xs[st]]=1

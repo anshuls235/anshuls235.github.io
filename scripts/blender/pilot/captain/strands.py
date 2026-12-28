@@ -90,7 +90,7 @@ def main():
     print('beard',len(B),'brows',len(W),'lashes',[len(l[0]) for l in la]); np.savez('strands.npz',P=P,ao=ao,seed=sd,edge=eg,sV=sv,sN=sn,sT=st,sO=so,F=F,FU=U,FK=kind,count=np.array([len(B),len(W),sum(len(l[0]) for l in la)]))
 def pack(P):
     """points as steps from root to tip, in hundredths of a millimetre"""
-    z=np.load('strands.npz')
+    from tune import bend,turned; z=dict(np.load('strands.npz')); z['sN']=turned(z['sV'],z['sN']); z['P'],z['F'],z['sV']=bend(z['P']),bend(z['F']),bend(z['sV'])
     for n,H in(('hair',z['P']),('face',z['F'])):
         o=np.lexsort((np.round(H[:,0,2],2),np.round(H[:,0,1],2))) if n=='hair' and False else np.arange(len(H)); P.add(n+'Root',H[:,0],'i16',2e5); d=np.diff(np.round(H*(1e5 if n=='hair' else 2e5)),axis=1); P.add(n+'Step',d.reshape(len(H),-1),'i16'); P.meta[n]={'k':1e-5 if n=='hair' else 5e-6,'points':int(H.shape[1])}
     P.add('hairAo',z['ao']*255,'u8'); P.add('hairSeed',z['seed']*255,'u8'); P.add('hairEdge',z['edge']*255,'u8'); P.add('faceUv',z['FU'],'u16',65535); P.add('faceKind',z['FK'],'u8'); P.meta['faceCount']=[int(x) for x in z['count']]

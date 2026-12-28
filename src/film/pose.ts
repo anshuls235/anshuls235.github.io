@@ -66,8 +66,10 @@ export function lookAtPoint(eye: THREE.Object3D, rest: THREE.Quaternion, forward
 // for every frame, so nothing can build up however long he sits there.
 const roll = (n: number) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
 const ease = (x: number) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
-/** Where in the scene the smile starts, and how long it takes to arrive. */
-export const SMILE_AT = 0.735, SMILE_S = 0.4;
+/** How much of his smile belongs to each point of the turn, and the quickest the whole of it can come, in seconds. */
+export const smileDue = (q: number) => ease((q - 0.55) / 0.2), SMILE_S = 1.5;
+/** One smile, in the order a real one comes: the eyes begin, then the mouth follows. */
+export const smileParts = (s: number) => ({ eyes: ease(s / 0.6), mouth: ease((s - 0.14) / 0.86) });
 /** A blink: two frames down, one shut, about four to ease open, at 24 a second. */
 const DOWN = 0.07, SHUT = 0.082;
 export const BLINK_S = 0.262;

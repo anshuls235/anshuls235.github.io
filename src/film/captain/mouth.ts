@@ -32,6 +32,7 @@ export function buildMouth(pack: Pack, light: CaptainLight, bone: THREE.Object3D
         float soft = clamp((dot(n, l) + .4) / 1.4, 0., 1.), shut = mix(.25, 1., uParted) * vWhat.y;
         vec3 col = c * (roomLight(normalize(n + .4 * v)) * .92 + lamp * soft * .95) * .31831 * shut;
         if (kind < 1.5 || kind > 2.5) col += (roomLight(reflect(-v, n)) * .5 * schlick(.045, max(dot(n, v), 0.)) + lamp * glint(n, v, l, .10) * schlick(.045, max(dot(normalize(l + v), v), 0.)) * .32) * shut * (kind > .5 ? .22 : 1.);
+        if (kind > 1.5 && kind < 2.5) col = mix(col, vec3(.34, .17, .09), smoothstep(-8., 2., vP.y)); // above his mouth the dark sits behind his cheeks: skin-coloured, so a hairline gap between two faces is no black dot
         gl_FragColor = vec4(col + cabinAir(), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

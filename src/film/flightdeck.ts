@@ -10,7 +10,7 @@
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
 import { faceAt, lidFollow, pupilAt } from "./captain/life";
-import { aimHead, BLINK_S, DEG, headAngle, headTurn, lidAt, lifeAt, lookAtPoint, PoseKeeper, SMILE_AT, SMILE_S, turnBy } from "./pose";
+import { aimHead, BLINK_S, DEG, headAngle, headTurn, lidAt, lifeAt, lookAtPoint, PoseKeeper, SMILE_S, smileDue, smileParts, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { buildCaptain, KAPPA, type Captain } from "./captain/captain";
@@ -286,7 +286,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       ];
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
-  let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileFrom = 0, smileAt = 0, blinkAt = -1e9;
+  let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileAt = 0, blinkAt = -1e9;
   const gazeAt = V(0, 0, 0), gaze = V(0, 0, 0);
   const e = new THREE.Euler(), pilotQ = new THREE.Quaternion();
   const eyeP = V(0, 0, 0), lookP = V(0, 0, 0);
@@ -367,17 +367,18 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         const hang = (jacket as THREE.SkinnedMesh | null)?.morphTargetInfluences; if (hang) hang[0] = 1 - ss(0.1, 0.75, turn); // his jacket falls differently with his hands on the controls
         if (captain) {
           captain.light.shadow(sun, room);
-          // He is serious at the controls. The smile starts as his head arrives and takes 0.4 s, however the page is scrolled.
-          const glad = q > SMILE_AT;
-          if (glad !== smiling) { smiling = glad; smileFrom = smile; smileAt = t; if (glad) blinkAt = t + 40; }
-          smile = Math.min(1, Math.max(0, smileFrom + ((smiling ? 1 : -1) * (t - smileAt)) / 1000 / SMILE_S)); // by the clock, so a slow device gets there too
-          if (smile !== (smiling ? 1 : 0)) busy = true; // keep drawing until it has arrived, also where nothing else moves
+          // He is serious at the controls. As he comes round and sees you the smile builds with the turn, but
+          // never faster than a face can, so a quick scroll does not switch it on.
+          const due = smileDue(q), step = Math.max(0, t - smileAt) / 1000 / SMILE_S; smileAt = t;
+          if (due > 0.03 !== smiling) { smiling = due > 0.03; if (smiling) blinkAt = t + 40; }
+          smile += Math.min(step, Math.max(-step, due - smile));
+          if (smile !== due) busy = true; // keep drawing until it has arrived, also where nothing else moves
           const since = (t - blinkAt) / 1000; if (since >= 0 && since < BLINK_S) busy = true;
           const blink = Math.max(lidAt(since), since > 1.6 ? life.blink * calm : 0); // no second blink on top of the smile's own
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
-          const glow = smile * smile * (3 - 2 * smile);
+          const { eyes: warm, mouth: glow } = smileParts(smile);
           const face = faceAt(t / 1000, life.breath), k2 = calm, still = 1 - 0.6 * glow, look = gaze.copy(eyes[0].ahead).applyQuaternion(eyes[0].o.quaternion), follow = lidFollow(Math.asin(Math.max(-1, Math.min(1, look.y))));
-          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.32 * glow); captain.shape("browUp", face.browUp * k2 * still); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
+          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.32 * warm); captain.shape("browUp", face.browUp * k2 * still); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
           captain.shape("corner", face.corner * k2); captain.shape("jaw", face.jaw * k2 * still); captain.shape("flare", face.flare * k2);
           const shut = [blink, Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0)]; captain.shape("blinkL", shut[0]); captain.shape("blinkR", shut[1]); captain.shape("lidDown", (follow - 0.6 * face.wide * k2) * (1 - blink));
           captain.eyes.pupil.value = pupilAt(t / 1000, lit * (1 - 0.5 * turn), blink);

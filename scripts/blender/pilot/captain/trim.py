@@ -19,20 +19,23 @@ def table():
     L=3.0+1.6*S(20,55,y)+4.2*S(58,84,y); L=L*(1-b)+(2.6+1.6*S(-30,15,y)+4.5*S(15,66,y))*b; L=L*(1-beard)+(4.0+1.0*corner)*beard
     # the way it lies: down the sideburn, back over the ear, round toward the nape; on the jaw down and then back along the edge
     back_=.30*S(60,52,a)*0+.55*S(42,66,y)*S(48,66,a)+.35*S(66,80,a)*S(35,50,y); down=1-.35*S(60,84,y); nb=S(110,124,a); back_=back_*(1-nb)+(.35+.9*S(20,-25,y))*nb; down=down*(1-nb)+(1-.62*S(20,-25,y))*nb
+    mid=S(178,150,a); back_=back_*mid; down=down*mid+(1-mid)      # down the middle of his nape it falls straight, so the two sides meet without a parting
     jb=beard*S(-28,-52,y); back_=back_*(1-beard)+(.10+1.15*jb*S(18,34,a)-.35*S(30,15,a)*(1-jb))*beard; down=down*(1-beard)+(1-.55*jb*S(18,34,a))*beard; _t=dens,L,back_,down; return _t
 def at(k,a,y):
     """look the chart up at bearings (either side) and heights in mm"""
     f=table()[k]; x=(np.abs(a)-A0)*DEG*PX/4-.5; v=(Y1-y)*PX/4-.5; return map_coordinates(f.astype(np.float32),[np.asarray(v,np.float32),np.asarray(x,np.float32)],order=1,mode='nearest')
 def drawn(seed=4):
-    """both sides, each its own hairs: how much ink lies at each point of the chart, 0 to 1"""
-    out=[]
+    """both sides, each its own hairs: how much ink lies at each point of the chart, 0 to 1. A hair that runs past the middle of his nape goes on on the other side."""
+    dens,L,bk,dn=table(); w=dens.ravel(); area=W_*H_/PX/PX; n=int(w.mean()*area*1.35); f=lambda t,x,y:t[np.clip((y/4).astype(int),0,t.shape[0]-1),np.clip((x/4).astype(int),0,t.shape[1]-1)]; hairs=[]; out=[]
     for s in(0,1):
-        rng=np.random.default_rng(seed+s); dens,L,bk,dn=table(); w=dens.ravel(); area=W_*H_/PX/PX; n=int(w.mean()*area*1.35); i=rng.choice(len(w),n,p=w/w.sum()); py,px=np.unravel_index(i,dens.shape); x=(px+rng.random(n))*4; y=(py+rng.random(n))*4; lay=np.zeros((H_,W_),np.float32); f=lambda t,x,y:t[np.clip((y/4).astype(int),0,t.shape[0]-1),np.clip((x/4).astype(int),0,t.shape[1]-1)]
+        rng=np.random.default_rng(seed+s); i=rng.choice(len(w),n,p=w/w.sum()); py,px=np.unravel_index(i,dens.shape); x=(px+rng.random(n))*4; y=(py+rng.random(n))*4
         l=f(L,x,y)*rng.uniform(.55,1.05,n)*PX; turn=rng.normal(0,.20,n); bend=rng.normal(0,.30,n); pts=[np.stack([x,y],1)]
         for k in range(4): u,v=f(bk,x,y),f(dn,x,y); q=np.hypot(u,v)+1e-6; u,v=u/q,v/q; t=turn+bend*k/4; c,s_=np.cos(t),np.sin(t); x=x+(u*c-v*s_)*l/4; y=y+(u*s_+v*c)*l/4; pts.append(np.stack([x,y],1))
-        pts=np.round(np.stack(pts,1)*16).astype(np.int32); shade=rng.uniform(.55,1,n)
+        hairs.append(np.stack(pts,1))
+    for s in(0,1):
+        o=hairs[1-s]; o=o[o[...,0].max(1)>W_-1]*[-1,1]+[2*W_,0]; pts=np.round(np.concatenate([hairs[s],o])*16).astype(np.int32); lay=np.zeros((H_,W_),np.float32)
         for g in range(6):
-            one=np.zeros((H_,W_),np.uint8); sel=np.arange(n)%6==g; cv2.polylines(one,list(pts[sel]),False,255,1,cv2.LINE_AA,4); lay=1-(1-lay)*(1-one/255.*(.60+.07*g))
+            one=np.zeros((H_,W_),np.uint8); sel=np.arange(len(pts))%6==g; cv2.polylines(one,list(pts[sel]),False,255,1,cv2.LINE_AA,4); lay=1-(1-lay)*(1-one/255.*(.60+.07*g))
         out.append(lay)
     return out
 if __name__=='__main__': 
