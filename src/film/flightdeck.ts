@@ -377,7 +377,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
           const glow = smile * smile * (3 - 2 * smile);
           const face = faceAt(t / 1000, life.breath), k2 = calm, still = 1 - 0.6 * glow, look = gaze.copy(eyes[0].ahead).applyQuaternion(eyes[0].o.quaternion), follow = lidFollow(Math.asin(Math.max(-1, Math.min(1, look.y))));
-          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.08 * glow); captain.shape("browUp", face.browUp * k2 * still + 0.22 * glow); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
+          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.32 * glow); captain.shape("browUp", face.browUp * k2 * still); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
           captain.shape("corner", face.corner * k2); captain.shape("jaw", face.jaw * k2 * still); captain.shape("flare", face.flare * k2);
           const shut = [blink, Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0)]; captain.shape("blinkL", shut[0]); captain.shape("blinkR", shut[1]); captain.shape("lidDown", (follow - 0.6 * face.wide * k2) * (1 - blink));
           captain.eyes.pupil.value = pupilAt(t / 1000, lit * (1 - 0.5 * turn), blink);

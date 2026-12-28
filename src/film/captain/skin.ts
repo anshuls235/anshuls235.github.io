@@ -102,20 +102,22 @@ export function buildSkin(maps: SkinMaps, light: CaptainLight, toHead: THREE.Mat
         vec3 px = dFdx(vRoom), py = dFdy(vRoom); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 a = cross(py, soft), b = cross(soft, px);
         vec3 t = a * ux.x + b * uy.x, c = a * ux.y + b * uy.y; float s = inversesqrt(max(max(dot(t, t), dot(c, c)), 1e-20)); t *= s; c *= s;
         vec4 rel = texture2D(uRelief, vUv), look = texture2D(uBlood, vUv); float tone = texture2D(uTone, vUv).r; vec3 deep = texture2D(uDepth, vUv).rgb;
-        vec2 tilt = (rel.rg * 2. - 1.) * 1.15; float hairy = look.b, rough = rel.b, blood = look.g, sheen = 1.;
+        vec2 tilt = (rel.rg * 2. - 1.) * 1.15; float hairy = look.b, rough = rel.b, blood = look.g, sheen = 1.; vec3 pale = vec3(1.);
         #ifdef FOLDS
           // creases that form as he moves: each strain draws its own
           vec3 fold = texture2D(uFolds, vUv).rgb; vec2 e = vec2(1. / 512., 0.);
           vec3 fx = texture2D(uFolds, vUv + e.xy).rgb - fold, fy = texture2D(uFolds, vUv + e.yx).rgb - fold; float crease = dot(fold - .5, uStrain.xyz);
           tilt += vec2(dot(fx, uStrain.xyz), dot(fy, uStrain.xyz)) * 5.; blood += .10 * max(-crease, 0.) + .045 * uStrain.z * smoothstep(.10, .0, length((vUv - vec2(vUv.x < .5 ? .33 : .67, .60)) * vec2(1., 1.2))) - .07 * uStrain.w * smoothstep(.09, .03, length((vUv - vec2(.5, .77)) * vec2(1., 2.4)));
           sheen -= clamp(-crease, 0., 1.) * .8;
+          // drawn tight over his teeth, his lips go paler and pinker
+          float lipped = smoothstep(1.1, .75, length((vUv - vec2(.5, .772)) / vec2(.098, .036))) * uStrain.z; pale = 1. + lipped * vec3(.62, .34, .34); pale *= 1. - .34 * uStrain.z * clamp(-crease * 2.2, 0., 1.);
         #endif
         vec3 n = normalize(soft + t * tilt.x + c * tilt.y);
         // relief too fine for the maps, by the size of a pixel on his skin
         float mm = length(px) * 1000., close = smoothstep(.34, .10, mm) * (1. - .8 * hairy); vec3 nf = n;
         if (close > .01) { vec4 p1 = pores(vRest / 1.15), p2 = pores(vRest / .52 + 7.); vec3 g = p1.xyz * .10 + p2.xyz * .085; g -= soft * dot(g, soft); nf = normalize(n + g * close * (.7 + .5 * deep.b)); rough += .05 * close * p1.w; }
         // colour: melanin and blood, then what else the scan showed
-        vec3 skin = fleshColour(look.r, blood) * (2. * tone * tone); float y = dot(skin, vec3(.3, .6, .1)); skin = mix(skin, y * vec3(1.0, .93, .92), hairy * .8);
+        vec3 skin = fleshColour(look.r, blood) * (2. * tone * tone); float y = dot(skin, vec3(.3, .6, .1)); skin = mix(skin, y * vec3(1.0, .93, .92), hairy * .8) * pale * (1. - .42 * hairy * smoothstep(.56, .64, vUv.y));
         vec2 sun; vec3 wrap = vec3(.42, .16, .10) * (1. - hairy * .7), e0;
         #ifdef FULL
           e0 = arriving(vRoom, n, soft, vUv, vec3(.05, .02, .01), sun);

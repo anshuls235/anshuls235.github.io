@@ -5,6 +5,7 @@ import { LIGHT_GLSL, type DeckLight } from "../deck-light";
 import { buildEyes, KAPPA, type Eyes } from "./eyes";
 import { buildHair } from "./hair";
 import { CAPTAIN_GLSL, captainLight, type CaptainLight } from "./light";
+import { buildMouth } from "./mouth";
 import { Pack, unzipped } from "./pack";
 import { buildSkin, type Skin } from "./skin";
 
@@ -44,9 +45,9 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
   const place = (a: Float32Array) => { for (let i = 0; i < a.length; i += 3) v.fromArray(a, i).applyMatrix4(fromHead).toArray(a, i); return a; };
   const aim = (a: Float32Array) => { for (let i = 0; i < a.length; i += 3) v.fromArray(a, i).applyMatrix3(turn).normalize().toArray(a, i); return a; };
   const g = new THREE.BufferGeometry();
-  place(pos); aim(nor);
+  const front = pos.slice(); place(pos); aim(nor);
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); g.setAttribute("uv", new THREE.BufferAttribute(pack.real("uv"), 2));
-  g.setAttribute("skinIndex", new THREE.BufferAttribute(pack.whole("jnt"), 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(pack.whole("wgt"), 4, true)); g.setIndex(new THREE.BufferAttribute(pack.whole("tri"), 1));
+  g.setAttribute("skinIndex", new THREE.BufferAttribute(pack.whole("jnt"), 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(pack.whole("wgt"), 4, true)); const inner = mouthLast(pack.whole("tri") as Uint16Array, front); g.setIndex(new THREE.BufferAttribute(inner.tri, 1));
   const names = pack.meta.shapes as string[], tri = g.index!.array, flatN = faceNormals(pos, tri);
   g.morphTargetsRelative = true; g.morphAttributes.position = []; g.morphAttributes.normal = [];
   for (const name of names) {
@@ -60,6 +61,10 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
   const skin = buildSkin(maps, light, toHead, full), head = new THREE.SkinnedMesh(g, skin.material);
   head.name = "face"; head.frustumCulled = false; head.castShadow = true; head.receiveShadow = false; head.updateMorphTargets(); head.morphTargetInfluences = names.map(() => 0);
   head.position.copy(body.position); head.quaternion.copy(body.quaternion); head.scale.copy(body.scale); body.parent!.add(head); head.bind(body.skeleton, body.bindMatrix); skin.attach(head, bone);
+  // the inside of his cheeks, for the sliver that shows past the corners of an open mouth: the same surface seen from behind, dark
+  g.addGroup(inner.start, inner.tri.length - inner.start, 0);
+  const cheeks = new THREE.SkinnedMesh(g, [new THREE.MeshBasicMaterial({ color: 0x32160f, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 24 })]); cheeks.name = "cheeks"; cheeks.frustumCulled = false; cheeks.visible = false; cheeks.morphTargetInfluences = head.morphTargetInfluences;
+  cheeks.position.copy(head.position); cheeks.quaternion.copy(head.quaternion); cheeks.scale.copy(head.scale); body.parent!.add(cheeks); cheeks.bind(body.skeleton, body.bindMatrix);
 
   tuck(body, toHead);
 
@@ -70,8 +75,8 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
 
   const weights: Record<string, number> = {};
   const eyes = buildEyes(pack.meta.eyes as number[][], pack.meta.iris as number, pack.real("lids"), pack.meta.lidShapes as string[], light, bone, full);
-  const parts: THREE.Object3D[] = [head, under, ...hair.parts];
-  return { head, light, skin, eyes, parts, shape(name, amount) { const i = names.indexOf(name); weights[name] = amount; if (i >= 0) head.morphTargetInfluences![i] = amount; }, settle() { eyes.lids(weights); } };
+  const mouth = buildMouth(pack, light, bone), parts: THREE.Object3D[] = [head, cheeks, under, mouth.mesh, ...hair.parts];
+  return { head, light, skin, eyes, parts, shape(name, amount) { const i = names.indexOf(name); weights[name] = amount; if (name === "smile") { mouth.open(amount); cheeks.visible = mouth.mesh.visible; } if (i >= 0) head.morphTargetInfluences![i] = amount; }, settle() { eyes.lids(weights); } };
 }
 
 /** The jacket's mesh carries a plain patch of neck: sink it, so the real skin runs down to his shirt; and tone his hands. */
@@ -96,6 +101,13 @@ function scalpMaterial(light: CaptainLight) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`, });
+}
+
+/** Faces round the mouth moved to the end of the list, so they can be drawn on their own; places in metres round the head bone. */
+function mouthLast(tri: Uint16Array, at: Float32Array) {
+  const near = (i: number) => Math.abs(at[i * 3]) < 0.062 && at[i * 3 + 1] > -0.062 && at[i * 3 + 1] < (Math.abs(at[i * 3]) > 0.025 ? 0.022 : -0.012) && at[i * 3 + 2] > 0.03, rest: number[] = [], mouth: number[] = [];
+  for (let t = 0; t < tri.length; t += 3) (near(tri[t]) && near(tri[t + 1]) && near(tri[t + 2]) ? mouth : rest).push(tri[t], tri[t + 1], tri[t + 2]);
+  return { tri: Uint16Array.from([...rest, ...mouth]), start: rest.length };
 }
 
 /** Smooth normals of a mesh, by area. */

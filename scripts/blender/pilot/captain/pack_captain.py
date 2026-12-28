@@ -35,5 +35,6 @@ def main(out):
     for f in('strands.npz','lids.npz'):
         if os.path.exists(f):
             import importlib; importlib.import_module(f.split('.')[0]).pack(P)
+    import mouth; mouth.pack(P)
     P.write(out)
 if __name__=='__main__': main(sys.argv[1])

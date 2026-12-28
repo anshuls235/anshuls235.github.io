@@ -107,7 +107,7 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
           vec3 face = normalize(vec3(vP.xy / ${CORNEA_R.toFixed(1)}, sqrt(max(.02, 1. - dot(vP.xy, vP.xy) / ${(CORNEA_R * CORNEA_R).toFixed(2)})))), into = refract(look, face, 1. / 1.336); float plane = sqrt(uBall * uBall - uIris * uIris) - .55; vec2 hit = vP.xy + into.xy * ((plane - vP.z) / min(into.z, -.2)); float rad = length(hit) / uIris, ang = atan(hit.y, hit.x);
           float hole = uPupil / uIris, across = clamp((rad - hole) / (1. - hole), 0., 1.); // fibres stretch as the pupil opens
           float fibre = en(vec2(ang * 26., across * 2.2 + 4.)) * .6 + en(vec2(ang * 61., across * 4. + 8.)) * .4, ring = smoothstep(.20, .34, across + (en(vec2(ang * 9., 2.)) - .5) * .12), crypt = smoothstep(.72, .9, en(vec2(ang * 7., across * 5.))) * smoothstep(.1, .4, across);
-          vec3 brown = mix(vec3(.0100, .0060, .0042), vec3(.0060, .0040, .0032), ring); brown *= .45 + 1.15 * fibre; brown *= 1. - .5 * crypt; brown *= 1. - .82 * smoothstep(.72, 1.02, rad);
+          vec3 brown = mix(vec3(.0100, .0060, .0042), vec3(.0060, .0040, .0032), ring); brown *= .75 + 1.6 * fibre; brown *= 1. - .5 * crypt; brown *= 1. - .82 * smoothstep(.72, 1.02, rad);
           vec3 il = normalize((vec4(l, 0.) * uToRoom * modelMatrix0).xyz); float pool = pow(clamp(.5 - .5 * dot(normalize(hit + 1e-4), il.xy), 0., 1.), 2.) * smoothstep(.2, .9, rad); // light crossing the front lands on the far side
           vec3 inside = brown * (roomLight(n) * .9 + lamp * (.35 + 1.9 * pool) * clamp(dot(n, l) + .25, 0., 1.)) * .31831 * 1.6; inside = mix(vec3(.0025, .002, .002), inside, smoothstep(hole - .035, hole + .03, rad));
           float limbus = smoothstep(uIris + .55, uIris - .75, d + (en(vec2(ang * 5., 1.)) - .5) * .25); vec3 c = mix(white, inside, limbus);
@@ -142,8 +142,8 @@ export function buildEyes(balls: number[][], iris: number, lidCurves: Float32Arr
           float rough = smoothstep(uIris - .3, uIris + 1.2, d); n = normalize(n + rough * .10 * (vec3(en(vS.xy * 2.1), en(vS.xy * 2.1 + 5.), en(vS.xy * 2.1 + 11.)) - .5)); float bead = smoothstep(.55, .0, dn); vec3 nb = normalize(n + vec3(0., 1.1, 0.) * bead);
           vec3 r = reflect(-v, n), rb = reflect(-v, nb), at = onLamp(vRoom, r), ab = onLamp(vRoom, rb); float f = schlick(.025, dot(n, v));
           // the lamp, seen in the eye as the long rectangle it is, cut by the lid and softened by lashes
-          float w = .30 + .5 * rough, box = at.z > 0. ? smoothstep(1. + w, 1. - w, abs(at.x)) * smoothstep(1. + w, 1. - w, abs(at.y)) : 0.; float open = smoothstep(.2, 2.0, up + 1.2 * r.y * 0.) * smoothstep(-.1, .5, dn);
-          vec3 c = uLampC * box * f * 6. * (1. - .72 * rough) * open;
+          float w = .75 + .4 * rough, box = at.z > 0. ? smoothstep(1. + w, 1. - w, length(at.xy * vec2(1.15, 1.35))) : 0., open = smoothstep(.2, 2.0, up + 1.2 * r.y * 0.) * smoothstep(-.1, .5, dn);
+          vec3 c = uLampC * box * f * 4.2 * (1. - .72 * rough) * open;
           c += (roomLight(r) * .32 * smoothstep(.9, -.3, r.y) + windowIn(vRoom, r, .12 + .5 * rough) * uPower * .9) * f * open;
           float wide = ab.z > 0. ? smoothstep(2.6, .4, abs(ab.x)) * smoothstep(3.4, .4, abs(ab.y)) : 0.; c += (uLampC * wide * 1.7 + roomLight(rb) * .25) * schlick(.025, dot(nb, v)) * bead * (.55 + .9 * en(vec2(vS.x * 1.3, 3.))) * smoothstep(.0, .12, dn);
           gl_FragColor = vec4(c, 1.);

@@ -43,7 +43,7 @@ const VERTEX = /* glsl */ `
       else p += move;
       vHair = vec4(1., own.w, kind, position.x);
     #else
-      vHair = vec4(mix(b.w, d.w, f), own.x, 0., position.x);
+      vHair = vec4(mix(b.w, d.w, f), own.x, own.y, position.x);
     #endif
     vec4 w4 = modelMatrix * vec4(p, 1.); mat3 M = mat3(uToRoom) * mat3(modelMatrix); vRoom = (uToRoom * w4).xyz; vT = normalize(M * t); vOut = normalize(M * normalize(mix(out_, normalize(p - vec3(.001, .055, 0.)), .6)));
     vec4 mv = viewMatrix * w4; vec4 clip = projectionMatrix * mv, ahead = projectionMatrix * (mv + viewMatrix * vec4(mat3(modelMatrix) * normalize(t) * .004, 0.)); vec2 wide = vec2(projectionMatrix[1][1] / projectionMatrix[0][0], 1.);
@@ -54,7 +54,7 @@ const VERTEX = /* glsl */ `
       if (own.z > 1.5) { each = min(each, 1.6); if (c > 0) each = 0.; }
     #endif
     #ifdef ON_SKIN
-      float fade = own.z > 1.5 ? smoothstep(2200., 4500., px) : own.z > .5 ? mix(.62, 1., smoothstep(1500., 5000., px)) : mix(.50, 1., smoothstep(1500., 6000., px));
+      float fade = own.z > 1.5 ? smoothstep(2200., 4500., px) : own.z > .5 ? mix(.46, .86, smoothstep(1500., 5000., px)) : mix(.50, 1., smoothstep(1500., 6000., px));
     #else
       float fade = 1.; each *= mix(.34, 1., own.y); // finer hairs along his hairline
     #endif
@@ -90,23 +90,26 @@ const FRAGMENT = /* glsl */ `
     #endif
     // each hair picks its own pixels, so hairs lying over one another add up
     #ifndef ON_SKIN
-    { float h = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(seed * 211.) * vec2(5.13, 3.71) + floor(vWho * 97.) * vec2(2.17, 7.31), vec2(.06711056, .00583715)))); a = clamp((a - h) * 1.6 + .5, 0., 1.); }
+    { float h = fract(52.9829189 * fract(dot(gl_FragCoord.xy + floor(seed * 211.) * vec2(5.13, 3.71) + floor(vWho * 97.) * vec2(2.17, 7.31), vec2(.06711056, .00583715)))); a = mix(a, clamp((a - h) * 1.6 + .5, 0., 1.), smoothstep(.15, .85, vHair.z)); } // softer along his hairline, where single hairs lie on bare skin
     #endif
     if (a < .05) discard;
     float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0066, .0051, .0044), vec3(.0098, .0072, .0058), seed * seed);
     #ifdef ON_SKIN
-      ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.32, .42, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : .6;
+      ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.32, .42, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : .40;
     #endif
     vec3 l = LAMP_AT - vRoom; float far = length(l); l /= far;
     vec3 c = strand(t, v, l, colour, seed, n) * uLampC * (2.2 / (far * far)) * ao * 1.25;
     #ifdef ON_SKIN
-      const float back = .30;      // short hair lies in the shade of its neighbours: little of the light behind him gets through
+      const float back = .12;      // short hair lies in the shade of its neighbours: little of the light behind him gets through
     #else
       const float back = 1.;
     #endif
     c += strand(t, v, SUN_AT, colour, seed, n) * uSunC * uPower * vSun * ao * 1.5 * back;
     c += strand(t, v, RIM_D, colour, seed, n) * uRimC * ao * 1.1 * back;
     vec3 r = reflect(-v, normalize(n)); c += (colour * .32 * roomLight(n) + vec3(.0034, .0030, .0026) * roomLight(r) * (.4 + .6 * abs(dot(t, normalize(vec3(.8, .2, .5)))))) * ao;
+    #ifdef ON_SKIN
+      if (vHair.z < .5) c *= .55;  // his beard is near black, whatever the sun does
+    #endif
     gl_FragColor = vec4(c + cabinAir(), a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

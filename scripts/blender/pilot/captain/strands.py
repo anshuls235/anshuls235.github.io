@@ -55,7 +55,7 @@ def on_skin(rng,nb=7400,nw=480):
     du=(np.roll(P,-3,1)-np.roll(P,3,1))/6; dv=(np.roll(P,-3,0)-np.roll(P,3,0))/6; area=np.linalg.norm(np.cross(du,dv),axis=2); yy,xx=np.mgrid[0:N,0:N]/N; rect=(yy<.2)&(xx>RECT[0]); ok=np.isfinite(area)&(area<np.where(rect,4e-6,4e-8*4))&((yy>.2)|rect)
     dens=dens*(1-.9*S(.092,.102,np.nan_to_num(P[...,1]))*(yy<.3))
     out=[]
-    for want,mask,cap in((nb,(~brow)&((yy>.57)|(np.abs(np.nan_to_num(P[...,0]))>.040)),.95),(nw,brow&(yy<.5)&~rect,1.)):
+    for want,mask,cap in((nb,(~brow)&((yy>.57)|(np.abs(np.nan_to_num(P[...,0]))>.040)),.95),(nw,brow&(yy<.5)&~rect,.72)):
         w=np.where(ok&mask,np.clip(dens*1.25-.10,0,cap)*np.nan_to_num(area),0).ravel(); pick=rng.choice(N*N,want*5,p=w/w.sum()); py,px=pick//N,pick%N; j=rng.random((len(pick),2))-.5; p=P[py,px]+du[py,px]*j[:,:1]+dv[py,px]*j[:,1:]
         from scipy.spatial import cKDTree
         while len(p)>want: dd=cKDTree(p).query(p,2)[0][:,1]*np.sqrt(dens[py,px]+.15); k=max(1,min(len(p)-want,len(p)//12)); q=np.argsort(dd)[:k]; p,py,px=[np.delete(x,q,0) for x in(p,py,px)]
@@ -64,7 +64,7 @@ def on_skin(rng,nb=7400,nw=480):
             az=bearing(p)[0]; Y=p[:,1]*1000; ks=np.maximum(S(20,30,np.abs(az)),v<.2)[:,None]; ra=np.radians(np.abs(az)); sd=np.where(az>0,1,-1); bk=np.stack([sd*np.cos(ra),0*ra,-np.sin(ra)],1); dn=np.array([[0,-1.,0]]); bk=unit(bk-(bk*n).sum(1,keepdims=True)*n); dn=unit(dn-(dn*n).sum(1,keepdims=True)*n); T=unit(T*(1-ks)+unit(bk*trim.at(2,az,Y)[:,None]+dn*trim.at(3,az,Y)[:,None])*ks)
         T=unit(T-(T*n).sum(1,keepdims=True)*n); a=rng.normal(0,.26 if want==nb else .16,len(p)); T=T*np.cos(a)[:,None]+np.cross(n,T)*np.sin(a)[:,None]
         if want==nb: L=(1.9+1.3*d)+.9*(ax<.15)*(v<.80)*S(.13,.08,ax)+.9*(ax<.10)*(v>.79)*(v<.86); L=L*(1-ks[:,0])+trim.at(1,az,Y)*ks[:,0]*1.05; up=S(20,55,Y)*ks[:,0]; lift=(rng.uniform(26,50,len(p))-6*up,rng.uniform(2,20,len(p))+4*up)
-        else: t=(ax-.045)/.17; L=4.2+3.0*S(0,.35,t)*S(1.25,.7,t); lift=(rng.uniform(20,40,len(p)),rng.uniform(0,12,len(p)))
+        else: t=(ax-.045)/.17; L=2.9+3.4*S(0,.40,t)*S(1.25,.7,t); lift=(rng.uniform(20,40,len(p)),rng.uniform(0,12,len(p)))
         L=L*rng.uniform(.65,1.15,len(p))/1000; q=p.copy(); H=[q]; tw=rng.normal(0,.25,len(p))
         for i in range(KF-1):
             f=(i+.5)/(KF-1); e=np.radians(lift[0]*(1-f)+lift[1]*f); Tt=T*np.cos(tw*f)[:,None]+np.cross(n,T)*np.sin(tw*f)[:,None]; q=q+(Tt*np.cos(e)[:,None]+n*np.sin(e)[:,None])*(L/(KF-1))[:,None]; H.append(q)

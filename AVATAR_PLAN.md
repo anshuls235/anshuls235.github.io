@@ -89,7 +89,15 @@ Changed on the way: guide hairs are grown by rule to the cut in his newest photo
 
 Second round, after he looked at the first preview: "my jawline is surely not this bad", the eyes, the side hair. The first captain's face had no jaw corner, so the scan's beard was taken off as shape (`jaw.py`), both sides averaged, and the moving face slid onto that (`carry.py`). The sides and back of the head and neck are one even net (`skull.py`) and the ears come whole from the scan. The fade, sideburn and beard edges were read as numbers off a side photo, unrolled round the head by bearing and height (`trim.py`). Eyes: iris a tenth smaller, whites two fifths darker, lids a little lower, flesh in the corners. Brows moved to the line they have in his photo.
 
-Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; his smile keeps the shape approved in December and does not lift the cheeks as a real one would.
+Third round, after he looked on his phone: "this looks like a duck", "the ears are cut from the body", the neck, the nose; then "use this for my smile", with a photo of him laughing.
+
+- Smile: 468 landmarks of that photo against the straight-faced one, both turned back to the head's own frame, give the move of his whole face (`smile.py`). The scan's lips were one skin; they are parted along the crease between them. Teeth, gum, tongue and the dark behind are built by rule (`mouth.py`, `mouth.ts`) and drawn only while the lips are open. `smilecheck.py` lays a picture of him beside the photo and hands what is still off to the next build; the lips end within about 2 mm of the photo.
+- Ears: the scan has only their fronts. Each now has a back that runs round to the head, lies 13 degrees closer, and the side of the head gives way under its bowl.
+- Neck: the dark patches were baked light blocked by the jacket's own stub of neck. The throat now runs on under his shirt.
+- Nose: a round tip that hangs below the wings, a groove beside each wing, and small nostrils in place of the scan's smeared shadow.
+- Brows start further apart and thin out at both ends; the beard stays dark in the sun; the chin draws in as he smiles.
+
+Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; in the sunset his beard looks browner than in daylight.
 
 ## 6. Private things
 

@@ -7,7 +7,7 @@ S=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 bell=lambda d:np.exp(-.5*d*d)
 mm=lambda *a:np.array(a)/1000
 def build():
-    z=dict(np.load('skinmesh2.npz')); V,N,T,M=z['V'],z['N'],z['T'],z['M']; x,y,f=V.T; ax=np.abs(x); sx=np.sign(x); E=balls()
+    import smile as his; z=his.cut(np.load('skinmesh2.npz')); V,N,T,M=z['V'],z['N'],z['T'],z['M']; x,y,f=V.T; ax=np.abs(x); sx=np.sign(x); E=balls()
     front=S(.045,.065,f); smile,bL,bR=M; out={}
     def slide(d,push=0):       # keep to the surface, then the little swelling where skin gathers
         d=d*front[:,None]; return d-(d*N).sum(1,keepdims=True)*N*.85+N*np.broadcast_to(push,(len(d),))[:,None]
@@ -21,10 +21,20 @@ def build():
     # at rest his lids sit as in his newest photo: a millimetre and a half over the top of the iris
     rest=np.zeros_like(V)
     for k in(0,1): u,lo,ex=lid[k]; rest+=turn(k,u*np.radians(OPEN_UP))+turn(k,-lo*np.radians(OPEN_DN))
-    up_=bell((ax-.0215)/.0085)*bell((y+.0300)/.0080); li_=S(.036,.030,ax)*front; rest[:,1]+=li_*.00045*(np.where(N[:,1]<0,-1,1)*bell((y+.0308)/.0012)); rest+=np.stack([sx*up_*.0003,up_*.0011,0*x],1)*front[:,None]      # his mouth runs level at rest in his newest photo
+    up_=bell((ax-.0215)/.0085)*bell((y+.0300)/.0080); li_=S(.036,.030,ax)*front; rest[:,1]+=li_*.0007*(-z['lip']*bell(z['lipd']/1.2)); rest+=np.stack([sx*up_*.0003,up_*.0011,0*x],1)*front[:,None]      # his mouth runs level at rest in his newest photo
     for n,b,k in(('blinkL',bL,0),('blinkR',bR,1)):
         near=np.linalg.norm(V-E[k][0],axis=1)<.045; out[n]=b-rest*near[:,None]*(lid[k][0]>0)[:,None]
-    out['smile']=smile
+    # his mouth is a touch narrower and thinner than the first captain's; a throat with a little apple in it
+    X,Y=ax*1000,y*1000; LY=-30.9; v=Y-LY; mo=S(1.45,.9,np.hypot(X/27,v/15))*front; rest+=np.stack([-x*.065*mo,-v/1000*.07*mo,0*x],1)
+    rest+=np.stack([0*x,0*x,.0024*bell(x/.0075)*bell((y+.101)/.0085)*(f>.02)],1)
+    low=S(-.106,-.117,y)*(f>.0); rest+=np.stack([0*x,-.011*low,-.0015*low],1)      # the throat runs on under his shirt
+    # his nose, as the front photo has it: a round tip that hangs a little below the wings, wings that swell beside a groove, and sides that slope in place of standing straight
+    q=np.abs(x*1000-.8); Y=y*1000; F=f*1000; on=S(95,101,F)*S(30,20,q)*S(-9.5,-6.,Y); tip=bell(q/7.2)*bell((Y+2.5)/4.4)*S(108,116,F); c_=np.array([(6.,14.),(9.4,9.5),(11.8,4.5),(12.2,0.),(10.6,-4.)]); t_=np.linspace(0,4,60); c_=np.stack([np.interp(t_,range(5),c_[:,i]) for i in(0,1)],1); groove=bell(np.min(np.hypot(q[:,None]-c_[None,:,0],Y[:,None]-c_[None,:,1]),1)/1.5)*S(15,8,Y); wing=bell((q-15.6)/3.6)*bell((Y-.2)/4.6); side=bell((Y-13)/6.5)*bell((q-11.8)/3.2)
+    rest+=np.stack([-sx*.0015*side*on,-.0026*tip,.0006*tip],1)*front[:,None]+N*((-.0011*groove+.0014*wing)*on)[:,None]
+    # his own laugh, measured off a photo of it (smile.py): the mouth opens on his teeth, the cheeks rise, the lids close in and the brows come down
+    sd=his.moves(V,z['lip'],z['lipd'])*front[:,None]
+    for k in(0,1): sd+=turn(k,-lid[k][0]*np.radians(5.0))+turn(k,lid[k][1]*np.radians(7.5))
+    out['smile']=sd
     V0=V+rest
     # brows: up, and drawn together
     g=bell((ax-.034)/.020)+.40*bell((ax-.012)/.010); g=np.minimum(g,1.); h=np.where(y>.054,bell((y-.054)/.017),bell((y-.054)/.0085)); w=g*h
@@ -64,7 +74,7 @@ def folds(out,n=512):
     for t,a in((.50,.6),(.16,1.),(-.16,.9),(-.46,.55)):      # crow's feet
         dx,dy=ax-47.5,y-33.5; ca,sa=np.cos(t),np.sin(t); al,ac=dx*ca+dy*sa,-dx*sa+dy*ca; line(2,ac-.012*al**2*np.sign(t),.42,a*S(0,2.5,al)*S(12.5,6,al))
     line(2,y-(24.6-.035*(ax-28)**2*.35),.5,.55*S(15,20,ax)*S(41,34,ax))      # under the eye
-    t=np.clip((4-y)/34,0,1); line(2,(ax-(19.5+15*t**1.25)),1.15,.95*S(5,0,y)*S(-31,-24,y)*(y<6)); img[...,0]*=.55      # nose to mouth corner
+    from smile import fold; s_,t_=fold(np.stack([x,y,P[...,2]*1000],-1).reshape(-1,3)); line(2,s_.reshape(N,N)-.3,1.9,1.15*t_.reshape(N,N)*(y<8)); img[...,0]*=.55      # nose to mouth corner
     o=np.clip(.5+img*here[...,None]*.42,0,1); o=cv2.resize(cv2.GaussianBlur(o,(0,0),1.6),(n,n),interpolation=cv2.INTER_AREA); from PIL import Image; import os; Image.fromarray((o*255+.5).astype(np.uint8)).save(out,quality=90,method=6); print('folds',os.path.getsize(out)//1024,'KB')
 OPEN_UP,OPEN_DN=9.0,0.9
 if __name__=='__main__': build(); folds(OUT+'folds.webp')
