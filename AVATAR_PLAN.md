@@ -53,7 +53,7 @@ Not taken: soft-body flesh, ray-traced bounce, water, ages, temporal anti-aliasi
 | First view of him | light maps, no wait | the same |
 | Skin maps | 2048 | 1024 |
 | Light under the skin | map and three blurs at 512 px | formula |
-| Hair | strands | cards, about a fifth as many triangles |
+| Hair | strands | ribbons, one a guide |
 | Extra drawing passes | 5 small ones | 1 small one |
 | Drawing time | 60 a second on an M-series MacBook | smooth on a recent iPhone |
 
@@ -71,6 +71,24 @@ Each ends with the same three shots, laptop and phone, beside the ones above, at
 6. Life and expressions
 7. Weight, phones, tests, preview
 
-## 5. Private things
+## 5. Where it ended
+
+![Before and after, the same laptop camera](docs/avatar/before-after.jpg)
+![After, laptop](docs/avatar/after-desk.jpg)
+![After, phone](docs/avatar/after-phone.jpg)
+
+| | First captain | Now |
+|---|---|---|
+| Download for him, zipped, laptop / phone | 2.2 / 2.0 MB | 2.6 / 2.2 MB |
+| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.6 % of face width |
+| One frame drawn in software, laptop / phone size | 1322 / 694 ms | 1621 / 897 ms |
+
+Software drawing only compares old with new. No real MacBook or iPhone has been measured yet.
+
+Changed on the way: guide hairs are grown by rule to the cut in his newest photo (7,000 of them), not traced on the scan, because his hair is shorter now. The ribbons for phones carry several hairs each.
+
+Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour; the backs of the ears are rough where the scan could not see; his smile keeps the shape approved in December and does not lift the cheeks as a real one would.
+
+## 6. Private things
 
 The scan and the photos never enter this repository, a preview or an outside service. Pictures here show only the drawn captain.

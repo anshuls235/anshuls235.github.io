@@ -54,13 +54,13 @@ const VERTEX = /* glsl */ `
       if (own.z > 1.5) { each = min(each, 1.6); if (c > 0) each = 0.; }
     #endif
     #ifdef ON_SKIN
-      float fade = own.z > .5 ? 1. : mix(.50, 1., smoothstep(1500., 6000., px));
+      float fade = own.z > 1.5 ? smoothstep(2200., 4500., px) : own.z > .5 ? mix(.62, 1., smoothstep(1500., 5000., px)) : mix(.50, 1., smoothstep(1500., 6000., px));
     #else
-      float fade = 1.;
+      float fade = 1.; each *= mix(.34, 1., own.y); // finer hairs along his hairline
     #endif
     float thick = uThick * each * (1. - .72 * position.x * position.x) * (.75 + .5 * h1(id + .1)), r = thick * px, drawn = max(r, .62); vFade = min(1., r / drawn) * fade;
     #ifndef ON_SKIN
-      vFade = max(vFade, .5);
+      vFade = max(vFade, mix(.12, .5, own.y));
     #endif
     vU = position.y; vWho = h1(id + .45);
     clip.xy += vec2(-dir.y, dir.x) / wide * position.y * drawn * 2. / uTall * clip.w; gl_Position = clip;
@@ -95,7 +95,7 @@ const FRAGMENT = /* glsl */ `
     if (a < .05) discard;
     float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0095, .0068, .0056), vec3(.0145, .0098, .0074), seed * seed);
     #ifdef ON_SKIN
-      ao = mix(.45, .62, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .7 : 1.15;
+      ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.45, .62, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : 1.;
     #endif
     vec3 l = LAMP_AT - vRoom; float far = length(l); l /= far;
     vec3 c = strand(t, v, l, colour, seed, n) * uLampC * (2.2 / (far * far)) * ao * 1.25;
@@ -126,8 +126,8 @@ function guides(pack: Pack, name: string, extra: (i: number, k: number) => numbe
 }
 
 export function buildHair(pack: Pack, skin: Skin, light: CaptainLight, bone: THREE.Object3D, full: boolean): Hair {
-  const ao = pack.whole("hairAo"), seed = pack.whole("hairSeed"), uv = pack.real("faceUv"), kind = pack.whole("faceKind"), K0 = (pack.meta.hair as { points: number }).points;
-  const head = guides(pack, "hair", (i, k) => ao[i * K0 + k] / 255, (i) => [seed[i] / 255, 0, 0, 0]), face = guides(pack, "face", () => 1, (i) => [uv[i * 2], uv[i * 2 + 1], kind[i], (Math.sin(i * 12.9898) * 43758.5453) % 1 * 0.5 + 0.5]);
+  const ao = pack.whole("hairAo"), seed = pack.whole("hairSeed"), edge = pack.whole("hairEdge"), uv = pack.real("faceUv"), kind = pack.whole("faceKind"), K0 = (pack.meta.hair as { points: number }).points;
+  const head = guides(pack, "hair", (i, k) => ao[i * K0 + k] / 255, (i) => [seed[i] / 255, edge[i] / 255, 0, 0]), face = guides(pack, "face", () => 1, (i) => [uv[i * 2], uv[i * 2 + 1], kind[i], (Math.sin(i * 12.9898) * 43758.5453) % 1 * 0.5 + 0.5]);
   const tall = { value: 900 }, balls = (pack.meta.eyes as number[][]).map((e) => new THREE.Vector3(e[0], e[1], e[2])), made: { mesh: THREE.Mesh; g: THREE.InstancedBufferGeometry; n: number; most: number; each: { value: number }; fuller: boolean; thick: number }[] = [];
   const make = (d: typeof head, name: string, steps: number, most: number, spread: number, thick: number, onSkin: boolean) => {
     const g = ribbon(steps), each = { value: 1 }; g.instanceCount = d.n * most;

@@ -90,7 +90,8 @@ function scalpMaterial(light: CaptainLight) {
   return new THREE.ShaderMaterial({ uniforms: light.uniforms, side: THREE.DoubleSide,
     vertexShader: `uniform mat4 uToRoom; attribute float over; varying vec3 vRoom, vN; varying float vOver; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vRoom = (uToRoom * w).xyz; vN = mat3(uToRoom) * mat3(modelMatrix) * normal; vOver = over * .1; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `#include <common>\n#include <packing>\n${LIGHT_GLSL}\n${CAPTAIN_GLSL}\n varying vec3 vN; varying float vOver;
-      void main(){ vec3 n = normalize(vN); vec3 c = mix(vec3(.24, .135, .088), vec3(.020, .0135, .010), smoothstep(-6., 4., vOver)), l = LAMP_AT - vRoom; float far = length(l); l /= far;
+      void main(){ vec3 n = normalize(vN); vec3 c = mix(vec3(.24, .135, .088), vec3(.020, .0135, .010), smoothstep(-6., 4., vOver)); if (vOver < -11.) c = vec3(.045, .018, .012); // the ear's own dark
+        vec3 l = LAMP_AT - vRoom; float far = length(l); l /= far;
         c *= (roomLight(n) * mix(.8, .35, smoothstep(-6., 4., vOver)) + uLampC * (2.2 / (far * far)) * clamp((dot(n, l) + .2) / 1.2, 0., 1.) * .7) * .31831; gl_FragColor = vec4(c + cabinAir(), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
