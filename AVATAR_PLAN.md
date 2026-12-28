@@ -80,7 +80,7 @@ Each ends with the same three shots, laptop and phone, beside the ones above, at
 | | First captain | Now |
 |---|---|---|
 | Download for him, zipped, laptop / phone | 2.2 / 2.0 MB | 2.6 / 2.2 MB |
-| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.6 % of face width |
+| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.5 % of face width |
 | One frame drawn in software, laptop / phone size | 1322 / 694 ms | 1621 / 897 ms |
 
 Software drawing only compares old with new. No real MacBook or iPhone has been measured yet.

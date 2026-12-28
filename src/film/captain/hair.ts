@@ -95,7 +95,7 @@ const FRAGMENT = /* glsl */ `
     if (a < .05) discard;
     float deep = vHair.x * vHair.x, ao = .10 + .90 * deep; vec3 colour = mix(vec3(.0095, .0068, .0056), vec3(.0145, .0098, .0074), seed * seed);
     #ifdef ON_SKIN
-      ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.45, .62, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : 1.;
+      ao = vHair.z > .5 && vHair.z < 1.5 ? .34 : mix(.32, .42, tip); colour *= vHair.z > 1.5 ? .4 : vHair.z > .5 ? .42 : .6;
     #endif
     vec3 l = LAMP_AT - vRoom; float far = length(l); l /= far;
     vec3 c = strand(t, v, l, colour, seed, n) * uLampC * (2.2 / (far * far)) * ao * 1.25;

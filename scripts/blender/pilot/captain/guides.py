@@ -18,9 +18,9 @@ k=np.clip(w*1.5,0,1)*(~ear)*S(jaw-.004,jaw-.022,yy); k=G(k.astype(np.float32),10
 dens=G(np.clip(beard,0,1).astype(np.float32),4)
 # moustache and soul patch by a few numbers read off the photo (middle line and half height, from the middle of the face out), the jaw even on both sides
 low=yy>.60; jw=dens*low*S(.135,.175,np.abs(xx-.5)+.19*S(.858,.880,yy)); ai=np.interp(yy,[.60,.66,.77,.83,.858,.875,.89],[.285,.262,.200,.150,.080,.0,-.12]); jw=jw*S(ai,ai+.095,np.abs(xx-.5)); jw=np.maximum(jw,jw[:,::-1])*.5+.5*(jw+jw[:,::-1])/2; jw=np.maximum(jw,G(jw.astype(np.float32),22)*.95); jw*=.92*(.62+.38*S(.63,.82,yy))
-A=np.abs(xx-.5); my=np.interp(A,[0,.02,.05,.08,.105,.125,.136],[.7105,.7085,.7105,.7245,.7430,.7600,.7680]); mh=np.interp(A,[0,.012,.03,.06,.085,.108,.125,.137],[.018,.023,.0245,.0215,.0175,.0135,.0090,.003]); mo_=S(1.3,.45,np.abs(yy-my)/mh)*S(.128,.104,A)*(.50+.50*S(.0,.020,A))*S(.664,.688,yy)
+A=np.abs(xx-.5); my=np.interp(A,[0,.02,.05,.08,.105,.125,.136],[.7025,.7020,.7075,.7235,.7425,.7590,.7665]); mh=np.interp(A,[0,.012,.03,.06,.085,.108,.125,.137],[.022,.027,.0255,.0185,.0145,.0112,.0075,.003]); mo_=S(1.3,.45,np.abs(yy-my)/mh)*S(.128,.104,A)*(.50+.50*S(.0,.020,A))*S(.655,.678,yy)
 sp=S(1.25,.35,A/.046)*S(.808,.817,yy)*S(.840-.012*(A/.046)**2,.820,yy)*.62
-dens=np.where(low,np.clip(np.maximum(np.maximum(jw,mo_*.62),sp),0,1),dens).astype(np.float32); dens=G(dens,2.5)
+dens=np.where(low,np.clip(np.maximum(np.maximum(jw,mo_*.70),sp),0,1),dens).astype(np.float32); dens=G(dens,2.5)
 # moles: small, darker than what is round them, on open skin
 mo=[(.398,.633,3.6,-.62),(.671,.582,4.2,-.42),(.464,.486,3.,-.5),(.265,.684,3.,-.25),(.300,.649,2.6,-.2)]      # read off the photo by eye: across, down, radius in texels, how dark
 # lips against cheek, as two numbers a colour

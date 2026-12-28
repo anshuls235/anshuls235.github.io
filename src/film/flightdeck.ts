@@ -29,7 +29,6 @@ const LIGHT_RANGE = 3;
 const SCREENS = [-0.79, -0.545, -0.165, 0.165, 0.545, 0.79];
 /** The captain's hips, at the controls and with the chair run back. */
 const SEAT_X = -0.54, SEAT_Y = 0.6, SEAT_AHEAD = -0.03, SEAT_BACK = -0.52, SEAT_IN = 0.06;
-/** How far the folds of his smile show, 0 to 1. */
 
 const air = deckLight();
 /* A still surface: its baked look, plus the bright windshield mirrored in it. No
