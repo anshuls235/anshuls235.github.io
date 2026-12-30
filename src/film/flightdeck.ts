@@ -9,12 +9,11 @@
 // Inside `room` the units are metres with the Blender axes turned to three's:
 // x to the right, y up, -z ahead, the floor at 0.
 import * as THREE from "three";
-import { faceAt, lidFollow, pupilAt } from "./captain/life";
-import { aimHead, BLINK_S, DEG, headAngle, headTurn, lidAt, lifeAt, lookAtPoint, PoseKeeper, SMILE_S, smileDue, smileParts, turnBy } from "./pose";
+import { faceAt, pupilAt } from "./captain/life";
+import { aimHead, BLINK_S, headAngle, headTurn, lidAt, lifeAt, PoseKeeper, SMILE_FROM, SMILE_GO, SMILE_S, SMILE_WAIT, smileMay, smileParts, turnBy } from "./pose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
-import { buildCaptain, KAPPA, type Captain } from "./captain/captain";
-import { unzipped } from "./captain/pack";
+import { buildCaptain, unzipped, type Captain } from "./captain/captain";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -220,9 +219,9 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   const lights = [room9, sun, sun.target, cabin, cabin.target];
 
   let mixer: THREE.AnimationMixer | null = null, keeper: PoseKeeper | null = null, clip = 0;
-  let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, chest: THREE.Bone | null = null;
+  let head: THREE.Bone | null = null, neck: THREE.Bone | null = null, root: THREE.Bone | null = null, chest: THREE.Bone | null = null;
   const headRest = new THREE.Quaternion();
-  const eyes: { o: THREE.Object3D; rest: THREE.Quaternion; ahead: THREE.Vector3 }[] = [], shoulders: THREE.Bone[] = [];
+  const shoulders: THREE.Bone[] = [];
   let captain: Captain | null = null, jacket: THREE.SkinnedMesh | null = null;
   const pilot = new THREE.Group();
   const body: THREE.Object3D[] = [];
@@ -246,26 +245,26 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-        if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(1.15, -1.15) }, { rim: 0.08, edge: 0.45, cloth: true });
+        if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(0.55, -0.55) }, { rim: 0.08, edge: 0.22, cloth: true });
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
       if ((o as THREE.Bone).isBone && /^head(_\d+)?$/.test(o.name)) head = o as THREE.Bone;
       if (/^wrist/.test(o.name) && (o as THREE.Bone).isBone) o.scale.setScalar(0.92); // his hands come nearest the camera
       if (o.name === "neck02") neck = o as THREE.Bone;
+      if (o.name === "neck01") root = o as THREE.Bone;
       if (o.name === "spine01") chest = o as THREE.Bone;
       if (/^clavicle/.test(o.name) && (o as THREE.Bone).isBone) shoulders.push(o as THREE.Bone);
     });
     pilot.add(man.scene);
-    pilot.rotation.y = Math.PI; pilot.position.set(0, -0.089, 0.007);
+    pilot.rotation.y = Math.PI; pilot.position.set(0, -0.089, 0.007); pilot.scale.setScalar(1.015); // he is 180 cm tall
     swivel.add(pilot);
     mixer = new THREE.AnimationMixer(man.scene);
     clip = man.animations[0].duration;
     // In the bind pose he faces straight ahead: remember what that looks like from the chest.
     man.scene.updateMatrixWorld(true);
     if (head && chest) headRest.copy((head as THREE.Bone).getWorldQuaternion(new THREE.Quaternion())).invert().multiply((chest as THREE.Bone).getWorldQuaternion(new THREE.Quaternion()));
-    captain = await buildCaptain(base, small, air, PROBE, jacket!, head!, changed);
-    for (const o of captain.eyes.balls) eyes.push({ o, rest: o.quaternion.clone(), ahead: V(-Math.sin(KAPPA) * Math.sign(o.parent!.position.x), 0, Math.cos(KAPPA)) }); // we look a little to the nose side of where an eye points
+    captain = await buildCaptain(base, small, air, PROBE, jacket!, head!, root!, changed);
     pilot.updateMatrixWorld(true);
     mixer.clipAction(man.animations[0]).play();
     keeper = new PoseKeeper(mixer, [head, neck, chest, ...shoulders].flatMap((b) => (b ? [b as THREE.Bone] : [])));
@@ -286,8 +285,8 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       ];
 
   const target = { x: 0, y: 0, on: 0 }, now = { x: 0, y: 0, on: 0 };
-  let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileAt = 0, blinkAt = -1e9;
-  const gazeAt = V(0, 0, 0), gaze = V(0, 0, 0);
+  let last = 0, wink = -1, alive = true, smile = 0, smiling = false, smileAt = 0, smileDue = 0, blinkAt = -1e9;
+  const gazeAt = V(0, 0, 0);
   const e = new THREE.Euler(), pilotQ = new THREE.Quaternion();
   const eyeP = V(0, 0, 0), lookP = V(0, 0, 0);
 
@@ -348,7 +347,6 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         const want = target.on * see;
         now.on += (want - now.on) * k; now.x += (target.x - now.x) * k; now.y += (target.y - now.y) * k;
         busy = Math.abs(want - now.on) > 0.004 || (now.on > 0.01 && Math.abs(target.x - now.x) + Math.abs(target.y - now.y) > 0.006);
-        if (head) (head as THREE.Bone).scale.setScalar(0.96); // his true size beside his shoulders, as his bust has it
         pilot.updateMatrixWorld(true); pilot.getWorldQuaternion(pilotQ);
         const yaw = now.x * now.on, pitch = -now.y * now.on;
         // Breathing, blinking and the small shifts of someone sitting still, each set fresh from his pose.
@@ -362,27 +360,23 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
         gazeAt.copy(camera.position); const right = V(1, 0, 0).applyQuaternion(camera.quaternion), up = V(0, 1, 0).applyQuaternion(camera.quaternion), far = head ? (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).distanceTo(camera.position) : 0.1;
         gazeAt.addScaledVector(right, far * (yaw * 0.35 + life.gazeX * calm)).addScaledVector(up, far * (-pitch * 0.3 + life.gazeY * calm));
         const meet = ss(0, 0.14, turn); // the eyes set off first
-        for (const y of eyes) lookAtPoint(y.o, y.rest, y.ahead, gazeAt, meet, 24 * DEG); // both at one point, so they converge as eyes do
+        captain?.gaze(gazeAt, meet);
         if (head) { const h = (head as THREE.Bone).getWorldPosition(V(0, 0, 0)).applyMatrix4(air.toRoom.value); air.head.value.set(h.x, h.y + 0.11, h.z, 0.105); air.chest.value.set(h.x, h.y - 0.22, h.z, 0.20); }
         const hang = (jacket as THREE.SkinnedMesh | null)?.morphTargetInfluences; if (hang) hang[0] = 1 - ss(0.1, 0.75, turn); // his jacket falls differently with his hands on the controls
         if (captain) {
           captain.light.shadow(sun, room);
-          // He is serious at the controls. As he comes round and sees you the smile builds with the turn, but
-          // never faster than a face can, so a quick scroll does not switch it on.
-          const due = smileDue(q), step = Math.max(0, t - smileAt) / 1000 / SMILE_S; smileAt = t;
-          if (due > 0.03 !== smiling) { smiling = due > 0.03; if (smiling) blinkAt = t + 40; }
-          smile += Math.min(step, Math.max(-step, due - smile));
-          if (smile !== due) busy = true; // keep drawing until it has arrived, also where nothing else moves
+          // He is serious at the controls and all through the turn. Once he faces you he looks, blinks, and then smiles.
+          const facing = q >= SMILE_FROM, step = Math.max(0, t - smileAt) / 1000; smileAt = t;
+          if (facing !== smiling) { smiling = facing; smileDue = t + SMILE_WAIT * 1000; if (facing) blinkAt = t + 60; }
+          smile = facing ? (t < smileDue ? smile : Math.min(1, smile + Math.min(step, (t - smileDue) / 1000) / SMILE_S)) : Math.max(0, smile - step / SMILE_GO);
+          if (smile !== (facing ? 1 : 0)) busy = true; // keep drawing until it has arrived, also where nothing else moves
           const since = (t - blinkAt) / 1000; if (since >= 0 && since < BLINK_S) busy = true;
           const blink = Math.max(lidAt(since), since > 1.6 ? life.blink * calm : 0); // no second blink on top of the smile's own
           if (wink >= 0) { wink += dt / 0.55; if (wink >= 1) wink = -1; else busy = true; }
-          const { eyes: warm, mouth: glow } = smileParts(smile);
-          const face = faceAt(t / 1000, life.breath), k2 = calm, still = 1 - 0.6 * glow, look = gaze.copy(eyes[0].ahead).applyQuaternion(eyes[0].o.quaternion), follow = lidFollow(Math.asin(Math.max(-1, Math.min(1, look.y))));
-          captain.shape("smile", glow); captain.shape("squint", face.squint * k2 * still + 0.32 * warm); captain.shape("browUp", face.browUp * k2 * still); captain.shape("frown", face.frown * k2 * (1 - glow)); captain.shape("press", face.press * k2 * (1 - glow));
-          captain.shape("corner", face.corner * k2); captain.shape("jaw", face.jaw * k2 * still); captain.shape("flare", face.flare * k2);
-          const shut = [blink, Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0)]; captain.shape("blinkL", shut[0]); captain.shape("blinkR", shut[1]); captain.shape("lidDown", (follow - 0.6 * face.wide * k2) * (1 - blink));
-          captain.eyes.pupil.value = pupilAt(t / 1000, lit * (1 - 0.5 * turn), blink);
-          captain.skin.strain.set(face.browUp * k2 * still, face.frown * k2 * (1 - glow) * 1.6, glow, face.press * k2 * (1 - glow)); captain.settle();
+          const { eyes: warm, corners, mouth: glow } = smileParts(smile * smileMay(q));
+          const face = faceAt(t / 1000, life.breath), still = calm * (1 - glow), look = captain.look;
+          look.smile = 1.35 * Math.max(glow, 0.35 * corners); look.squint = 0.5 * warm + 0.2 * face.squint * calm; look.brow = face.browUp * still + 0.15 * glow; look.open = 0.0012 * face.jaw * still;
+          look.lidL = blink; look.lidR = Math.max(blink, wink >= 0 ? Math.min(1, Math.sin(Math.PI * wink) * 1.6) : 0); look.pupil = pupilAt(t / 1000, lit * (1 - 0.5 * turn), blink) / 5; captain.settle();
         }
       }
       if (!busy) last = 0;

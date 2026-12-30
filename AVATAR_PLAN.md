@@ -77,35 +77,22 @@ Each ends with the same three shots, laptop and phone, beside the ones above, at
 ![After, laptop](docs/avatar/after-desk.jpg)
 ![After, phone](docs/avatar/after-phone.jpg)
 
-| | First captain | Now |
+Four rounds of the plan above gave a more refined face that Anshul still did not recognise as himself. Those rounds are in this branch's history (up to `6a5a5d5`); their skin model, strand hair and drawn eyes are no longer used.
+
+On Dec 30 he sent a bust he had built himself, the sixth, and said it is him. So the captain now wears that bust's own face, beard, hair and colour, unedited. The page's work is only what makes it live in the cockpit:
+
+- `bust6.py` packs the bust for the page; `src/film/captain/captain.ts` draws it. Lids slide, eyes turn and the closed smile lifts in the shader, on the face as it is.
+- The room's nine numbers, the lamp and the sun light it, from the second milestone (`light.ts`).
+- He turns with a straight face. The smile begins only when he has come all the way round and has looked at you for a moment.
+- Body (`physique.py`): shoulders, chest, waist and arms measured on photos of him, in head heights, at 180 cm. The bone from shoulder to elbow was 4 cm short; the sleeves are about a quarter fuller; the jacket's yoke is sewn to its body.
+- Arms (`arms.py`): hands on the controls as before, then elbows out and hands laid on his legs, finger by finger.
+
+| | Live captain | Now |
 |---|---|---|
-| Download for him, zipped, laptop / phone | 2.2 / 2.0 MB | 2.6 / 2.2 MB |
-| Likeness: 468 face landmarks against his newest photo, from the photo's own camera, mean miss | not measured the same way | about 1.4 to 1.5 % of face width; brows 1.25 % (was 1.5) |
-| One frame drawn in software, laptop / phone size | 1322 / 694 ms | about 1750 / 980 ms |
+| Download for him, zipped, laptop / phone | 2.2 / 2.0 MB | 2.2 / 2.1 MB |
+| One frame drawn in software, phone size | about 1310 ms | about 1100 ms |
 
 Software drawing only compares old with new. No real MacBook or iPhone has been measured yet.
-
-Changed on the way: guide hairs are grown by rule to the cut in his newest photo (7,000 of them), not traced on the scan, because his hair is shorter now. The ribbons for phones carry several hairs each.
-
-Second round, after he looked at the first preview: "my jawline is surely not this bad", the eyes, the side hair. The first captain's face had no jaw corner, so the scan's beard was taken off as shape (`jaw.py`), both sides averaged, and the moving face slid onto that (`carry.py`). The sides and back of the head and neck are one even net (`skull.py`) and the ears come whole from the scan. The fade, sideburn and beard edges were read as numbers off a side photo, unrolled round the head by bearing and height (`trim.py`). Eyes: iris a tenth smaller, whites two fifths darker, lids a little lower, flesh in the corners. Brows moved to the line they have in his photo.
-
-Third round, after he looked on his phone: "this looks like a duck", "the ears are cut from the body", the neck, the nose; then "use this for my smile", with a photo of him laughing.
-
-- Smile: 468 landmarks of that photo against the straight-faced one, both turned back to the head's own frame, give the move of his whole face (`smile.py`). The scan's lips were one skin; they are parted along the crease between them. Teeth, gum, tongue and the dark behind are built by rule (`mouth.py`, `mouth.ts`) and drawn only while the lips are open. `smilecheck.py` lays a picture of him beside the photo and hands what is still off to the next build; the lips end within about 2 mm of the photo.
-- Ears: the scan has only their fronts. Each now has a back that runs round to the head, lies 13 degrees closer, and the side of the head gives way under its bowl.
-- Neck: the dark patches were baked light blocked by the jacket's own stub of neck. The throat now runs on under his shirt.
-- Nose: a round tip that hangs below the wings, a groove beside each wing, and small nostrils in place of the scan's smeared shadow.
-- Brows start further apart and thin out at both ends; the beard stays dark in the sun; the chin draws in as he smiles.
-
-Fourth round, after he looked again: "why the smile suddenly", "why is a patch of hair missing from the back of my head", "do you think eyes are matching now?", "jaw looks a bit broad".
-
-- `tune.py` bends the space round the head just before packing, so skin, eyes, hair, beard and mouth move together: eyes 1.75 mm closer to the nose each side, lower face 5 mm longer at rest, jaw drawn in toward the chin, sides of the hair 2.5 mm wider. Sized against both front photos laid over the render in strips.
-- Eyes: the shade under the brow's tail, below the eye and beside the root of the nose is set from how dark each spot is against his cheek in the photos.
-- Fade: the two halves of the nape had different skin tones and hair that parted down the middle. Both sides now share one tone, hair falls straight there and runs across the join.
-- Smile: it builds with the turn, eyes before mouth, and takes at least a second and a half however fast the page is scrolled.
-- The sun's haze no longer washes out his beard, which draws the jaw.
-
-Still not real: hair shows a fine grain on ordinary screens; the skin of his hands is one flat colour.
 
 ## 6. Private things
 
