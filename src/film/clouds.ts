@@ -126,7 +126,7 @@ export function buildClouds(uSun: { value: THREE.Vector3 }, uDusk: { value: numb
   return {
     mesh,
     draw(renderer, camera, width, height, inside) {
-      const px = renderer.getPixelRatio(), scale = Math.min(1, ((inside ? 0.45 : small ? 0.6 : 0.52) * ease) / Math.max(1, px * 0.75));
+      const px = renderer.getPixelRatio(), scale = Math.min(1, ((inside ? 0.3 : small ? 0.6 : 0.52) * ease) / Math.max(1, px * 0.75));
       const w = Math.max(2, Math.round(width * px * scale)), h = Math.max(2, Math.round(height * px * scale));
       now.set(camera.matrixWorld.elements, 0); now.set(camera.projectionMatrix.elements, 16); now[32] = w; now[33] = h; now[34] = uOff.value.x + uOff.value.y * 7; now[35] = uDusk.value + uSun.value.x * 3;
       if (painted && now.every((v, i) => Math.abs(v - was[i]) < 1e-7)) return;

@@ -66,15 +66,17 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
     .replace("#include <common>", "#include <common>\nattribute vec3 aHand; attribute float aSkin; varying vec3 vHand; varying float vSkin; varying vec3 vRest;")
     .replace("#include <begin_vertex>", "#include <begin_vertex>\n vHand = aHand; vSkin = aSkin; vRest = position;");
   s.fragmentShader = s.fragmentShader
-    .replace("#include <common>", `#include <common>\nvarying vec3 vHand; varying float vSkin; varying vec3 vRest; ${NOISE}
+    .replace("#include <common>", `#include <common>\nvarying vec3 vHand; varying float vSkin; varying vec3 vRest; float bodyRelief = 0.; ${NOISE}
       // Height of the skin or the cloth here, in millimetres or so; its slope tilts the light.
       float relief(vec3 q, vec3 h, float skin, float px){
         float fine = 1. - smoothstep(.0012, .0035, px);
         if (skin < .5) {
+          if (px > .003) return .6; // from here cloth is only its own folds
           // twill: slanted ribs, and thread a little thicker here than there
           float rib = sin((q.x + q.y * .92 + q.z * .7) * 1900.) * (1. - smoothstep(.0008, .0022, px));
           return .16 * rib + .5 * n3(q * 260.) * fine + .7 * n3(q * 70.);
         }
+        if (px > .004) return .4;
         float wave = (n3(q * 240.) - .5) * .9, seen = 1. - smoothstep(.0007, .0017, px); // from further off a crease is finer than a pixel
         // back of the knuckle: a bundle of short wrinkles; front: one deep fold
         float knuckle = exp(-h.x * h.x * 3.2), back = smoothstep(.05, .5, h.y), front = smoothstep(.05, -.4, h.y);
@@ -84,7 +86,7 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
       }`)
     .replace("#include <color_fragment>", `#include <color_fragment>
       {
-        float px = length(fwidth(vRest));
+        float px = length(fwidth(vRest)); bodyRelief = relief(vRest, vHand, vSkin, px);
         if (vSkin > .5) {
           float knuckle = exp(-vHand.x * vHand.x * 1.8), back = smoothstep(.05, .5, vHand.y);
           float mottle = n3(vRest * 95.) * .6 + n3(vRest * 33.) * .4;
@@ -96,18 +98,18 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
           // veins on the back, only a change of tone
           vec3 q = vRest * vec3(60., 60., 34.); float ridge = abs(n3(q + n3(q * .6) * 1.4) - .5);
           c = mix(c, c * vec3(.84, .92, .97), (1. - smoothstep(.015, .07, ridge)) * back * (1. - knuckle) * (1. - vHand.z) * .55);
-          float dent = relief(vRest, vHand, 1., px);
+          float dent = bodyRelief;
           c *= 1. - .30 * smoothstep(-.15, -1.3, dent);
           diffuseColor.rgb = c * vec3(.98, 1.07, 1.14); // the tone of his face
         } else {
-          diffuseColor.rgb *= 1. + (relief(vRest, vHand, 0., px) - .6) * .22;
+          diffuseColor.rgb *= 1. + (bodyRelief - .6) * .22;
         }
       }`)
     .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
       if (vSkin > .5) roughnessFactor = clamp(.46 + .20 * n3(vRest * 420.) - .06 * vHand.z, .3, .8);`)
     .replace("#include <lights_physical_fragment>", `{
         // tilt the surface by the slope of its relief, without a picture of it
-        float px = length(fwidth(vRest)), h = relief(vRest, vHand, vSkin, px) * (vSkin > .5 ? .00042 : .00030);
+        float h = bodyRelief * (vSkin > .5 ? .00042 : .00030);
         vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
         float det = dot(sx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
         // the scene is a tenth of life size

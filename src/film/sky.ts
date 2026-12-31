@@ -7,7 +7,8 @@ export const noise = /* glsl */ `
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(h(i), h(i+vec2(1,0)), u.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), u.x), u.y); }
-float fbm(vec2 p){ float a = .5, s = 0.; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 6; i++){ s += a * vn(p); p = m * p; a *= .5; } return s; }`;
+float fbm(vec2 p){ float a = .5, s = 0.; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 6; i++){ s += a * vn(p); p = m * p; a *= .5; } return s; }
+float fbm3(vec2 p){ mat2 m = mat2(1.6, 1.2, -1.2, 1.6); float s = .5 * vn(p); p = m * p; s += .25 * vn(p); p = m * p; return s + .14 * vn(p); }`;
 
 export const SUN = new THREE.Vector3(0.35, 0.13, -0.93).normalize();
 /** 0 outside, 1 from the flight deck: a deeper, more golden hour through the glass. */
@@ -30,17 +31,18 @@ export function buildSky(small: boolean) {
         vec2 k = d.xz / max(d.y + .07, .04); float ci = fbm(vec2(k.x * .5 + k.y * .22, k.y * 1.5) + 4.) * fbm(k * 2.4 + 11.);
         ci = smoothstep(.19, .46, ci) * smoothstep(.015, .11, d.y); c = mix(c, mix(vec3(.40, .29, .31), vec3(1.2, .66, .40), pow(s, 2.)), ci * .5);
         // From the flight deck, banks of cloud stand along the horizon, so the side windows look out on something.
-        if (uDusk > .01 && d.y < .34) {
+        if (uDusk > .01 && d.y < .30) {
           // measured from the sun, so the pattern's seam lies behind everyone
           float az = atan(d.x * uSun.z - d.z * uSun.x, dot(d.xz, uSun.xz));
           for (int i = 0; i < 2; i++) {
             float f = float(i), k = mix(3.2, 6.1, f), rise = mix(.17, .09, f);
             vec2 q = vec2(az * k * 1.5 + f * 17., d.y * k * 3.4);
-            float top = rise * smoothstep(.34, .74, fbm(vec2(az * k * .8 + f * 31., 2.))) * 1.5;
-            float puff = fbm(q * 2.2) * .86 + fbm(q * 5.) * .14;
+            float top = rise * smoothstep(.34, .74, fbm3(vec2(az * k * .8 + f * 31., 2.))) * 1.5;
+            if (d.y > top * 1.6 + .03) continue; // clear sky above this bank
+            float puff = fbm3(q * 2.2) * 1.05;
             float body = smoothstep(-.03, .045, top * (.45 + 1.1 * puff) - d.y);
             // lit where the billows turn to the sun, which stands low ahead
-            float side = fbm((q + vec2(sign(az) * -.2, .16)) * 2.2) * .86 + fbm((q + vec2(0., .06)) * 5.) * .14;
+            float side = fbm3((q + vec2(sign(az) * -.2, .16)) * 2.2) * 1.05;
             float lit = clamp(.5 + (puff - side) * 1.7 + d.y * 1.4, 0., 1.);
             vec3 cl = mix(vec3(.36, .25, .26), mix(vec3(.80, .50, .38), vec3(1.2, .72, .42), pow(s, 2.)), lit);
             c = mix(c, mix(cl, c, .34 + .2 * f), body * uDusk * .85);

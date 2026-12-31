@@ -77,7 +77,7 @@ function stillMaterial(kind: "shell" | "panel" | "prop", maps: { light?: THREE.T
             c = lit;
             // Moulded, painted and stitched surfaces up close: a pebble too fine for the baked picture.
             { vec3 w = abs(n); vec2 q = w.x > w.y && w.x > w.z ? vRoom.yz : w.y > w.z ? vRoom.xz : vRoom.xy; float pw = max(fwidth(q.x), fwidth(q.y));
-              float peb = (dn(q * 520.) - .5) * (1. - smoothstep(.0009, .0026, pw)) + (dn(q * 170.) - .5) * (1. - smoothstep(.003, .008, pw)) * .8 + (dn(q * 31.) - .5) * .35;
+              float peb = (dn(q * 31.) - .5) * .35; if (pw < .008) peb += (dn(q * 170.) - .5) * (1. - smoothstep(.003, .008, pw)) * .8; if (pw < .0026) peb += (dn(q * 520.) - .5) * (1. - smoothstep(.0009, .0026, pw));
               c *= 1. + .20 * peb; y *= 1. + .5 * peb; }
             // Every crease and scuff in the picture also breaks up the sheen.
             vec3 px = dFdx(vRoom), py = dFdy(vRoom); float hx = dFdx(y), hy = dFdy(y), k = .010 / (y + .02);
