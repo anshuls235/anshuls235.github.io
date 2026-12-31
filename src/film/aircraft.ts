@@ -179,7 +179,9 @@ function livery(maxAniso: number) {
 function finArt(maxAniso: number) {
   const c = document.createElement("canvas"); c.width = 512; c.height = 512;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#263d44"; g.fillRect(0, 0, 512, 512);
+  // The palette's slate, lit a shade up toward the leading edge so the fin keeps its colour against the sun.
+  const lift = g.createLinearGradient(512, 0, 0, 512); lift.addColorStop(0, "#4a717c"); lift.addColorStop(1, "#36565f");
+  g.fillStyle = lift; g.fillRect(0, 0, 512, 512);
   // paper plane emblem
   g.save(); g.translate(300, 230); g.rotate(-0.35); g.scale(1.25, 1.25);
   g.fillStyle = "#e9f1ee"; g.beginPath(); g.moveTo(-70, 10); g.lineTo(80, -40); g.lineTo(-10, 40); g.closePath(); g.fill();
@@ -238,7 +240,7 @@ export function buildAircraft(maxAniso: number) {
   const plane = new THREE.Group(), skin = skinMaps(maxAniso);
   const paint = new THREE.MeshPhysicalMaterial({ map: livery(maxAniso), roughnessMap: skin.rough, roughness: 0.8, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.14, emissive: "#ffffff", emissiveMap: skin.glow, emissiveIntensity: 0.9 });
   const metal = new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: wingArt(maxAniso), roughness: 0.46, metalness: 0.18, clearcoat: 0.25, clearcoatRoughness: 0.3, side: THREE.DoubleSide });
-  const slateMat = new THREE.MeshPhysicalMaterial({ color: "#2f4d55", roughness: 0.42, metalness: 0, clearcoat: 0.5, side: THREE.DoubleSide });
+  const slateMat = new THREE.MeshPhysicalMaterial({ color: "#4a727d", roughness: 0.42, metalness: 0, clearcoat: 0.5, side: THREE.DoubleSide });
   const dark = new THREE.MeshStandardMaterial({ color: "#14191c", roughness: 0.6, metalness: 0.6 });
   const pod = new THREE.MeshPhysicalMaterial({ color: "#dfe3e3", roughness: 0.4, clearcoat: 0.3 });
   const lip = new THREE.MeshStandardMaterial({ color: "#d8dcde", roughness: 0.18, metalness: 1 });

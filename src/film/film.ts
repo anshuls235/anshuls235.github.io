@@ -54,7 +54,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   // —— Scene A: the globe
   const sceneA = new THREE.Scene(); sceneA.background = new THREE.Color("#090e12");
   const camA = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
-  const earth = new Earth(cities, places, loader, base, aniso);
+  const earth = new Earth(cities, places, loader, base, aniso, () => { dirty = true; schedule(); });
   sceneA.add(earth.root);
   {
     const n = 900, pos = new Float32Array(n * 3);
@@ -268,6 +268,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       const l0 = ss(0.115, 0.255, p), l1 = ss(0.3, 0.44, p);
       earth.setLegs(l0, l1, p < 0.1 ? null : p < 0.28 ? { leg: 0, t: l0 } : { leg: 1, t: l1 });
       earth.setClouds(p * 0.015);
+      earth.drawMarks(renderer);
       renderer.render(sceneA, camA);
       const pts = earth.project(camA, W, H);
       const labelOn = 1 - ss(0.44, 0.48, p);

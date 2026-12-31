@@ -283,7 +283,7 @@ def side(sx):
     box(G@T(0,-.010,.104)@RX(.5),.012,.012,.006,C['red'],0,.002)
     # cup holder, coffee and a pen
     if sx<0:
-        M=p.at(g(.16),.22); cyl(M,.050,.050,.012,C['black'],22); cyl(M@T(0,0,.002),.034,.042,.092,C['white'],22,0,False); cyl(M@T(0,0,.080),.0405,.0405,.0005,(.05,.022,.010),22); cyl(M@T(0,0,.034),.0385,.0400,.026,C['teal'],22,0,False)
+        pass   # his coffee is made on the page itself, round and glazed (coffee() in src/film/flightdeck.ts)
     else:
         box(p.at(.14,.24),.17,.23,.022,(.05,.07,.10),0,.003); box(p.at(.14,.24,.022),.16,.215,.004,C['bone'],0,0)
     p.plate(.012,.02,.256,.08,None)

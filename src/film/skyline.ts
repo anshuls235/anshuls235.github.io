@@ -32,7 +32,7 @@ export function buildSkyline(base: string, changed: () => void) {
         float rib = smoothstep(.34 - bpx, .34 + bpx, abs(fract(bay) - .5)) * far1 * wall;
         float deep = (id > .55 ? 1. - .40 * smoothstep(.40 - bpx * .4, .40 + bpx * .4, abs(fract(bay * .25 + id) - .5) * 1.0) * far1 : 1.);
         float fl = y / mix(8., 15., fract(id * 7.)), fpx = fwidth(fl), row = smoothstep(.30 - fpx, .30 + fpx, abs(fract(fl) - .5)) * (1. - smoothstep(.30, .8, fpx)) * wall;
-        float band = (1. - .42 * smoothstep(.88, .95, fract(y / mix(48., 74., id) + vC.g * 7.)) * wall) * deep * mix(1., mix(1.22, .74, step(.5, fract(id * 3.7))), rib * .8) * (1. - .20 * row);
+        float band = (1. - .42 * smoothstep(.88, .95, fract(y / mix(48., 74., id) + vC.g * 7.)) * wall) * deep * mix(1., mix(1.34, .60, step(.5, fract(id * 3.7))), rib * .85) * (1. - .34 * row);
         // Lamps coming on behind a few of the windows.
         vec2 rm = vec2(floor(bay * 2.), floor(y / 7.8)); float lamp = step(.965, h(rm + floor(id * 90.))) * far1 * wall * step(y, 1200.);
         float sun = max(dot(N, uSun), 0.);

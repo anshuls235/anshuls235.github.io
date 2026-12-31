@@ -1,6 +1,6 @@
-// The city by day. Everything here fades in with uDay as the sun climbs past
-// about ten degrees, so the evening, the blue hour and the night keep exactly
-// the look they had. Each city has its own air: Dubai's clear blue over a pale
+// The city in daylight, from sunrise to sunset. The painted sky fades in as the sun
+// climbs past about ten degrees; below that the low sun colours a scattering sky, and
+// the blue hour and the night keep exactly the look they had. Each city has its own air: Dubai's clear blue over a pale
 // coastal haze, Delhi's soft winter sun in thick gold dust, Bengaluru's washed
 // deep blue with big white clouds sailing over it.
 import * as THREE from "three";
@@ -45,7 +45,7 @@ export const DAY_LOOK: Record<CityId, DayLook> = {
     cloud: [0.9, 0.85, -0.1], shade: 0.25,
     soil: 0xe2cda6, soilDark: 0xd2b98e, soilLight: 0xefdfc0, scrub: 0xb7a878, growth: 0.12, pave: 0xc9c2b4,
     glass: [[0.86, 0.97, 1.08], [1.02, 1.02, 1.0], [0.72, 1.0, 1.02], [1.12, 0.94, 0.74]],
-    water: 0x18b0bc,
+    water: 0x12718a,
   },
   delhi: {
     zenith: [0.08, 0.29, 0.7], mid: [0.34, 0.64, 0.92], horizon: [2.0, 1.56, 1.02], glow: [1, 0.76, 0.42], band: 8.5,
@@ -53,7 +53,7 @@ export const DAY_LOOK: Record<CityId, DayLook> = {
     cloud: [1.25, 0.6, -0.14], shade: 0.12,
     soil: 0xbba78a, soilDark: 0xa39077, soilLight: 0xcfbfa4, scrub: 0x7c8650, growth: 0.5, pave: 0xb4aca0,
     glass: [[0.92, 0.98, 1.04], [1.04, 1.0, 0.92], [0.84, 1.0, 0.98], [1.06, 0.94, 0.8]],
-    water: 0x4a6b62,
+    water: 0x465c48,
   },
   bengaluru: {
     zenith: [0.035, 0.15, 0.52], mid: [0.13, 0.36, 0.82], horizon: [1.05, 1.32, 1.52], glow: [1, 0.92, 0.76], band: 12,
@@ -61,29 +61,53 @@ export const DAY_LOOK: Record<CityId, DayLook> = {
     cloud: [1.75, 1.0, 0.12], shade: 0.42,
     soil: 0xa9724e, soilDark: 0x8f5a3c, soilLight: 0xbd8a64, scrub: 0x5f8a3c, growth: 0.6, pave: 0xa8a299,
     glass: [[0.84, 0.96, 1.1], [0.76, 1.0, 1.0], [1.0, 1.02, 1.02], [0.8, 0.9, 1.12]],
-    water: 0x3a6a5c,
+    water: 0x34584c,
   },
 };
 
 /** How much of the day look there is: none at sunset and by night, all of it once the sun is well up. */
 export const dayAmount = (elev: number, night: boolean) => (night ? 0 : THREE.MathUtils.smoothstep(elev, 8, 15));
 
+/**
+ * How much of the real daylight look the city itself wears: clear glass, the city's own
+ * soil, soft clouds. All of it from sunrise to the last of the sun; the sky keeps its own
+ * low-sun scattering (dayAmount), and after sunset the painted night takes over.
+ */
+export const realLight = (night: boolean) => (night ? 0 : 1);
+/** The painted look (flat bands of light, ink edges): by day only a trace, at night all of it. */
+export const paintLook = (night: boolean) => (night ? 1 : 0.08);
+
 export interface DayUniforms {
   uDay: { value: number };
+  /** Clouds as glass and water see them: white at noon, gold at sunset. */
+  uDayCloudCol: { value: THREE.Color };
   /** Sunlight on glass, HDR. */
   uDaySun: { value: THREE.Color };
   /** Cloud shadows: how dark, and how far the clouds have drifted (m). */
   uDayShade: { value: number };
   uDayDrift: { value: THREE.Vector2 };
   uDayGlass: { value: THREE.Color[] };
+  /** The city from above, for reflections (citytop.ts), and the light its walls stand in. */
+  uCityTop: { value: THREE.Texture | null };
+  uCityRect: { value: THREE.Vector4 };
+  uCitySun: { value: THREE.Color };
+  uCitySky: { value: THREE.Color };
+  /** Daylight inside the water, and the ripples on it. */
+  uWaterLight: { value: THREE.Color };
 }
 
 export const dayUniforms = (): DayUniforms => ({
   uDay: { value: 0 },
+  uDayCloudCol: { value: new THREE.Color(1.35, 1.36, 1.38) },
   uDaySun: { value: new THREE.Color(1, 1, 1) },
   uDayShade: { value: 0 },
   uDayDrift: { value: new THREE.Vector2() },
   uDayGlass: { value: [0, 1, 2, 3].map(() => new THREE.Color(1, 1, 1)) },
+  uCityTop: { value: null },
+  uCityRect: { value: new THREE.Vector4(0, 0, 1, 0) },
+  uCitySun: { value: new THREE.Color(1, 1, 1) },
+  uCitySky: { value: new THREE.Color(0.4, 0.45, 0.5) },
+  uWaterLight: { value: new THREE.Color(1, 1, 1) },
 });
 
 /**
@@ -111,28 +135,40 @@ vec3 dayShade(vec3 c, vec3 wpos) {
 }
 `;
 
-/** What a pane of glass mirrors by day: the real sky with its clouds, and the city across the street. */
+/** What a pane of glass mirrors by day: the real sky with its clouds, and the city across the street. Needs cityMirrorGlsl. */
 export const DAY_MIRROR_GLSL = /* glsl */ `
 uniform vec3 uDaySun;
+uniform vec3 uDayCloudCol;
 uniform vec3 uDayGlass[4];
 float dHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-vec3 dayMirror(vec3 rd, float rise, float seed) {
+vec3 dayMirror(vec3 p, vec3 rd, float rise, float seed) {
   // A little higher in the sky for every floor up, so a tower runs from the pale
   // horizon at its foot to deep blue at its crown.
   float h = max(rd.y, 0.0) + 0.42 * rise;
   vec3 c = textureCube(uSkyCube, normalize(vec3(rd.x, h * 0.95 + 0.07, rd.z))).rgb;
   // Clouds, seen on their own flat deck.
   vec2 cp = rd.xz / (h + 0.16) * 2.6 + uDayDrift / 900.0 + seed * 3.0;
-  float cl = smoothstep(0.55, 0.63, dayPatch(cp) * 0.72 + 0.28 * dayPatch(cp * 2.7 + 3.0));
-  c = mix(c, vec3(1.35, 1.36, 1.38), cl * 0.7 * smoothstep(0.03, 0.14, h));
-  // The roofs opposite, low down, by bearing: they slide past as you move.
-  float az = atan(rd.z, rd.x) * 13.0 + seed * 17.0;
-  float k = dHash(vec2(floor(az), floor(seed * 31.0)));
-  float roof = (0.015 + 0.13 * k * k) * step(0.14, fract(az));
-  float soft = max(fwidth(h), 0.003);
-  float city = 1.0 - smoothstep(roof - soft, roof + soft, h);
-  vec3 wall = mix(vec3(0.16, 0.24, 0.32), vec3(0.4, 0.44, 0.46), k);
-  return mix(c, wall, city * 0.8);
+  float cl = smoothstep(0.5, 0.7, dayPatch(cp) * 0.72 + 0.28 * dayPatch(cp * 2.7 + 3.0));
+  c = mix(c, uDayCloudCol, cl * 0.7 * smoothstep(0.03, 0.14, h));
+  // The city across the street, from where it really stands.
+  // Past two kilometres or so nobody can tell, so far towers skip the walk.
+  float away = 1.0 - smoothstep(1700.0, 2300.0, distance(cameraPosition, p));
+  if (uCityRect.w < 1.5) {
+    // Phones: made-up roofs opposite, by bearing. They slide past as you move, and cost next to nothing.
+    float az = atan(rd.z, rd.x) * 13.0 + seed * 17.0;
+    float k = dHash(vec2(floor(az), floor(seed * 31.0)));
+    float roof = (0.015 + 0.13 * k * k) * step(0.14, fract(az)), soft = max(fwidth(h), 0.003);
+    vec3 wall = (uCitySky + uCitySun * 0.35) * mix(vec3(0.2, 0.3, 0.4), vec3(0.5, 0.55, 0.58), k);
+    c = mix(c, wall, (1.0 - smoothstep(roof - soft, roof + soft, h)) * 0.8);
+    away = 0.0;
+  }
+  vec4 other = away > 0.0 ? cityMirror(p, vec3(rd.x, rd.y + 0.02, rd.z)) * away : vec4(0.0);
+  if (rd.y < 0.0) {
+    // Looking down into the glass: streets and roofs, in the same light.
+    vec3 ground = (uCitySky * 0.8 + uCitySun * max(uSunDir.y, 0.05)) * vec3(0.27, 0.25, 0.22);
+    c = mix(c, ground, smoothstep(0.0, -0.06, rd.y) * 0.85);
+  }
+  return c * (1.0 - other.a * 0.92) + other.rgb * 0.92;
 }
 `;
 

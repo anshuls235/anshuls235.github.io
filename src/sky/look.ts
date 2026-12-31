@@ -5,6 +5,7 @@
 // materials, so the city stays a handful of draw calls per tile.
 import * as THREE from "three";
 import { DAY_MIRROR_GLSL, DAY_SHADE_GLSL, PATCH_GLSL, dayUniforms, type DayUniforms } from "./day";
+import { cityMirrorGlsl } from "./citytop";
 import { BAYS, CELLS, RIPPLE, ROOMS, TEX, WINDOWS } from "./facade-paint";
 
 export interface Atmosphere extends DayUniforms {
@@ -286,7 +287,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
         vWN = normalize(mat3(modelMatrix) * objectNormal);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${DAY_MIRROR_GLSL}\nvoid main() {`)
+      .replace("void main() {", `${cityMirrorGlsl(8, 1.78)}\n${DAY_MIRROR_GLSL}\nvoid main() {`)
       .replace(
         "#include <common>",
         `#include <common>
@@ -407,8 +408,8 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               float stack = (smoothstep(0.0, gw.x + 0.02, abs(fract(g4.x) - 0.5) - 0.22) - 0.5) * (1.0 - smoothstep(0.25, 0.6, gw.x));
               float belt = (1.0 - smoothstep(0.05, 0.05 + gw.y, fract(g4.y))) * (1.0 - smoothstep(0.2, 0.5, gw.y));
               diffuseColor.rgb *= 1.0 + tallD * (0.2 * stack - 0.22 * belt);
-              // Walls turned from the sun stand in the blue light of the open sky.
-              gDay = diffuseColor.rgb * vec3(0.3, 0.42, 0.62) * (1.0 - smoothstep(0.0, 0.15, ndl)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, y)) * uDay;
+              // Walls turned from the sun stand in the blue light of the open sky, dimmer and warmer as the sun goes down.
+              gDay = diffuseColor.rgb * mix(vec3(0.24, 0.23, 0.25), vec3(0.3, 0.42, 0.62), smoothstep(0.1, 0.45, uSunDir.y)) * (1.0 - smoothstep(0.0, 0.15, ndl)) * (0.55 + 0.45 * smoothstep(0.0, 60.0, y)) * uDay;
             }
             if (uDay > 0.0 && glassAmt > 0.02) {
               bool mirror = style < 0.5 || (style > 1.5 && style < 2.5);
@@ -420,7 +421,7 @@ export function createBuildingMaterial(atmo: Atmosphere, facadeData: Uint8Array<
               float face = 1.0 - max(-dot(vd, pn), 0.0);
               float shine = mirror ? 0.6 + 0.4 * face * face * face : 0.16 + 0.5 * face * face * face;
               vec3 tintG = uDayGlass[int(min(floor(fract(seed * 23.7) * 4.0), 3.0))];
-              vec3 m = dayMirror(rd, y / max(vInfo.y, 140.0), seed) * (mirror ? tintG : vec3(0.9, 0.95, 1.0));
+              vec3 m = dayMirror(vAtmoPos, rd, y / max(vInfo.y, 140.0), seed) * (mirror ? tintG : vec3(0.9, 0.95, 1.0));
               // The sun caught in the glass: a hard flash that runs across the panes
               // as you pass, inside a broad warm sheen.
               float s = max(dot(rd, sd), 0.0);
@@ -555,6 +556,85 @@ export function rippleNormals(data: Uint8Array<ArrayBuffer>) {
   return normalTex;
 }
 
+/**
+ * Daylight on water, for the sea and for every river and lake painted in the ground.
+ * It mirrors the real sky and the towers that really stand behind it, broken up by
+ * three sizes of ripple and by wind: smooth slicks beside ruffled patches.
+ */
+export const WATER_GLSL = /* glsl */ `
+uniform sampler2D uNormals;
+uniform vec3 uWaterLight;
+vec2 wRot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+vec3 wRipple(vec2 uv) { return texture2D(uNormals, uv).xyz * 2.0 - 1.0; }
+// deep: the water's own colour. still: 0 open sea, 1 a sheltered pool.
+vec3 dayWater(vec3 wp, vec3 deep, float still, float time) {
+  vec2 p = wp.xz;
+  vec3 toE = cameraPosition - wp;
+  float dist = length(toE);
+  vec3 v = toE / dist;
+  // Wind lies in long lanes: ruffled here, slick there.
+  float wind = smoothstep(0.25, 0.8, dayPatch(wRot(p, 0.7) / vec2(260.0, 90.0) + time * 0.006));
+  vec3 n = wRipple(wRot(p, 0.4) / 53.0 + vec2(time * 0.011, time * 0.004)) * 0.8;
+  n += wRipple(wRot(p, 2.6) / 173.0 - vec2(time * 0.005, time * 0.003)) * 0.6;
+  if (dist < 1800.0) n += wRipple(wRot(p, 1.9) / 13.0 - vec2(time * 0.02, time * 0.015)) * (1.0 - dist / 1800.0);
+  if (dist < 420.0) n += wRipple(wRot(p, 0.9) / 3.7 + vec2(time * 0.05, time * 0.03)) * 0.8 * (1.0 - dist / 420.0);
+  float rough = mix(0.035, 0.15, wind) * mix(1.0, 0.35, still);
+  float calm = rough * mix(1.0, 0.22, smoothstep(150.0, 3000.0, dist));
+  n = normalize(vec3(n.x * calm, 1.0, n.y * calm));
+  float ndv = max(dot(n, v), 0.0);
+  // Ruffled water never quite reaches a mirror at a slant.
+  float fres = 0.025 + 0.975 * pow(1.0 - ndv, 4.0) * mix(0.95, 0.66, wind);
+  vec3 r = reflect(-v, n);
+  r.y = abs(r.y) + 0.005;
+  vec3 sky = textureCube(uSkyCube, normalize(vec3(r.x, r.y + 0.03 + 0.05 * wind, r.z))).rgb;
+  vec4 city = dist < 5200.0 ? cityMirror(wp, r) : vec4(0.0);
+  float fade = 1.0 - smoothstep(3200.0, 5200.0, dist);
+  sky = sky * (1.0 - city.a * fade) + city.rgb * fade;
+  // Light that went into the water and came back: greener where it is thin.
+  vec3 body = deep * uWaterLight * (0.62 + 0.38 * ndv);
+  float drift = dayPatch(wRot(p, 0.7) / vec2(210.0, 620.0) + time * 0.004);
+  body *= 0.9 + 0.22 * drift;
+  float s = max(dot(r, uSunDir), 0.0);
+  // The sun's road: a hard sparkle on the ripples inside a broad glow.
+  float glint = pow(s, 420.0) * 5.0 * (1.0 - smoothstep(300.0, 3000.0, dist) * 0.7) + pow(s, 48.0) * 0.16 * (0.5 + wind);
+  return body * (1.0 - fres) + sky * fres * 0.94 + uCitySun * 3.1416 * glint * (1.0 - city.a * fade);
+}
+`;
+
+/**
+ * Tiles are painted with flat water: rivers, pools and the shallows off a beach.
+ * This finds that paint, takes it out of the ground, and gives back water in its
+ * place, with the bed showing through the shallows and a broken line of foam where
+ * the sea meets the sand.
+ */
+export const SHORE_GLSL = /* glsl */ `
+uniform float uTime;
+uniform vec3 uDeep;
+uniform vec3 uPaintWater;
+uniform vec3 uPaintPool;
+uniform vec3 uPaintShallow;
+vec3 shoreWater(inout vec4 ground) {
+  vec3 g = ground.rgb;
+  float river = 1.0 - smoothstep(0.012, 0.04, distance(g, uPaintWater));
+  float pool = 1.0 - smoothstep(0.02, 0.06, distance(g, uPaintPool));
+  float shallow = 1.0 - smoothstep(0.03, 0.3, distance(g, uPaintShallow));
+  float w = max(river, max(pool, shallow));
+  if (w < 0.01) return vec3(0.0);
+  vec2 p = vAtmoPos.xz;
+  // The bed: pale sand near the beach, seen through a little green water.
+  float bars = dayPatch(wRot(p, 0.5) / vec2(38.0, 13.0)) * 0.5 + dayPatch(p / 90.0 + 3.0) * 0.5;
+  vec3 bed = mix(uDeep, uPaintShallow * vec3(0.62, 0.62, 0.6), 0.3 + 0.4 * bars);
+  vec3 deep = uDeep * river + mix(uDeep, uPaintPool, 0.35) * pool * (1.0 - river) + bed * shallow * (1.0 - max(river, pool));
+  vec3 col = dayWater(vAtmoPos, deep / max(river + pool * (1.0 - river) + shallow * (1.0 - max(river, pool)), 0.01), pool, uTime);
+  // Foam, thickest where a wave has just run up, only on the sea's own edge.
+  float edge = smoothstep(0.12, 0.4, shallow) * (1.0 - smoothstep(0.55, 0.97, shallow)) * (1.0 - max(river, pool));
+  float wash = dayPatch(p / 11.0 + vec2(uTime * 0.12, -uTime * 0.07)) * 0.6 + dayPatch(p / 3.1 - uTime * 0.1) * 0.4;
+  col = mix(col, (uCitySky + uCitySun * max(uSunDir.y, 0.1)) * 0.85, edge * smoothstep(0.42, 0.62, wash) * 0.8 * (1.0 - smoothstep(900.0, 2200.0, distance(cameraPosition, vAtmoPos))));
+  ground.rgb *= 1.0 - w;
+  return col * w;
+}
+`;
+
 /** Sea and lakes: sky reflection by Fresnel, a sun glitter path, and depth colour. */
 export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColor: THREE.Color, ripples: Uint8Array<ArrayBuffer>) {
   return new THREE.ShaderMaterial({
@@ -563,6 +643,7 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       uNormals: { value: rippleNormals(ripples) },
       uDeep: { value: deep },
       uSunColor: { value: sunColor },
+      uWaterLight: atmo.uWaterLight,
       // The city map, for the light the shore throws on the water at night (world3d.ts fills these in).
       uNightMap: { value: null as THREE.Texture | null },
       uNightRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -576,7 +657,6 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uNormals;
       uniform vec3 uDeep;
       uniform vec3 uSunColor;
       uniform float uTime;
@@ -601,8 +681,16 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       }
       vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
       ${PATCH_GLSL}
+      ${cityMirrorGlsl(12, 1.5)}
+      ${WATER_GLSL}
       vec3 ripple(vec2 uv) { return texture2D(uNormals, uv).xyz * 2.0 - 1.0; }
       void main() {
+        if (uDay > 0.5) {
+          gl_FragColor = vec4(applyAtmos(dayWater(vWP, uDeep, 0.0, uTime), vWP), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
         vec2 p = vWP.xz;
         float dist = length(cameraPosition - vWP);
         vec3 n = ripple(rot(p, 0.4) / 53.0 + vec2(uTime * 0.011, uTime * 0.004));
@@ -623,16 +711,9 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
         float glint = pow(sunR, 220.0) * 6.0 * (1.0 - smoothstep(300.0, 3000.0, dist) * 0.7) + pow(sunR, 40.0) * 0.6;
         // Water reflects the sky but is never brighter than a mirror of it, and keeps
         // its own colour: at grazing angles real sea is a darker, bluer sky.
-        glint = mix(glint, pow(sunR, 260.0) * 5.0 * (1.0 - smoothstep(300.0, 3000.0, dist) * 0.6) + pow(sunR, 26.0) * 0.12, uDay);
         float refl = clamp(fres, 0.0, 1.0) * 0.72;
         vec3 body = uDeep * (0.45 + 0.35 * ndv) * (1.0 + uDusk * 2.4);
         vec3 col = mix(body, sky * mix(vec3(1.0), uDeep * 2.6 + 0.35, 0.45), refl) + uSunColor * glint * (1.0 - uNight * 0.85);
-        if (uDay > 0.0) {
-          // By day the sea has currents in it: deeper and paler water in long drifts.
-          vec2 cur = rot(p, 0.7);
-          float drift = dayPatch(vec2(cur.x / 210.0, cur.y / 620.0) + uTime * 0.004);
-          col *= 1.0 + (0.34 * smoothstep(0.35, 0.75, drift) - 0.1) * uDay;
-        }
         if (uNight > 0.5 && uCarpetOn > 0.5) {
           // The lit shore beyond lies on the water as soft, broken colour: looked up on
           // the real map, along the line of sight, so open sea stays dark.

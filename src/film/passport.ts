@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { goTo, progressOf, yAt } from "./scroll";
 
-const W = 1.25, H = 1.76, SEG = 44, ROWS = 6;
+const W = 1.25, H = 1.76, SEG = 44, ROWS = 12;
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
 
@@ -77,8 +77,63 @@ function coverMaps() {
 
 function edgeTexture() {
   const [c, g] = canvas(64, 256); g.fillStyle = "#e4dcc8"; g.fillRect(0, 0, 64, 256);
-  for (let y = 0; y < 256; y += 3) { g.fillStyle = y % 6 ? "#cfc6b0" : "#d9d0bb"; g.fillRect(0, y, 64, 1); }
+  for (let y = 0; y < 256; y += 3) { g.fillStyle = ["#b9af98", "#cfc6b0", "#a89e88", "#d9d0bb"][(y / 3) % 4 | 0]; g.fillRect(0, y, 64, 1); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+
+/** Thickness of a board and of each half of the page block. */
+const T = 0.018, BLOCK = 0.06;
+/** How far the pages of an open book lie below the flat stack: they dive into the spine and droop at the edge. */
+const dip = (s: number) => 0.046 * Math.exp(-s * 8) + 0.026 * s * s;
+const slope = (s: number) => 0.368 * Math.exp(-s * 8) - 0.052 * s; // minus its rate of change
+/** Light that never reaches the fold, and a breath of shade along the open edge. */
+const inFold = (s: number) => 1 - 0.62 * Math.exp(-s * 15) - 0.07 * Math.pow(s, 14);
+
+/** Faint fibres and a slow waviness, so light rakes across the paper. */
+function paperGrain() {
+  const S = 256, fine = noise2(29, S, [2, 5]), slow = noise2(41, S, [64, 128]);
+  const [c, g] = canvas(S, S), d = g.createImageData(S, S);
+  for (let i = 0; i < S * S; i++) { const v = 90 + fine[i] * 38 + slow[i] * 44; d.data.set([v, v, v, 255], i * 4); }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 4); return t;
+}
+const paper = (map: THREE.Texture, grain: THREE.Texture, side: THREE.Side = THREE.FrontSide) =>
+  new THREE.MeshStandardMaterial({ map, side, bumpMap: grain, bumpScale: 0.7, roughness: 0.88, metalness: 0, vertexColors: true, shadowSide: THREE.DoubleSide });
+
+/** One half of the page block: a stack whose top page bends as the book opens. `down` builds it hanging from the front board. */
+class Stack {
+  readonly mesh: THREE.Mesh;
+  private pos: THREE.BufferAttribute;
+  constructor(top: THREE.Material, edge: THREE.Material, private down: boolean) {
+    const g = new THREE.BufferGeometry(), n = SEG + 1, uv: number[] = [], col: number[] = [], idx: number[] = [];
+    // Two rows for the page, then two more a side for the cut edges: page level and board level.
+    for (const z of [0, 1]) for (let i = 0; i < n; i++) { uv.push(i / SEG, down ? z : 1 - z); const k = inFold(i / SEG); col.push(k, k, k); }
+    for (let side = 0; side < 2; side++) for (const lvl of [1, 0]) for (let i = 0; i < n; i++) { uv.push((i / SEG) * 4, lvl); col.push(1, 1, 1); }
+    for (const lvl of [1, 0]) for (const z of [0, 1]) { uv.push(z * 5, lvl); col.push(1, 1, 1); }
+    const strip = (a: number, b: number, flip: boolean) => { for (let i = 0; i < SEG; i++) { const q = [a + i, b + i, a + i + 1, b + i, b + i + 1, a + i + 1]; idx.push(...(flip ? q.reverse() : q)); } };
+    strip(0, n, down); const first = idx.length;
+    strip(2 * n, 3 * n, !down); strip(4 * n, 5 * n, down);
+    const e = 6 * n, f = [e, e + 1, e + 2, e + 1, e + 3, e + 2]; idx.push(...(down ? f : f.reverse()));
+    this.pos = new THREE.BufferAttribute(new Float32Array((6 * n + 4) * 3), 3);
+    g.setAttribute("position", this.pos); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+    g.addGroup(0, first, 0); g.addGroup(first, idx.length - first, 1);
+    this.mesh = new THREE.Mesh(g, [top, edge]); this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.set(0);
+  }
+  /** open: 0 a flat stack, 1 lying open. */
+  set(open: number) {
+    const n = SEG + 1, p = this.pos, zs = [-(H - 0.04) / 2, (H - 0.04) / 2], base = this.down ? 0.0016 + BLOCK : T;
+    const page = (s: number) => (this.down ? 0.0016 + dip(s) * open : T + BLOCK - dip(s) * open);
+    for (let i = 0; i < n; i++) {
+      const s = i / SEG, x = 0.004 + s * (W - 0.03), y = page(s);
+      // The cut edge leans in toward the top, as a fanned stack does.
+      const foot = x + 0.014 * s * open;
+      for (const z of [0, 1]) { p.setXYZ(z * n + i, x, y, zs[z]); p.setXYZ((2 + z * 2) * n + i, x, y, zs[z]); p.setXYZ((3 + z * 2) * n + i, foot, base, zs[z]); }
+    }
+    const x = 0.004 + W - 0.03, e = 6 * n;
+    for (const z of [0, 1]) { p.setXYZ(e + z, x, page(1), zs[z]); p.setXYZ(e + 2 + z, x + 0.014 * open, base, zs[z]); }
+    p.needsUpdate = true; this.mesh.geometry.computeVertexNormals(); this.mesh.geometry.computeBoundingSphere();
+  }
 }
 
 /** A sheet of paper whose profile is integrated each frame from its turn angle. */
@@ -86,31 +141,36 @@ class Leaf {
   readonly group = new THREE.Group();
   readonly geo: THREE.BufferGeometry;
   private front: THREE.Mesh; private back: THREE.Mesh;
-  constructor(frontMap: THREE.Texture, backMap: THREE.Texture, readonly yRight: number, readonly yLeft: number) {
-    const pos = new Float32Array((SEG + 1) * (ROWS + 1) * 3), uv: number[] = [], idx: number[] = [];
-    for (let r = 0; r <= ROWS; r++) for (let i = 0; i <= SEG; i++) uv.push(i / SEG, 1 - r / ROWS);
+  constructor(frontMap: THREE.Texture, backMap: THREE.Texture, grain: THREE.Texture, readonly yRight: number, readonly yLeft: number, readonly corner: number) {
+    const pos = new Float32Array((SEG + 1) * (ROWS + 1) * 3), uv: number[] = [], idx: number[] = [], col: number[] = [];
+    for (let r = 0; r <= ROWS; r++) for (let i = 0; i <= SEG; i++) { uv.push(i / SEG, 1 - r / ROWS); const k = inFold(i / SEG); col.push(k, k, k); }
     for (let r = 0; r < ROWS; r++) for (let i = 0; i < SEG; i++) { const a = r * (SEG + 1) + i, b = a + SEG + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
     this.geo = new THREE.BufferGeometry();
-    this.geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    this.geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); this.geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     this.geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); this.geo.setIndex(idx);
-    const paper = (map: THREE.Texture, side: THREE.Side) => new THREE.MeshStandardMaterial({ map, side, roughness: 0.86, metalness: 0, shadowSide: THREE.DoubleSide });
     backMap.wrapS = THREE.RepeatWrapping; backMap.repeat.x = -1; backMap.offset.x = 1;
-    this.front = new THREE.Mesh(this.geo, paper(frontMap, THREE.FrontSide));
-    this.back = new THREE.Mesh(this.geo, paper(backMap, THREE.BackSide));
-    for (const m of [this.front, this.back]) { m.receiveShadow = true; this.group.add(m); }
-    this.set(0);
+    this.front = new THREE.Mesh(this.geo, paper(frontMap, grain));
+    this.back = new THREE.Mesh(this.geo, paper(backMap, grain, THREE.BackSide));
+    for (const m of [this.front, this.back]) { m.receiveShadow = m.castShadow = true; this.group.add(m); }
+    this.set(0, 0);
   }
-  set(theta: number) {
-    const p = this.geo.attributes.position as THREE.BufferAttribute;
-    const curl = -0.95 * Math.sin(theta); const lift = Math.sin(theta) * 0.0;
-    const y0 = lerp(this.yRight, this.yLeft, theta / Math.PI) + lift;
-    const w = (W - 0.03) / SEG; let x = 0, y = 0;
-    const xs = [0], ys = [0];
-    for (let i = 1; i <= SEG; i++) { const s = (i - 0.5) / SEG; const phi = theta + curl * Math.pow(s, 1.25); x += Math.cos(phi) * w; y += Math.sin(phi) * w; xs.push(x); ys.push(y); }
-    for (let r = 0; r <= ROWS; r++) { const z = -(H - 0.04) / 2 + (r / ROWS) * (H - 0.04); for (let i = 0; i <= SEG; i++) p.setXYZ(r * (SEG + 1) + i, xs[i] + 0.004, y0 + ys[i], z); }
+  set(theta: number, open: number) {
+    const p = this.geo.attributes.position as THREE.BufferAttribute, up = Math.sin(theta), side = Math.cos(theta);
+    const y0 = lerp(this.yRight, this.yLeft, theta / Math.PI) - dip(0) * open, w = (W - 0.03) / SEG;
+    for (let r = 0; r <= ROWS; r++) {
+      const v = r / ROWS, z = -(H - 0.04) / 2 + v * (H - 0.04);
+      // A hand takes the near corner first, so that end of the sheet leads and bends more.
+      const turn = theta + 0.20 * up * up * (v - 0.5), curl = (-0.95 - 0.35 * (v - 0.5)) * up;
+      let x = 0.004, y = y0; p.setXYZ(r * (SEG + 1), x, y, z);
+      for (let i = 1; i <= SEG; i++) {
+        const s = (i - 0.5) / SEG, phi = turn + curl * Math.pow(s, 1.25) + side * slope(s) * open;
+        x += Math.cos(phi) * w; y += Math.sin(phi) * w;
+        // Lying still, a much-read page never quite closes at its corner.
+        const u = i / SEG, lift = this.corner * Math.pow(u, 7) * Math.pow(v, 5) * open * (1 - up);
+        p.setXYZ(r * (SEG + 1) + i, x - side * lift * 0.5, y + lift, z);
+      }
+    }
     p.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
-    const moving = theta > 0.02 && theta < Math.PI - 0.02;
-    this.front.castShadow = this.back.castShadow = moving;
   }
 }
 
@@ -168,12 +228,22 @@ export function bindPassport(section: HTMLElement, pages: () => Promise<HTMLCanv
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
     const scene = new THREE.Scene(); scene.background = new THREE.Color("#090e12");
     const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
-    const key = new THREE.DirectionalLight("#fff3e2", 2.6); key.position.set(-1.6, 3.4, 1.4); key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 8 });
-    key.shadow.bias = -0.0004; key.shadow.normalBias = 0.012; key.shadow.radius = 6;
-    scene.add(key, new THREE.HemisphereLight("#bcd0d0", "#141a1c", 0.55));
-    const rim = new THREE.DirectionalLight("#70ffdf", 0.25); rim.position.set(2, 1, -2); scene.add(rim);
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: "#0d1418", roughness: 0.92 }));
+    const key = new THREE.DirectionalLight("#fff0dc", 2.9); key.position.set(-1.9, 3.2, 0.9); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 8 });
+    key.shadow.bias = -0.0003; key.shadow.normalBias = 0.005; key.shadow.radius = 6;
+    scene.add(key, new THREE.HemisphereLight("#d6d4cc", "#2a2c2a", 1.05));
+    const rim = new THREE.DirectionalLight("#70ffdf", 0.10); rim.position.set(2, 1, -2); scene.add(rim);
+    // The desk: dark slate leather with a pool of light on it, falling away to the page's own ink.
+    const [dc, dg] = canvas(1024, 1024); {
+      const pool = dg.createRadialGradient(500, 500, 40, 512, 512, 512);
+      pool.addColorStop(0, "#26363c"); pool.addColorStop(0.35, "#19262b"); pool.addColorStop(0.75, "#0e161a"); pool.addColorStop(1, "#0b1115");
+      dg.fillStyle = pool; dg.fillRect(0, 0, 1024, 1024);
+    }
+    const deskMap = new THREE.CanvasTexture(dc); deskMap.colorSpace = THREE.SRGBColorSpace;
+    const hide = noise2(53, 256, [4, 9, 27]), [hc, hg] = canvas(256, 256), hd = hg.createImageData(256, 256);
+    for (let i = 0; i < 65536; i++) { const v = 60 + hide[i] * 60; hd.data.set([v, v, v, 255], i * 4); } hg.putImageData(hd, 0, 0);
+    const deskBump = new THREE.CanvasTexture(hc); deskBump.wrapS = deskBump.wrapT = THREE.RepeatWrapping; deskBump.repeat.set(17, 17); deskBump.anisotropy = 8;
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: deskMap, bumpMap: deskBump, bumpScale: 1.0, roughness: 0.7 }));
     table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
 
     const canv = await pages(); if (!alive) { renderer.dispose(); return; } const cover = coverMaps();
@@ -184,27 +254,25 @@ export function bindPassport(section: HTMLElement, pages: () => Promise<HTMLCanv
     const leatherEdge = new THREE.MeshStandardMaterial({ color: "#1c2f34", roughness: 0.7 });
     const liner = new THREE.MeshStandardMaterial({ color: "#2a4349", roughness: 0.8 });
     const book = new THREE.Group(); scene.add(book);
-    const T = 0.016, BLOCK = 0.03;
+    const grain = paperGrain();
     // back board + right half of the page block (its top is page 5)
     const back = new THREE.Mesh(new THREE.BoxGeometry(W, T, H).translate(W / 2, T / 2, 0), [leatherEdge, leatherEdge, liner, leatherEdge, leatherEdge, leatherEdge]);
-    const rightBlock = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, BLOCK, H - 0.04).translate((W - 0.03) / 2 + 0.004, T + BLOCK / 2, 0),
-      [edgeMat, edgeMat, new THREE.MeshStandardMaterial({ map: pageTex[5], roughness: 0.86 }), edgeMat, edgeMat, edgeMat]);
+    const right = new Stack(paper(pageTex[5], grain), edgeMat, false);
     const topR = T + BLOCK;
     // front board carries the left half of the block; it hinges at the spine
     const hinge = topR + 0.0016;
     const pivot = new THREE.Group(); pivot.position.set(0, hinge, 0);
-    const leftBlock = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, BLOCK, H - 0.04).translate((W - 0.03) / 2 + 0.004, 0.0016 + BLOCK / 2, 0),
-      [edgeMat, edgeMat, edgeMat, new THREE.MeshStandardMaterial({ map: pageTex[0], roughness: 0.86 }), edgeMat, edgeMat]);
+    const left = new Stack(paper(pageTex[0], grain), edgeMat, true);
     const front = new THREE.Mesh(new THREE.BoxGeometry(W, T, H).translate(W / 2, 0.0016 + BLOCK + T / 2, 0), [leatherEdge, leatherEdge, leather, liner, leatherEdge, leatherEdge]);
-    pivot.add(leftBlock, front);
+    pivot.add(left.mesh, front);
     // spine: a rounded strip that closes the gap at x = 0
     const spine = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, H, 24, 1, true, Math.PI, Math.PI), leatherEdge);
     spine.rotation.x = Math.PI / 2; spine.scale.set(0.022, 1, (T * 2 + BLOCK * 2) / 2 + 0.002); spine.position.set(0, (T * 2 + BLOCK * 2 + 0.003) / 2, 0);
-    for (const m of [back, rightBlock, leftBlock, front, spine]) { m.castShadow = true; m.receiveShadow = true; }
+    for (const m of [back, front, spine]) { m.castShadow = true; m.receiveShadow = true; }
     // two leaves rest on the right block; after turning they rest on the left block
-    const leaves = [new Leaf(pageTex[1], pageTex[2], topR + 0.0010, topR + 0.0004), new Leaf(pageTex[3], pageTex[4], topR + 0.0006, topR + 0.0008)];
+    const leaves = [new Leaf(pageTex[1], pageTex[2], grain, topR + 0.0024, topR + 0.0012, 0.10), new Leaf(pageTex[3], pageTex[4], grain, topR + 0.0012, topR + 0.0024, 0.07)];
     // the uppermost unturned leaf must sit above the other one
-    leaves[0].group.position.y = 0.0; book.add(back, rightBlock, pivot, spine, ...leaves.map((l) => l.group));
+    leaves[0].group.position.y = 0.0; book.add(back, right.mesh, pivot, spine, ...leaves.map((l) => l.group));
     // flip the inside-cover page so it reads correctly once the board is open
     pageTex[0].wrapS = pageTex[0].wrapT = THREE.RepeatWrapping; pageTex[0].repeat.set(-1, -1); pageTex[0].offset.set(1, 1);
 
@@ -217,7 +285,8 @@ export function bindPassport(section: HTMLElement, pages: () => Promise<HTMLCanv
       pivot.rotation.z = c * Math.PI;
       // the board lifts a hair as it swings so it never grazes the leaves
       pivot.position.y = hinge + Math.sin(c * Math.PI) * 0.004;
-      leaves[0].set(l1 * Math.PI); leaves[1].set(l2 * Math.PI);
+      const lie = ss(0.5, 1, c); right.set(lie); left.set(lie);
+      leaves[0].set(l1 * Math.PI, lie); leaves[1].set(l2 * Math.PI, lie);
       const open = ss(0.04, 0.3, P);
       const aspect = w / h; const fit = aspect < 1 ? 1 / aspect : 1;
       const dist = (lerp(5.0, 5.0, open) + Math.sin(c * Math.PI) * 0.9) * Math.min(2.4, Math.max(1, fit * lerp(0.95, 1.12, open)));

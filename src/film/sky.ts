@@ -29,6 +29,23 @@ export function buildSky(small: boolean) {
         // High, thin cloud drawn out by the wind, lit from below by the low sun.
         vec2 k = d.xz / max(d.y + .07, .04); float ci = fbm(vec2(k.x * .5 + k.y * .22, k.y * 1.5) + 4.) * fbm(k * 2.4 + 11.);
         ci = smoothstep(.19, .46, ci) * smoothstep(.015, .11, d.y); c = mix(c, mix(vec3(.40, .29, .31), vec3(1.2, .66, .40), pow(s, 2.)), ci * .5);
+        // From the flight deck, banks of cloud stand along the horizon, so the side windows look out on something.
+        if (uDusk > .01 && d.y < .34) {
+          // measured from the sun, so the pattern's seam lies behind everyone
+          float az = atan(d.x * uSun.z - d.z * uSun.x, dot(d.xz, uSun.xz));
+          for (int i = 0; i < 2; i++) {
+            float f = float(i), k = mix(3.2, 6.1, f), rise = mix(.17, .09, f);
+            vec2 q = vec2(az * k * 1.5 + f * 17., d.y * k * 3.4);
+            float top = rise * smoothstep(.34, .74, fbm(vec2(az * k * .8 + f * 31., 2.))) * 1.5;
+            float puff = fbm(q * 2.2) * .86 + fbm(q * 5.) * .14;
+            float body = smoothstep(-.03, .045, top * (.45 + 1.1 * puff) - d.y);
+            // lit where the billows turn to the sun, which stands low ahead
+            float side = fbm((q + vec2(sign(az) * -.2, .16)) * 2.2) * .86 + fbm((q + vec2(0., .06)) * 5.) * .14;
+            float lit = clamp(.5 + (puff - side) * 1.7 + d.y * 1.4, 0., 1.);
+            vec3 cl = mix(vec3(.36, .25, .26), mix(vec3(.80, .50, .38), vec3(1.2, .72, .42), pow(s, 2.)), lit);
+            c = mix(c, mix(cl, c, .34 + .2 * f), body * uDusk * .85);
+          }
+        }
         c += vec3(1.0, 0.85, 0.6) * pow(s, 900.) * 6.0 + vec3(1.0, 0.7, 0.45) * pow(s, 60.) * 0.24;
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>

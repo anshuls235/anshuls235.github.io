@@ -39,7 +39,7 @@ export function buildClouds(uSun: { value: THREE.Vector3 }, uDusk: { value: numb
 
   const march = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, toneMapped: false,
-    defines: { SEEK: small ? 26 : 34, FILL: small ? 12 : 16 },
+    defines: { SEEK: small ? 20 : 26, FILL: small ? 9 : 12 },
     uniforms: { uSun, uDusk, uOff, uShape: { value: shape.texture }, uCurl: { value: curl.texture }, uSize: { value: new THREE.Vector2() }, uInv: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() } },
     vertexShader: quad,
     fragmentShader: /* glsl */ `precision highp float; precision highp sampler3D;
@@ -64,26 +64,27 @@ export function buildClouds(uSun: { value: THREE.Vector3 }, uDusk: { value: numb
         end = min(end, t + 260.);
         // Seek the surface: long strides while high above it, short ones close by.
         float lodk = log2(1. + t * .034), gap = 0., last = t;
-        for (int i = 0; i < SEEK; i++){ vec3 p = uEye + V * t; gap = p.y - (TOP - DEEP) - tall(p.xz, lodk) - 1.1; if (gap < 0. || t > end) break; last = t; t += max(.22 + t * .006, gap * (.55 / (down + .42))); }
+        for (int i = 0; i < SEEK; i++){ vec3 p = uEye + V * t; gap = p.y - (TOP - DEEP) - tall(p.xz, lodk) - 1.1; if (gap < 0. || t > end) break; last = t; t += max(.26 + t * .008, gap * (.6 / (down + .42))); }
         if (gap < 0.) for (int i = 0; i < 4; i++){ float m = .5 * (last + t); vec3 p = uEye + V * m; if (p.y - (TOP - DEEP) - tall(p.xz, lodk) - 1.1 < 0.) t = m; else last = m; }
-        float fine = 1. - smoothstep(40., 190., t), ds = .30 + t * .0085; soften = t * .012;
+        // From the flight deck we skim the tops, where fine curls would read as wool: keep the big soft shapes.
+        float fine = (1. - smoothstep(40., 190., t)) * (1. - .72 * uDusk), ds = .30 + t * .0085; soften = t * .012 + 1.3 * uDusk;
         t += ds * (n2(gl_FragCoord.xy) - .5) * .45;
         // Sunlight comes through the cloud from behind; the sky fills the hollows.
         vec3 key = mix(vec3(1., .74, .50), vec3(1., .50, .24), uDusk) * 3.1;
-        vec3 up = mix(vec3(.17, .21, .26), vec3(.125, .135, .205), uDusk), low = mix(vec3(.09, .11, .14), vec3(.078, .078, .118), uDusk);
+        vec3 up = mix(vec3(.225, .26, .31), vec3(.150, .155, .220), uDusk), low = mix(vec3(.175, .195, .235), vec3(.112, .108, .152), uDusk);
         float phase = .15 + .50 * pow(mu, 3.) + 1.5 * pow(mu, 22.); vec2 sd = normalize(uSun.xz); float rise = uSun.y / length(uSun.xz);
         vec3 c = vec3(0.); float T = 1.;
         for (int i = 0; i < FILL; i++){
           vec3 p = uEye + V * t; float d = thick(p, fine); d = max(d, smoothstep(1.2, 4.5, tall(p.xz, 1.) - (p.y - (TOP - DEEP))));
           if (d > .004) {
             float y = (p.y - (TOP - DEEP)), od = 0.;
-            for (int k = 0; k < 4; k++){ float r = k == 0 ? .9 : k == 1 ? 2.4 : k == 2 ? 5.5 : 12.; od += clamp(tall(p.xz + sd * r, 1. + float(k) * .6) - y - r * rise * 1.7, 0., 3.) * (k == 0 ? .35 : .30); }
-            float sun = .74 * exp(-od * .95) + .26 * exp(-od * .22);
+            for (int k = 0; k < 3; k++){ float r = k == 0 ? 1. : k == 1 ? 3.2 : 9.; od += clamp(tall(p.xz + sd * r, 1. + float(k) * .6) - y - r * rise * 1.7, 0., 3.) * (k == 0 ? .38 : .42); }
+            float sun = .64 * exp(-od * .90) + .36 * exp(-od * .17);
             float inner = clamp(tall(p.xz, 1.) - y, 0., 6.);
             vec3 L = key * sun * phase * (1. - .55 * exp(-inner * 1.4 - .25)) + mix(low, up, clamp(y / DEEP * 1.25, 0., 1.)) * (.62 + .5 * exp(-inner * .7));
             float a = 1. - exp(-d * ds * 1.15); c += T * a * L; T *= 1. - a; if (T < .02) break;
           }
-          t += ds * (1. + float(i) * .16);
+          t += ds * (1. + float(i) * .25);
         }
         c += T * mix(low, up, .55) * .85;
         float air = 1. - exp(-max(t - 14., 0.) * .0040); air = mix(air, 1., smoothstep(330., 610., far0));
@@ -104,6 +105,8 @@ export function buildClouds(uSun: { value: THREE.Vector3 }, uDusk: { value: numb
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2100, 2100), show);
   mesh.rotation.x = -Math.PI / 2; mesh.position.y = CLOUD_TOP;
 
+  // Clouds are soft enough to be drawn small. A device that still falls behind draws them smaller again, and stays there.
+  let ease = 1, late = 0, drawn = 0;
   let painted = false; const was = new Float64Array(36), now = new Float64Array(36);
   function paint(renderer: THREE.WebGLRenderer) {
     const m2 = new THREE.ShaderMaterial({ depthTest: false, toneMapped: false, vertexShader: quad, fragmentShader: /* glsl */ `precision highp float; ${HASH}
@@ -123,10 +126,12 @@ export function buildClouds(uSun: { value: THREE.Vector3 }, uDusk: { value: numb
   return {
     mesh,
     draw(renderer, camera, width, height, inside) {
-      const px = renderer.getPixelRatio(), scale = Math.min(1, (inside ? 0.55 : small ? 0.8 : 0.72) / Math.max(1, px * 0.75));
+      const px = renderer.getPixelRatio(), scale = Math.min(1, ((inside ? 0.45 : small ? 0.6 : 0.52) * ease) / Math.max(1, px * 0.75));
       const w = Math.max(2, Math.round(width * px * scale)), h = Math.max(2, Math.round(height * px * scale));
       now.set(camera.matrixWorld.elements, 0); now.set(camera.projectionMatrix.elements, 16); now[32] = w; now[33] = h; now[34] = uOff.value.x + uOff.value.y * 7; now[35] = uDusk.value + uSun.value.x * 3;
       if (painted && now.every((v, i) => Math.abs(v - was[i]) < 1e-7)) return;
+      const at = performance.now(), took = at - drawn; drawn = at;
+      if (painted && took < 400) { late = took > 30 ? late + 1 : Math.max(0, late - 2); if (late > 10 && ease > 0.5) { ease *= 0.7; late = 0; } }
       was.set(now);
       const target = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
       if (!painted) paint(renderer);

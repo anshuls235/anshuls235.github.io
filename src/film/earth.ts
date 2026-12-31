@@ -18,16 +18,11 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vP;
 void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const earthFrag = /* glsl */ `
-uniform sampler2D uDay, uNight, uCloud, uSurf, uIds, uPal; uniform vec3 uSun, uHome, uAway; uniform float uCloudShift, uExposure, uMark, uTime;
+uniform sampler2D uDay, uNight, uCloud, uSurf, uMarks; uniform vec3 uSun, uHome, uAway; uniform float uCloudShift, uExposure, uMark, uTime;
 varying vec2 vUv; varying vec3 vN; varying vec3 vP;
-const vec2 ID_SIZE = vec2(4096., 2048.);
-// One texel of the country map: its country's index looked up in the palette
-// (R home, G visited), which comes from the travel_places table.
-vec2 markAt(vec2 uv){
-  vec2 c = texture2D(uIds, uv).rg;
-  float id = floor(c.r * 255. + 0.5) + 256. * floor(c.g * 255. + 0.5);
-  return texture2D(uPal, vec2((mod(id, 256.) + 0.5) / 256., (floor(id / 256.) + 0.5) / 2.)).rg;
-}
+float eh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float en(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(eh(i), eh(i + vec2(1, 0)), f.x), mix(eh(i + vec2(0, 1)), eh(i + vec2(1, 1)), f.x), f.y); }
 void main(){
   vec3 n = normalize(vN); vec3 v = normalize(cameraPosition - vP);
   float ndl = dot(n, uSun);
@@ -37,6 +32,15 @@ void main(){
   // cloud shadow: sample the cloud map offset away from the sun along the surface
   float shadow = smoothstep(0.1, 0.9, texture2D(uCloud, cuv + vec2(0.0018, -0.0012)).r);
   vec3 day = texture2D(uDay, vUv).rgb;
+  // Close up the photograph runs out of detail: bring back its own edges, then let
+  // fine ridges and dry patches carry on where the picture stops.
+  vec2 ts = vec2(textureSize(uDay, 0)); float mag = max(fwidth(vUv.x) * ts.x, fwidth(vUv.y) * ts.y), near = 1. - smoothstep(.35, 1.1, mag);
+  if (near > 0.) {
+    day = max(day + (day - textureLod(uDay, vUv, 2.2).rgb) * .75 * near, 0.);
+    vec2 q = vUv * vec2(2., 1.) * 900.; q += 1.4 * vec2(en(q * .31), en(q * .31 + 9.));
+    float rough = en(q) * .5 + en(q * 2.3 + 3.) * .3 + en(q * 5.1 + 7.) * .2;
+    day *= 1. + (rough - .5) * .62 * near * (1. - texture2D(uSurf, vUv).r);
+  }
   vec2 s = texture2D(uSurf, vUv).rg; float water = s.r;
   day = mix(day, day * vec3(0.82, 0.92, 1.05), water * 0.5);
   vec3 col = day * (1.0 - 0.45 * shadow) * (max(ndl, 0.) * 1.15 + 0.012);
@@ -48,30 +52,47 @@ void main(){
   vec3 cloudCol = vec3(1.0, 0.985, 0.96) * (max(ndl, 0.) * 1.05 + 0.006);
   // a warm band along the terminator
   cloudCol *= mix(vec3(1.), vec3(1.0, 0.72, 0.5), smoothstep(0.35, 0.0, ndl) * step(0.0, ndl));
-  // Home and the countries he has been to, filtered by hand across four texels
-  // of the country map so the edge is smooth. Marked land is lit from within in
-  // its colour so it reads on the night side too, with a bright border on the
-  // 0.5 contour and a slow band of light that sweeps across.
-  vec2 t = vUv * ID_SIZE - 0.5; vec2 f = fract(t); vec2 b = (floor(t) + 0.5) / ID_SIZE;
-  vec2 dx = vec2(1. / ID_SIZE.x, 0.), dy = vec2(0., 1. / ID_SIZE.y);
-  vec2 m = mix(mix(markAt(b), markAt(b + dx), f.x), mix(markAt(b + dy), markAt(b + dx + dy), f.x), f.y);
+  // Home and the countries he has been to, from a map drawn once with soft edges
+  // (drawMarks), so the border is a smooth curve at any distance. Marked land is lit
+  // from within in its colour so it reads on the night side too, with a fine border
+  // and a slow band of light that sweeps across.
+  vec2 m = texture2D(uMarks, vUv, 1.6).rg; // a little softer than the screen needs, so the border never steps
   float fill = max(m.r, m.g);
   vec3 tint = m.r >= m.g ? uHome : uAway;
   float face = smoothstep(0.1, 0.32, dot(n, v));
   float inside = smoothstep(0.4, 0.6, fill) * uMark;
   float fw = max(fwidth(fill), 1e-4);
-  float line = (1. - smoothstep(fw * 0.9, fw * 2.6, abs(fill - 0.5))) * uMark * face;
+  float line = (1. - smoothstep(fw * 0.25, fw * 1.1, abs(fill - 0.5))) * uMark * face;
   float luma = dot(col, vec3(0.3, 0.59, 0.11));
   float sweep = pow(max(0., sin(vUv.x * 18.85 - uTime * 0.9)), 30.);
   vec3 glowLand = tint * (0.11 + 1.25 * luma + sweep * 0.35) + col * 0.3;
   col = mix(col, glowLand, inside * 0.9);
   col = mix(col, cloudCol, cloud * 0.92 * (1. - inside * 0.75));
-  col = mix(col, mix(tint, vec3(1.), 0.35) * 1.25, line);
+  col = mix(col, mix(tint, vec3(1.), 0.25) * 1.05, line * .9);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6);
   col += vec3(0.32, 0.6, 1.0) * rim * smoothstep(-0.25, 0.4, ndl) * 0.55;
   gl_FragColor = vec4(col * uExposure, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+}`;
+
+// The country map holds one country number a texel. This turns it into two soft
+// masks (R home, G visited), once: each texel averages its neighbours, so the half
+// way line between in and out runs smoothly instead of round the texels.
+const marksFrag = /* glsl */ `
+uniform sampler2D uIds, uPal; varying vec2 vUv;
+vec2 markAt(vec2 uv){
+  vec2 c = texture2D(uIds, uv).rg;
+  float id = floor(c.r * 255. + 0.5) + 256. * floor(c.g * 255. + 0.5);
+  return texture2D(uPal, vec2((mod(id, 256.) + 0.5) / 256., (floor(id / 256.) + 0.5) / 2.)).rg;
+}
+void main(){
+  vec2 px = 1. / vec2(4096., 2048.), sum = vec2(0.); float all = 0.;
+  for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+    float w = exp(-float(x * x + y * y) / 3.4); all += w;
+    sum += w * markAt(vUv + vec2(float(x), float(y)) * px);
+  }
+  gl_FragColor = vec4(sum / all, 0., 1.);
 }`;
 
 const atmoVert = /* glsl */ `
@@ -101,11 +122,22 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// Lines keep the same fine width on screen from any distance: the tube is drawn in
+// toward its middle to `uFine` of the picture's height, and never swells past its own size.
+const LINE_GLSL = /* glsl */ `
+uniform float uFine;
+vec3 thin(float r){
+  vec3 mid = position - normal * r;
+  float w = (projectionMatrix * modelViewMatrix * vec4(mid, 1.)).w;
+  return mid + normal * min(r, uFine * w / projectionMatrix[1][1]);
+}`;
+
 // Flight lines from the flight origin (India) to every country he has been to. Each line draws in
 // on its own beat, then a light runs along it now and then, like a departure.
 const tripVert = /* glsl */ `
+${LINE_GLSL}
 attribute float aPhase; varying vec2 vUv; varying float vPhase;
-void main(){ vUv = uv; vPhase = aPhase; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
+void main(){ vUv = uv; vPhase = aPhase; gl_Position = projectionMatrix * modelViewMatrix * vec4(thin(0.0026),1.); }`;
 const tripFrag = /* glsl */ `
 uniform float uTime, uShow, uGrow; uniform vec3 uColor; varying vec2 vUv; varying float vPhase;
 void main(){
@@ -154,15 +186,20 @@ export class Earth {
   private trips: THREE.ShaderMaterial;
   private anchors: THREE.Vector3[];
   private glow: THREE.ShaderMaterial;
+  /** Half a line's width as a share of the picture's height. */
+  private fine = { value: 0.0017 };
+  private marks: { ids: THREE.Texture; pal: THREE.Texture } | null = null;
 
-  constructor(private cities: City[], places: Place[], loader: THREE.TextureLoader, base: string, maxAniso: number) {
+  constructor(private cities: City[], places: Place[], loader: THREE.TextureLoader, base: string, maxAniso: number, onMap: () => void = () => {}) {
     this.anchors = places.map((x) => lonLat(x.lon, x.lat, 1.0));
     // The country map is read texel by texel: no filtering, no mipmaps.
-    const ids = loader.load(`${base}assets/earth/country-ids.webp`);
+    const ids = loader.load(`${base}assets/earth/country-ids.webp`, () => onMap());
     ids.colorSpace = THREE.NoColorSpace; ids.generateMipmaps = false;
     ids.minFilter = ids.magFilter = THREE.NearestFilter; ids.wrapS = THREE.RepeatWrapping;
     const pal = new THREE.DataTexture(palette(places), 256, 2, THREE.RGBAFormat);
     pal.minFilter = pal.magFilter = THREE.NearestFilter; pal.needsUpdate = true;
+    this.marks = { ids, pal };
+    const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
     const tex = (name: string, srgb = true) => {
       const t = loader.load(`${base}assets/earth/${name}`);
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -174,7 +211,7 @@ export class Earth {
       uniforms: {
         uDay: { value: tex("day-2k.webp") }, uNight: { value: tex("night-2k.webp") },
         uCloud: { value: tex("clouds-2k.webp", false) }, uSurf: { value: tex("surface-1k.png", false) },
-        uIds: { value: ids }, uPal: { value: pal }, uMark: { value: 1 }, uTime: { value: 0 },
+        uMarks: { value: none }, uMark: { value: 1 }, uTime: { value: 0 },
         uHome: { value: new THREE.Color("#ffbf6b") }, uAway: { value: new THREE.Color("#70ffdf") },
         uSun: { value: this.sun.clone() }, uCloudShift: { value: 0 }, uExposure: { value: 1.15 },
       },
@@ -206,8 +243,8 @@ export class Earth {
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       const mat = new THREE.ShaderMaterial({
-        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
-        fragmentShader: arcFrag, uniforms: { uDraw: { value: 0 }, uColor: { value: new THREE.Color("#70ffdf") } },
+        vertexShader: `${LINE_GLSL} varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(thin(0.0032),1.); }`,
+        fragmentShader: arcFrag, uniforms: { uFine: this.fine, uDraw: { value: 0 }, uColor: { value: new THREE.Color("#70ffdf") } },
       });
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.0032, 8, false), mat);
       this.spin.add(tube);
@@ -238,7 +275,7 @@ export class Earth {
     });
     this.trips = new THREE.ShaderMaterial({
       vertexShader: tripVert, fragmentShader: tripFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uShow: { value: 0 }, uGrow: { value: 0 }, uColor: { value: new THREE.Color("#70ffdf") } },
+      uniforms: { uFine: this.fine, uTime: { value: 0 }, uShow: { value: 0 }, uGrow: { value: 0 }, uColor: { value: new THREE.Color("#70ffdf") } },
     });
     if (geos.length) {
       const trips = new THREE.Mesh(mergeGeometries(geos), this.trips);
@@ -263,6 +300,25 @@ export class Earth {
     this.marker = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.0), toneMapped: false }));
     this.marker.visible = false;
     this.spin.add(this.marker);
+  }
+
+  /** Draws the marked countries' soft masks, once their map has arrived. Call before each frame; it does its work once. */
+  drawMarks(renderer: THREE.WebGLRenderer) {
+    const m = this.marks;
+    if (!m || !(m.ids.image as HTMLImageElement | undefined)?.width) return;
+    this.marks = null;
+    const target = new THREE.WebGLRenderTarget(4096, 2048, { format: THREE.RGFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, depthBuffer: false, anisotropy: 4 });
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
+      fragmentShader: marksFrag, uniforms: { uIds: { value: m.ids }, uPal: { value: m.pal } }, depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(target); renderer.render(quad, new THREE.Camera()); renderer.setRenderTarget(was);
+    (this.mat.uniforms.uMarks.value as THREE.Texture).dispose();
+    this.mat.uniforms.uMarks.value = target.texture;
+    // The number map has done its job.
+    quad.geometry.dispose(); mat.dispose(); m.ids.dispose(); m.pal.dispose();
   }
 
   /** Swap to the 4K day map once the first frame is up. */

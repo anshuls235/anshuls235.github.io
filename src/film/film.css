@@ -516,7 +516,7 @@ html:not(.js) .carousel-ctl { display: none; }
 .pp-book { position: relative; min-height: 0; }
 .pp-poster { display: none; }
 .pp-poster img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.pp-book canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .6s ease; -webkit-mask-image: radial-gradient(75% 80% at 50% 50%, #000 55%, transparent 100%); mask-image: radial-gradient(75% 80% at 50% 50%, #000 55%, transparent 100%); }
+.pp-book canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .6s ease; --edge: linear-gradient(180deg, transparent, #000 12%, #000 93%, transparent), linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); -webkit-mask-image: var(--edge); mask-image: var(--edge); -webkit-mask-composite: source-in; mask-composite: intersect; }
 .pp-live .pp-book canvas { opacity: 1; }
 .pp-hit { position: absolute; top: 0; bottom: 0; width: 50%; background: none; border: 0; cursor: pointer; }
 .pp-hit-l { left: 0; }
@@ -538,11 +538,15 @@ html:not(.js) .carousel-ctl { display: none; }
 @media (max-width: 640px) { .pp-spread { flex-direction: column; gap: 8px; } .pp-spread p, .pp-spread ul { font-size: 13px; } }
 
 /* —— Onward: a quiet contact */
-.contact { position: relative; isolation: isolate; padding: clamp(110px, 18vh, 200px) var(--gut) calc(max(380px, 35vw) + 6px); background: linear-gradient(180deg, transparent, #12222a 62%, #2b454b); overflow: clip; }
+.contact { position: relative; isolation: isolate; padding: clamp(110px, 18vh, 200px) var(--gut) calc(max(380px, 35vw) + 6px); background: linear-gradient(180deg, transparent, #0d161d 55%, #1a2430); overflow: clip; }
 .runway { position: absolute; z-index: -1; inset: auto 0 0; height: max(380px, 35vw); }
-.runway svg { display: block; width: 100%; height: 100%; }
-.rl { transition: opacity .35s; }
-.rl.off { opacity: .1; }
+/* The night sky in the picture fades up into the page's own dark. */
+.runway { -webkit-mask-image: linear-gradient(180deg, transparent, #000 34%); mask-image: linear-gradient(180deg, transparent, #000 34%); }
+.runway svg, .runway img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.runway img { object-fit: cover; object-position: 50% 100%; }
+/* The lamps come on from the threshold toward the horizon, --lit of the way up. */
+.rw-live .rw-lit { -webkit-mask-image: linear-gradient(0deg, #000 calc(var(--lit, 0%) - 26%), transparent var(--lit, 0%)); mask-image: linear-gradient(0deg, #000 calc(var(--lit, 0%) - 26%), transparent var(--lit, 0%)); }
+.rw-lit { position: absolute; inset: 0; }
 .contact-inner { max-width: 1040px; margin: 0 auto; }
 .contact-lede { color: var(--bone-2); font-size: clamp(16px, 1.3vw, 19px); max-width: 40em; margin: 0 0 36px; }
 .starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 40px; }

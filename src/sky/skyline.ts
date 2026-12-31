@@ -1,5 +1,5 @@
 // The far skyline: every building of 20 m or more as an oriented box
-// (scripts/build-skyline.ts), drawn as one instanced mesh. A box disappears
+// (skyline.bin), drawn as one instanced mesh. A box disappears
 // while the tile it belongs to is streamed in, so near the plane the detailed
 // buildings stand alone, and beyond them the city carries on to the horizon
 // instead of dissolving into a wall of haze.
@@ -218,6 +218,7 @@ export async function loadSkyline(
             vec3 dv = reflect(normalize(vAtmoPos - cameraPosition), normalize(vSN));
             float dh = max(dv.y, 0.0) + 0.3 * vSY / 260.0;
             vec3 dSky = textureCube(uSkyCube, normalize(vec3(dv.x, dh * 0.95 + 0.05, dv.z))).rgb;
+            dSky *= min(1.0, 0.9 / max(dSky.r, 0.01)); // a low sun in the glass glows, never burns white
             totalEmissiveRadiance += dSky * vSGlass * vSGlass * 1.15 * smoothstep(-4.0, 26.0, vSY) * uDay;
           }
           // Night: lit windows, one per bay and floor, fading to their average

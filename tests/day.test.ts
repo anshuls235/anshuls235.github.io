@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DAY_LOOK, dayAmount } from "../src/sky/day";
+import { DAY_LOOK, dayAmount, paintLook, realLight } from "../src/sky/day";
 import { skyFor, type SkyPick } from "../src/sky/skytime";
 
 const amount = (pick: SkyPick) => {
@@ -22,6 +22,19 @@ test("the day look fades in as the sun climbs, without a jump", () => {
     last = a;
   }
   assert.equal(last, 1);
+});
+
+test("the city itself wears real daylight until the sun has set, and the painted night after", () => {
+  for (const pick of ["morning", "afternoon", "evening"] as const) {
+    const { night } = skyFor(pick, "dubai", null);
+    assert.equal(realLight(night), 1, pick);
+    assert.ok(paintLook(night) < 0.2, pick);
+  }
+  for (const pick of ["dusk", "night"] as const) {
+    const { night } = skyFor(pick, "dubai", null);
+    assert.equal(realLight(night), 0, pick);
+    assert.equal(paintLook(night), 1, pick);
+  }
 });
 
 test("each city has a day of its own", () => {

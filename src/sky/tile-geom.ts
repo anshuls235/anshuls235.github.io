@@ -123,6 +123,9 @@ const ringArea = (r: Float32Array) => {
 const POOL_PAINT: Record<CityId, string> = { dubai: "#3f9fae", bengaluru: "#4f8ca0", delhi: "#5592a6" };
 const SHALLOW_PAINT: Record<CityId, string> = { dubai: "#5fc9c0", bengaluru: "#4d6f66", delhi: "#56746c" };
 
+/** The three water colours a tile's ground is painted with, for the shader that turns them into water. */
+export const waterPaints = (id: CityId) => ({ water: WATER_PAINT[id], pool: POOL_PAINT[id], shallow: SHALLOW_PAINT[id] });
+
 const TERRAIN_STYLE: Record<CityId, { ground: string; grainDark: string; grainLight: string; parkA: string; parkB: string; sand: string; wetSand?: string }> = {
   dubai: {
     ground: "#dec9a2",

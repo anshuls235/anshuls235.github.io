@@ -14,6 +14,7 @@ import { aimHead, BLINK_S, headAngle, headTurn, lidAt, lifeAt, PoseKeeper, SMILE
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { buildCaptain, unzipped, type Captain } from "./captain/captain";
+import { markHands, skinAndCloth } from "./hands";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -74,6 +75,10 @@ function stillMaterial(kind: "shell" | "panel" | "prop", maps: { light?: THREE.T
             open = min(1., .3 + 2. * y);
           #else
             c = lit;
+            // Moulded, painted and stitched surfaces up close: a pebble too fine for the baked picture.
+            { vec3 w = abs(n); vec2 q = w.x > w.y && w.x > w.z ? vRoom.yz : w.y > w.z ? vRoom.xz : vRoom.xy; float pw = max(fwidth(q.x), fwidth(q.y));
+              float peb = (dn(q * 520.) - .5) * (1. - smoothstep(.0009, .0026, pw)) + (dn(q * 170.) - .5) * (1. - smoothstep(.003, .008, pw)) * .8 + (dn(q * 31.) - .5) * .35;
+              c *= 1. + .20 * peb; y *= 1. + .5 * peb; }
             // Every crease and scuff in the picture also breaks up the sheen.
             vec3 px = dFdx(vRoom), py = dFdy(vRoom); float hx = dFdx(y), hy = dFdy(y), k = .010 / (y + .02);
             vec3 r1 = cross(py, n), r2 = cross(n, px); float det = dot(px, r1);
@@ -128,6 +133,7 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
   const m = new THREE.MeshStandardMaterial({ metalness: 0, ...params });
   m.onBeforeCompile = (s) => {
     inCabin(s, air);
+    if (cloth) skinAndCloth(s);
     // His clothes: x and y of the fold in red and green, the shade inside it in blue.
     if (cloth) s.fragmentShader = s.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 fold = texture2D(normalMap, vNormalMapUv).xyz; diffuseColor.rgb *= mix(.42, 1.08, fold.b);")
@@ -147,6 +153,26 @@ function drawnMaterial(params: THREE.MeshStandardMaterialParameters, { self = 0,
   };
   m.customProgramCacheKey = () => `drawn${self}${rim}${edge}${cloth}`;
   return m;
+}
+
+/** His coffee, in a ring on the side console: a glazed mug turned as one round piece, with a teal band. */
+function coffee() {
+  const g = new THREE.Group(), turn = (pts: number[][], mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 48), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); return m; };
+  const glaze = drawnMaterial({ color: "#d9d2c2", roughness: 0.22 }, { rim: 0.05, edge: 0.35 });
+  turn([[0.036, 0.0], [0.050, 0.001], [0.052, 0.006], [0.050, 0.012], [0.042, 0.013], [0.040, 0.004]], drawnMaterial({ color: "#14181a", roughness: 0.5 }, { rim: 0.03, edge: 0.2 }));
+  // foot, belly, rolled lip, then down the inside
+  turn([[0.0, 0.003], [0.027, 0.003], [0.030, 0.006], [0.0345, 0.018], [0.0372, 0.040], [0.0384, 0.070], [0.0390, 0.0925], [0.0386, 0.0942], [0.0374, 0.0945], [0.0362, 0.0935], [0.0356, 0.0905], [0.0350, 0.060], [0.0, 0.058]], glaze);
+  turn([[0.0375, 0.0415], [0.03815, 0.044], [0.0387, 0.0615], [0.0388, 0.064]], drawnMaterial({ color: "#2f9c88", roughness: 0.3 }, { rim: 0.05, edge: 0.3 }));
+  const ear = new THREE.CatmullRomCurve3([V(0.037, 0.077, 0), V(0.054, 0.079, 0), V(0.0635, 0.066, 0), V(0.060, 0.046, 0), V(0.048, 0.034, 0), V(0.0365, 0.033, 0)]);
+  const handle = new THREE.Mesh(new THREE.TubeGeometry(ear, 32, 0.0042, 12), glaze); handle.scale.z = 1.5; handle.castShadow = true; handle.frustumCulled = false; g.add(handle);
+  // the coffee: dark in the middle, a tan ring of crema at the wall
+  const c = document.createElement("canvas"); c.width = c.height = 128; const k = c.getContext("2d")!, r = k.createRadialGradient(64, 64, 20, 64, 64, 64);
+  r.addColorStop(0, "#1c0d06"); r.addColorStop(0.72, "#2c150a"); r.addColorStop(0.9, "#7a4a24"); r.addColorStop(1, "#4a2912"); k.fillStyle = r; k.fillRect(0, 0, 128, 128);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const top = new THREE.Mesh(new THREE.CircleGeometry(0.0354, 40), drawnMaterial({ map, roughness: 0.08 }, { rim: 0.02, edge: 0.1 }));
+  top.rotation.x = -Math.PI / 2; top.position.y = 0.082; top.receiveShadow = true; g.add(top);
+  g.position.set(-0.98, 0.5885, 0.2); g.rotation.y = -0.7;
+  return g;
 }
 
 export async function glb(loader: GLTFLoader, url: string) {
@@ -202,7 +228,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     return m;
   });
 
-  room.add(buildGlass(air));
+  room.add(buildGlass(air), coffee());
 
   const swivel = new THREE.Group(); // the captain's chair and the captain
   swivel.position.set(SEAT_X, SEAT_Y, -SEAT_AHEAD);
@@ -246,6 +272,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       if (m.isMesh) {
         m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
         if (o.name.startsWith("body") && (jacket = m as THREE.SkinnedMesh)) m.material = drawnMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide, normalMap: folds, normalScale: new THREE.Vector2(0.55, -0.55) }, { rim: 0.08, edge: 0.22, cloth: true });
+        if (m === jacket) markHands(jacket as THREE.SkinnedMesh);
         body.push(m);
       }
       // The mesh and the bone are both called head; the loader may number one of them.
