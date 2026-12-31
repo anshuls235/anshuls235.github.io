@@ -925,8 +925,9 @@ function liftToGround(geo: THREE.BufferGeometry, groundAt: (x: number, z: number
 let cloudAtlas: Promise<THREE.Texture> | null = null;
 const dayClouds = new Map<string, Promise<THREE.Texture>>();
 /**
- * Eight real cumulus, grown as volumes and lit from six sides ahead of time
- * (scripts/build-clouds.py), so a flat picture takes the sun from wherever it stands.
+ * Four real cumulus, grown as volumes and pictured from sixteen sides, each lit from
+ * six directions ahead of time (scripts/build-clouds.py). So a cloud stands still in the
+ * world, shows its other side as you go round it, and takes the sun from wherever it is.
  */
 function dayCloudTexture(url: string) {
   let p = dayClouds.get(url);
@@ -952,7 +953,8 @@ function cloudTexture() {
 
 /**
  * Cumulus over every thermal (so clouds tell a pilot where the lift is) and a
- * scattered layer across the city: camera-facing quads in one draw call, lit
+ * scattered layer across the city: upright quads in one draw call, standing in the
+ * world and never leaning with the plane, lit
  * from the sun's side and fading into the haze.
  */
 function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture, base: string) {
@@ -1021,11 +1023,23 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture, base: 
       varying float vFade;
       varying float vCrown;
       varying float vTurn;
+      varying float vSide;
+      varying float vShape;
+      varying vec3 vSunAt;
       void main() {
         // The cloud deck drifts with the wind and wraps round the map; the caps over thermals stay put.
         vec3 at = position;
         if (meta.z >= 0.0) at.xz = mod(at.xz + uDrift + uSpan * 0.5, uSpan) - uSpan * 0.5;
-        vec4 mv = viewMatrix * modelMatrix * vec4(at, 1.0);
+        // Near the edge of the map they thin out, so none pops up or vanishes as it wraps.
+        vec2 rim = uSpan * 0.5 - abs(at.xz);
+        float inside_ = meta.z < 0.0 ? 1.0 : smoothstep(0.0, 900.0, min(rim.x, rim.y));
+        // Each picture stands upright in the world and faces where the plane is, not where
+        // it looks: a turn or a bank swings the clouds across the view with the horizon.
+        vec3 toE = cameraPosition - at;
+        float dist = max(length(toE), 1.0);
+        vec3 toward = toE / dist;
+        vec3 right = normalize(vec3(toward.z, 0.0, -toward.x) + vec3(1e-5, 0.0, 0.0));
+        vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), cross(toward, right), 0.5));
         // Clouds beyond today's cover shrink away; under a grey sky they spread out.
         // By day each city has its own: big sails over Bengaluru, a few thin ones over Delhi.
         float cover = uCover + uDayCloud.z * uDay * (1.0 - uGrey);
@@ -1033,25 +1047,28 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture, base: 
         float size = meta.x * out_ * (1.0 + 0.5 * uGrey) * mix(1.0, uDayCloud.x, uDay * step(0.0, meta.z));
         float v = meta.y;
         if (uDay > 0.5) {
-          // Eight shapes, four by two, each a little wider than high, and turned about for more.
-          v += 4.0 * step(0.5, fract(meta.x * 7.31));
+          // Four shapes, each with its own heading, some mirrored. Which of the sixteen
+          // pictures we see follows from which side of the cloud we are on.
           float turn = fract(meta.x * 3.17) < 0.5 ? -1.0 : 1.0;
-          mv.xy += corner * size * vec2(0.68, 0.51);
-          vUv = (vec2(mod(v, 4.0), 1.0 - floor(v / 4.0)) + vec2(corner.x * turn, corner.y) * 0.5 + 0.5) * vec2(0.25, 0.5);
+          at += (right * corner.x * 0.68 + up * corner.y * 0.51) * size;
+          vUv = vec2(corner.x * turn, corner.y) * 0.5 + 0.5;
           vTurn = turn;
+          vSide = mod((atan(toward.x, toward.z) / 6.2831853 * turn + fract(meta.x * 7.31)) * 16.0, 16.0);
+          vShape = v;
         } else {
-          mv.xy += corner * size * 0.6;
+          at += (right * corner.x + up * corner.y) * size * 0.6;
           vec2 cell = vec2(mod(v, 2.0), 1.0 - floor(v / 2.0));
           vUv = (cell + corner * 0.5 + 0.5) * 0.5;
           vTurn = 1.0;
+          vSide = vShape = 0.0;
         }
-        vWP = (inverse(viewMatrix) * mv).xyz;
+        vWP = at;
+        vSunAt = vec3(dot(uSunDir, right), dot(uSunDir, up), dot(uSunDir, toward));
         // A broad highlight on the sunward shoulder and a shaded cloud base.
-        float sunSide = (viewMatrix * vec4(uSunDir, 0.0)).x;
-        vCrown = 0.5 + 0.32 * corner.y + 0.18 * sunSide * corner.x;
-        // Fade clouds the plane is about to fly through, so they never fill the screen.
-        vFade = smoothstep(180.0, 700.0, -mv.z);
-        gl_Position = projectionMatrix * mv;
+        vCrown = 0.5 + 0.32 * corner.y + 0.18 * vSunAt.x * corner.x;
+        // They hold until the plane is nearly in them, so you fly past them, and only then thin out.
+        vFade = smoothstep(size * 0.3, size * 0.75, dist) * inside_;
+        gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D uAtlas;
@@ -1075,27 +1092,37 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture, base: 
       varying float vTurn;
       ${"" /* atmosphere functions */}
       ATMOS
+      varying float vSide;
+      varying float vShape;
+      varying vec3 vSunAt;
+      vec2 cloudCell(float side) {
+        float cell = floor(vShape + 0.5) * 16.0 + side;
+        return (vec2(mod(cell, 8.0), 7.0 - floor(cell / 8.0)) + vUv) / 8.0;
+      }
       void main() {
         vec3 rd = normalize(vWP - cameraPosition);
         float toward = pow(max(dot(rd, uSunDir), 0.0), 4.0);
         if (uDay > 0.5) {
-          vec4 A = texture2D(uDayA, vUv);
-          vec3 B = texture2D(uDayB, vUv).rgb;
+          // The two pictures nearest to where we stand, melting from one to the next as we pass.
+          float near_ = floor(vSide), blend_ = smoothstep(0.15, 0.85, vSide - near_);
+          vec2 c0 = cloudCell(near_), c1 = cloudCell(mod(near_ + 1.0, 16.0));
+          vec4 A = mix(texture2D(uDayA, c0), texture2D(uDayA, c1), blend_);
+          vec3 B = mix(texture2D(uDayB, c0), texture2D(uDayB, c1), blend_).rgb;
           // Thick at heart and thin at the edge, so the sky shows through the fringes.
-          float a = smoothstep(0.02, 0.95, A.a) * vFade;
+          float a = smoothstep(0.02, 1.0, A.a); a *= (0.35 + 0.65 * a) * vFade;
           if (a < 0.01) discard;
           // The sun as the picture sees it: right, up, and out toward the viewer.
           // Lit from straight behind us a cloud goes flat, so the light always comes from a little above and aside.
-          vec3 L = normalize(normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz) + vec3(0.25, 0.35, 0.0));
+          vec3 L = normalize(normalize(vSunAt) + vec3(0.25, 0.35, 0.0));
           vec3 w = L * L;
           float side = L.x * vTurn > 0.0 ? A.r : A.g;
           float lit = w.x * side + w.y * (L.y > 0.0 ? A.b : 0.12) + w.z * (L.z > 0.0 ? B.r : B.g);
           // Against the sun the thin edges light up.
           lit += toward * (1.0 - A.a) * 1.2;
           // The baked light is flat in the thick of a cloud: stretch it, so billows turn.
-          lit = pow(lit, 1.5) * 1.12;
-          lit *= mix(1.0, 0.35 + 0.8 * smoothstep(0.1, 0.9, B.b), w.z * step(0.0, L.z));
-          vec3 col = uLight * lit * uSunOn + uDaySkyC * (0.12 + 0.95 * B.b);
+          lit = pow(lit, 1.35) * 1.2;
+          lit *= mix(1.0, 0.62 + 0.5 * smoothstep(0.1, 0.9, B.b), w.z * step(0.0, L.z));
+          vec3 col = uLight * lit * uSunOn + uDaySkyC * (0.24 + 0.95 * B.b);
           col = mix(col, uDaySkyC * (0.75 + 0.5 * B.b) + uLight * 0.12, uGrey * 0.8);
           gl_FragColor = vec4(applyAtmos(col, vWP), a * mix(1.0, uDayCloud.y, 1.0 - uGrey));
           #include <tonemapping_fragment>
@@ -1129,10 +1156,11 @@ function createClouds(city: City, atmo: Atmosphere, atlas: THREE.Texture, base: 
   return {
     mesh,
     drifted: uniforms.uDrift.value,
-    /** Carries the cloud deck downwind (a little faster than life, so it reads). */
+    /** Carries the cloud deck downwind, far slower than the plane flies: on a windy day it would keep up with you. */
     drift(dt: number) {
-      uniforms.uDrift.value.x = (uniforms.uDrift.value.x + city.breeze.x * dt * 2) % uniforms.uSpan.value.x;
-      uniforms.uDrift.value.y = (uniforms.uDrift.value.y + city.breeze.z * dt * 2) % uniforms.uSpan.value.y;
+      const k = dt * Math.min(0.5, 2 / Math.max(0.01, Math.hypot(city.breeze.x, city.breeze.z)));
+      uniforms.uDrift.value.x = (uniforms.uDrift.value.x + city.breeze.x * k) % uniforms.uSpan.value.x;
+      uniforms.uDrift.value.y = (uniforms.uDrift.value.y + city.breeze.z * k) % uniforms.uSpan.value.y;
     },
     /** cover 0…1, low: sun near the horizon 0…1. */
     setSky(cover: number, low: number, isNight: boolean, day: number) {

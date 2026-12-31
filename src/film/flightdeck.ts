@@ -15,6 +15,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildGlass, DECK_SUN, deckLight, inCabin, LIGHT_GLSL, LIGHT_VERTEX, lightUniforms } from "./deck-light";
 import { buildCaptain, unzipped, type Captain } from "./captain/captain";
 import { markHands, skinAndCloth } from "./hands";
+import { restHands } from "./rest-hands";
 import { canvasTex, drawEICAS, drawND, drawPFD, drawSYS } from "./displays";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -251,7 +252,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
   let captain: Captain | null = null, jacket: THREE.SkinnedMesh | null = null;
   const pilot = new THREE.Group();
   const body: THREE.Object3D[] = [];
-  let ready = false;
+  let ready = false, resting = new Map<THREE.Object3D, THREE.Quaternion>();
 
   void (async () => {
     const loader = new GLTFLoader();
@@ -286,6 +287,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     pilot.add(man.scene);
     pilot.rotation.y = Math.PI; pilot.position.set(0, -0.089, 0.007); pilot.scale.setScalar(1.015); // he is 180 cm tall
     swivel.add(pilot);
+    const bind = new Map<THREE.Object3D, THREE.Quaternion>(); man.scene.traverse((o) => { if ((o as THREE.Bone).isBone) bind.set(o, o.quaternion.clone()); });
     mixer = new THREE.AnimationMixer(man.scene);
     clip = man.animations[0].duration;
     // In the bind pose he faces straight ahead: remember what that looks like from the chest.
@@ -294,7 +296,10 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
     captain = await buildCaptain(base, small, air, PROBE, jacket!, head!, root!, changed);
     pilot.updateMatrixWorld(true);
     mixer.clipAction(man.animations[0]).play();
-    keeper = new PoseKeeper(mixer, [head, neck, chest, ...shoulders].flatMap((b) => (b ? [b as THREE.Bone] : [])));
+    // How his hands lie at the end of the turn, on top of the clip.
+    mixer.setTime(clip * 0.9999); resting = restHands(man.scene, bind);
+    mixer.setTime(0);
+    keeper = new PoseKeeper(mixer, [...resting.keys(), head, neck, chest, ...shoulders].flatMap((b) => (b ? [b as THREE.Bone] : [])));
     ready = true;
     changed();
   })().catch(() => {});
@@ -369,6 +374,7 @@ export function buildFlightDeck(base: string, small: boolean, changed: () => voi
       let busy = false;
       if (ready && keeper) {
         keeper.begin(Math.min(0.9999, turn) * clip);
+        const lie = ss(0.45, 0.95, turn); if (lie) for (const [b, q] of resting) b.quaternion.slerp(q, lie);
         // His head and eyes follow the pointer once he has turned round.
         const see = ss(0.72, 0.86, q), k = 1 - Math.exp(-dt * 7);
         const want = target.on * see;
