@@ -218,7 +218,7 @@ export async function loadSkyline(
             vec3 dv = reflect(normalize(vAtmoPos - cameraPosition), normalize(vSN));
             float dh = max(dv.y, 0.0) + 0.3 * vSY / 260.0;
             vec3 dSky = textureCube(uSkyCube, normalize(vec3(dv.x, dh * 0.95 + 0.05, dv.z))).rgb;
-            dSky *= min(1.0, 0.9 / max(dSky.r, 0.01)); // a low sun in the glass glows, never burns white
+            if (uSunDir.y < 0.3) dSky *= min(1.0, 0.9 / max(dSky.r, 0.01)); // a low sun in the glass glows, never burns white
             totalEmissiveRadiance += dSky * vSGlass * vSGlass * 1.15 * smoothstep(-4.0, 26.0, vSY) * uDay;
           }
           // Night: lit windows, one per bay and floor, fading to their average

@@ -75,12 +75,12 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
           float rib = sin((q.x + q.y * .92 + q.z * .7) * 1900.) * (1. - smoothstep(.0008, .0022, px));
           return .16 * rib + .5 * n3(q * 260.) * fine + .7 * n3(q * 70.);
         }
-        float wave = (n3(q * 240.) - .5) * .9;
+        float wave = (n3(q * 240.) - .5) * .9, seen = 1. - smoothstep(.0007, .0017, px); // from further off a crease is finer than a pixel
         // back of the knuckle: a bundle of short wrinkles; front: one deep fold
         float knuckle = exp(-h.x * h.x * 3.2), back = smoothstep(.05, .5, h.y), front = smoothstep(.05, -.4, h.y);
         float wrinkles = -abs(sin(h.x * 7.5 + wave * 1.6)) * knuckle * back;
         float fold = -exp(-pow(h.x * 6. + wave, 2.)) * front - .5 * exp(-pow(h.x * 6. + 2.4 + wave, 2.)) * front;
-        return 1.1 * wrinkles + 1.6 * fold + (.55 * n3(q * 420.) + .35 * n3(q * 900.)) * fine + .5 * n3(q * 150.);
+        return (1.1 * wrinkles + 1.6 * fold) * seen + (.55 * n3(q * 420.) + .35 * n3(q * 900.)) * fine + .5 * n3(q * 150.) * (.3 + .7 * seen);
       }`)
     .replace("#include <color_fragment>", `#include <color_fragment>
       {
@@ -91,14 +91,14 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
           vec3 c = diffuseColor.rgb;
           c *= mix(vec3(.86, .82, .80), vec3(1.12, 1.10, 1.08), mottle);
           // warmer over the joints, at the tips and in the palm; the back of the hand holds more sun
-          c = mix(c, c * vec3(1.14, .84, .76), clamp(knuckle * .75 * back + vHand.z * .55 + (1. - back) * .25, 0., 1.));
+          c = mix(c, c * vec3(1.05, .93, .89), clamp(knuckle * .75 * back + vHand.z * .55 + (1. - back) * .25, 0., 1.));
           c *= mix(1., .92, back * (1. - knuckle));
           // veins on the back, only a change of tone
           vec3 q = vRest * vec3(60., 60., 34.); float ridge = abs(n3(q + n3(q * .6) * 1.4) - .5);
           c = mix(c, c * vec3(.84, .92, .97), (1. - smoothstep(.015, .07, ridge)) * back * (1. - knuckle) * (1. - vHand.z) * .55);
           float dent = relief(vRest, vHand, 1., px);
           c *= 1. - .30 * smoothstep(-.15, -1.3, dent);
-          diffuseColor.rgb = c;
+          diffuseColor.rgb = c * vec3(.98, 1.07, 1.14); // the tone of his face
         } else {
           diffuseColor.rgb *= 1. + (relief(vRest, vHand, 0., px) - .6) * .22;
         }
@@ -116,5 +116,5 @@ export function skinAndCloth(s: THREE.WebGLProgramParametersWithUniforms) {
       #include <lights_physical_fragment>`)
     .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
       // a little light passes through skin and comes out red
-      if (vSkin > .5) totalEmissiveRadiance += diffuseColor.rgb * vec3(.10, .022, .012);`);
+      if (vSkin > .5) totalEmissiveRadiance += diffuseColor.rgb * vec3(.035, .014, .010);`);
 }

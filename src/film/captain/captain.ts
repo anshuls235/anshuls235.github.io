@@ -126,7 +126,8 @@ const POWERS = { AMBIENT: "vec3(.50, .54, .59)", LAMPS: "vec3(1.0, 1.05, 1.13)",
 export async function buildCaptain(base: string, small: boolean, air: DeckLight, probe: THREE.Vector3[], body: THREE.SkinnedMesh, bone: THREE.Bone, neck: THREE.Bone, changed: () => void): Promise<Captain> {
   const full = tier(small), dir = `${base}assets/film/captain/`, loader = new THREE.TextureLoader();
   const { meta, get } = reader(await unzipped(`${dir}head.bin`)), unit = meta.unit * 32767;
-  const tex = (file: string, srgb = true) => { const t = loader.load(dir + file, changed); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = full ? 8 : 4; return t; };
+  const pictures: Promise<void>[] = []; // he is shown once all of these are in, never half drawn
+  const tex = (file: string, srgb = true) => { let done = () => {}; pictures.push(new Promise((r) => { done = r; })); const t = loader.load(dir + file, () => { changed(); done(); }, undefined, () => done()); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = full ? 8 : 4; return t; };
   const light = captainLight(probe, air), [a, b] = meta.eyes, m = meta.mouth, V4 = (...n: number[]) => new THREE.Vector4(...n);
   const curve = new THREE.DataTexture(Uint16Array.from(meta.curves.flat(), (y) => THREE.DataUtils.toHalfFloat((y - 0.26) * 10)), 128, 5, THREE.RedFormat, THREE.HalfFloatType); curve.magFilter = curve.minFilter = THREE.LinearFilter; curve.needsUpdate = true;
   const u = {
@@ -204,6 +205,7 @@ export async function buildCaptain(base: string, small: boolean, air: DeckLight,
   const { bones, boneInverses } = body.skeleton, low = boneInverses[bones.indexOf(neck)].clone().multiply(boneInverses[bones.indexOf(bone)].clone().invert()).multiply(seat);
   const look: Look = { smile: 0, open: 0, brow: 0, squint: 0, lidL: 0, lidR: 0, pupil: 0.42 }, v = new THREE.Vector3(), back = new THREE.Matrix4(); let up = 0;
   const place = () => { u.uTop.value.multiplyMatrices(bone.matrixWorld, seat); u.uBase.value.multiplyMatrices(neck.matrixWorld, low); };
+  await Promise.all(pictures);
   return {
     light, look, parts: [face, hair],
     gaze(at, k) {

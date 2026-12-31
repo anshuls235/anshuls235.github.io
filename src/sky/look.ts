@@ -578,12 +578,12 @@ vec3 dayWater(vec3 wp, vec3 deep, float still, float time) {
   n += wRipple(wRot(p, 2.6) / 173.0 - vec2(time * 0.005, time * 0.003)) * 0.6;
   if (dist < 1800.0) n += wRipple(wRot(p, 1.9) / 13.0 - vec2(time * 0.02, time * 0.015)) * (1.0 - dist / 1800.0);
   if (dist < 420.0) n += wRipple(wRot(p, 0.9) / 3.7 + vec2(time * 0.05, time * 0.03)) * 0.8 * (1.0 - dist / 420.0);
-  float rough = mix(0.035, 0.15, wind) * mix(1.0, 0.35, still);
+  float rough = mix(0.02, 0.10, wind) * mix(1.0, 0.35, still);
   float calm = rough * mix(1.0, 0.22, smoothstep(150.0, 3000.0, dist));
   n = normalize(vec3(n.x * calm, 1.0, n.y * calm));
   float ndv = max(dot(n, v), 0.0);
   // Ruffled water never quite reaches a mirror at a slant.
-  float fres = 0.025 + 0.975 * pow(1.0 - ndv, 4.0) * mix(0.95, 0.66, wind);
+  float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.0) * mix(0.95, 0.7, wind);
   vec3 r = reflect(-v, n);
   r.y = abs(r.y) + 0.005;
   vec3 sky = textureCube(uSkyCube, normalize(vec3(r.x, r.y + 0.03 + 0.05 * wind, r.z))).rgb;
@@ -681,7 +681,7 @@ export function createWaterMaterial(atmo: Atmosphere, deep: THREE.Color, sunColo
       }
       vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
       ${PATCH_GLSL}
-      ${cityMirrorGlsl(12, 1.5)}
+      ${cityMirrorGlsl(24, 1.2)}
       ${WATER_GLSL}
       vec3 ripple(vec2 uv) { return texture2D(uNormals, uv).xyz * 2.0 - 1.0; }
       void main() {

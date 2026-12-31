@@ -1839,7 +1839,7 @@ export async function buildWorld(
     Object.assign(shader.uniforms, dayGroundUniforms(id, look.groundDay), inlandWater);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nfloat gHash(vec2 p){return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743);}")
-      .replace("void main() {", `${DAY_GROUND_GLSL}\n${cityMirrorGlsl(10, 1.62)}\n${WATER_GLSL}\n${SHORE_GLSL}\nvoid main() {`)
+      .replace("void main() {", `${DAY_GROUND_GLSL}\n${cityMirrorGlsl(16, 1.34)}\n${WATER_GLSL}\n${SHORE_GLSL}\nvoid main() {`)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += gWater;")
       .replace(
         "#include <map_fragment>",

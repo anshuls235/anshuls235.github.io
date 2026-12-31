@@ -32,9 +32,9 @@ vec4 cityMirror(vec3 p, vec3 r) {
     if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) break;
     vec4 m = textureLod(uCityTop, q, max(log2(t * ${(grow - 1).toFixed(3)} / texel) - 0.5, 0.0));
     if (m.g > 0.01) {
-      float top = m.a / m.g;
+      float top = sqrt(m.a / m.g * 100.0); // leans toward the tallest, which is what the eye picks out
       float y = p.y + slope * t;
-      float hit = min(m.g * 1.25, 1.0) * (1.0 - smoothstep(top * 0.93 - 1.0, top + 1.0, y));
+      float hit = min(m.g * 2.0, 1.0) * (1.0 - smoothstep(top * 0.93 - 1.0, top + 1.0, y));
       vec3 wall = m.r / m.g * mix(vec3(0.86, 1.0, 1.12), vec3(1.14, 1.0, 0.82), clamp(m.b / m.g, 0.0, 1.0));
       // Floors and bays, only as a change of tone, and darker at the foot.
       wall *= (0.82 + 0.18 * sin(y * 0.8)) * mix(0.55, 1.0, smoothstep(0.0, 40.0, y));
@@ -77,7 +77,7 @@ export function createCityTop(renderer: THREE.WebGLRenderer, atmo: Atmosphere, b
         // Towers of glass are darker than walls of stone.
         float glass = sLook.x < 0.5 ? 0.62 : sLook.x < 1.5 ? 0.18 : sLook.x < 2.5 ? 0.55 : 0.12;
         float l = dot(sWall, vec3(0.3, 0.5, 0.2)) * mix(1.75, 1.15, glass);
-        vTop = vec4(l, 1.0, clamp(0.5 + (sWall.r - sWall.b) * 2.0, 0.0, 1.0), sBase + sSize.z);
+        vTop = vec4(l, 1.0, clamp(0.5 + (sWall.r - sWall.b) * 2.0, 0.0, 1.0), (sBase + sSize.z) * (sBase + sSize.z) / 100.0);
         gl_Position = above(w);
       }`,
     fragmentShader: FRAG,
@@ -87,7 +87,7 @@ export function createCityTop(renderer: THREE.WebGLRenderer, atmo: Atmosphere, b
     side: THREE.DoubleSide,
     blending: THREE.NoBlending,
     vertexShader: `${view}
-      void main() { vec3 w = (modelMatrix * vec4(position, 1.0)).xyz; vTop = vec4(0.55, 1.0, 0.5, w.y); gl_Position = above(w); }`,
+      void main() { vec3 w = (modelMatrix * vec4(position, 1.0)).xyz; vTop = vec4(0.55, 1.0, 0.5, w.y * w.y / 100.0); gl_Position = above(w); }`,
     fragmentShader: FRAG,
   });
   const scene = new THREE.Scene();

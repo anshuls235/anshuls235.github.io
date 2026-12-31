@@ -148,25 +148,29 @@ vec3 dayMirror(vec3 p, vec3 rd, float rise, float seed) {
   vec3 c = textureCube(uSkyCube, normalize(vec3(rd.x, h * 0.95 + 0.07, rd.z))).rgb;
   // Clouds, seen on their own flat deck.
   vec2 cp = rd.xz / (h + 0.16) * 2.6 + uDayDrift / 900.0 + seed * 3.0;
-  float cl = smoothstep(0.5, 0.7, dayPatch(cp) * 0.72 + 0.28 * dayPatch(cp * 2.7 + 3.0));
+  // Under a high sun they stand crisp in the glass; at evening they are soft.
+  float low = 1.0 - smoothstep(0.2, 0.4, uSunDir.y);
+  float cl = smoothstep(0.55 - 0.05 * low, 0.63 + 0.07 * low, dayPatch(cp) * 0.72 + 0.28 * dayPatch(cp * 2.7 + 3.0));
   c = mix(c, uDayCloudCol, cl * 0.7 * smoothstep(0.03, 0.14, h));
   // The city across the street, from where it really stands.
   // Past two kilometres or so nobody can tell, so far towers skip the walk.
   float away = 1.0 - smoothstep(1700.0, 2300.0, distance(cameraPosition, p));
-  if (uCityRect.w < 1.5) {
-    // Phones: made-up roofs opposite, by bearing. They slide past as you move, and cost next to nothing.
+  // Seen from above, glass holds the street below, not the tower opposite: a picture of it there reads as looking through the wall.
+  away *= smoothstep(-0.07, 0.0, rd.y);
+  if (uCityRect.w < 1.5 || uSunDir.y > 0.3) {
+    // By day, and on phones: made-up roofs opposite, by bearing. They slide past as you move, and cost next to nothing.
     float az = atan(rd.z, rd.x) * 13.0 + seed * 17.0;
     float k = dHash(vec2(floor(az), floor(seed * 31.0)));
     float roof = (0.015 + 0.13 * k * k) * step(0.14, fract(az)), soft = max(fwidth(h), 0.003);
-    vec3 wall = (uCitySky + uCitySun * 0.35) * mix(vec3(0.2, 0.3, 0.4), vec3(0.5, 0.55, 0.58), k);
+    vec3 wall = mix(mix(vec3(0.16, 0.24, 0.32), vec3(0.4, 0.44, 0.46), k), (uCitySky + uCitySun * 0.35) * mix(vec3(0.2, 0.3, 0.4), vec3(0.5, 0.55, 0.58), k), low);
     c = mix(c, wall, (1.0 - smoothstep(roof - soft, roof + soft, h)) * 0.8);
     away = 0.0;
   }
   vec4 other = away > 0.0 ? cityMirror(p, vec3(rd.x, rd.y + 0.02, rd.z)) * away : vec4(0.0);
   if (rd.y < 0.0) {
     // Looking down into the glass: streets and roofs, in the same light.
-    vec3 ground = (uCitySky * 0.8 + uCitySun * max(uSunDir.y, 0.05)) * vec3(0.27, 0.25, 0.22);
-    c = mix(c, ground, smoothstep(0.0, -0.06, rd.y) * 0.85);
+    vec3 ground = (uCitySky * 0.8 + uCitySun * max(uSunDir.y, 0.05)) * vec3(0.17, 0.18, 0.18);
+    c = mix(c, ground, smoothstep(0.0, -0.06, rd.y) * 0.85 * low);
   }
   return c * (1.0 - other.a * 0.92) + other.rgb * 0.92;
 }
