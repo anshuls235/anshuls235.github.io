@@ -1,6 +1,6 @@
 // Downtown Dubai as it stands above the morning fog, for the approach shot and the
 // view from the flight deck: the real outline and height of every building of
-// 200 m or more around the Burj Khalifa, from the same OpenStreetMap tiles the
+// 105 m or more around the Burj Khalifa, from the same OpenStreetMap tiles the
 // city game uses, plus the game's own modelled landmarks.
 //
 //   node --import tsx scripts/build-approach.ts && node --import tsx scripts/blender/pack-cockpit.ts tmp/approach.glb public/assets/film/deck/dubai.glb
@@ -10,7 +10,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { ShapeUtils, Vector2 } from "three";
 import { decodeTile } from "../src/sky/tileformat";
 
-const dir = "public/assets/sky/dubai/", MIN = 200, REACH = 4200, CUT = 60; // nothing under CUT metres shows through the fog
+const dir = "public/assets/sky/dubai/", MIN = 105, REACH = 6200, CUT = 70; // nothing under CUT metres shows through the fog
 const index = JSON.parse(readFileSync(dir + "index.json", "utf8")) as { tileSize: number; landmarks: { name: string; x: number; z: number; radius: number }[] };
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const burj = index.landmarks.find((l) => l.name === "Burj Khalifa")!;

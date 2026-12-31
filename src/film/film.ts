@@ -15,6 +15,8 @@ import type { Place } from "./countries";
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = THREE.MathUtils.lerp;
+/** The light on the aircraft outside. The flight deck brings its own. */
+const OUT = { sun: 7, env: 1.25, exposure: 0.92 };
 
 type Key = [p: number, lon: number, lat: number, dist: number, shift: number];
 const EARTH_KEYS: Key[] = [
@@ -65,16 +67,23 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   // —— Scene B: the aircraft over cloud
   const sceneB = new THREE.Scene();
   const camB = new THREE.PerspectiveCamera(30, 1, 0.02, 1500);
-  const { group: skyGroup, deckMat } = buildSky();
+  const { group: skyGroup, off: cloudOff, clouds } = buildSky(Math.min(root.clientWidth, innerHeight) < 700);
   sceneB.add(skyGroup);
+  // The aircraft is lit by the sky it flies in: the glow at the sun's side, blue above, warm cloud below.
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new RoomEnvironment();
-  sceneB.environment = pmrem.fromScene(envScene, 0.04).texture;
-  sceneB.environmentIntensity = 0.55;
-  const sunLight = new THREE.DirectionalLight("#ffd9b0", 3.2); sunLight.position.copy(SUN).multiplyScalar(10);
-  const fill = new THREE.DirectionalLight("#c4d3d6", 1.15); fill.position.set(0.3, 0.6, 1);
-  const hemi = new THREE.HemisphereLight("#9fb6bd", "#4a4038", 0.6);
-  sceneB.add(sunLight, fill, hemi);
+  const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, uniforms: { uSun: { value: SUN.clone() } },
+    vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 uSun; varying vec3 vD; void main(){ vec3 d = normalize(vD); float s = max(dot(d, uSun), 0.);
+      vec3 sky = mix(vec3(.62, .43, .36), vec3(.16, .25, .40), pow(smoothstep(-.02, .75, d.y), .6)); sky = mix(sky, vec3(1.9, .92, .42), pow(s, 3.) * smoothstep(.55, 0., d.y)) + vec3(6., 3.4, 1.6) * pow(s, 60.);
+      vec3 cloud = mix(vec3(.34, .27, .30), vec3(1.15, .62, .38), pow(s, 2.)); gl_FragColor = vec4(mix(cloud, sky, smoothstep(-.10, .02, d.y)), 1.); }`,
+  })));
+  const envOut = pmrem.fromScene(envScene, 0.01).texture, envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  sceneB.environment = envOut;
+  const sunLight = new THREE.DirectionalLight("#ffb274", OUT.sun); sunLight.position.copy(SUN).multiplyScalar(10);
+  sunLight.castShadow = true; sunLight.shadow.mapSize.set(1024, 1024); sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.012;
+  { const c = sunLight.shadow.camera; c.left = c.bottom = -2.5; c.right = c.top = 2.5; c.near = 1; c.far = 20; }
+  sceneB.add(sunLight);
   // The flight deck loads once the trip is under way, so the globe never waits for it.
   // Tests open the page with ?probe and read every head angle that was drawn.
   const probe = new URLSearchParams(location.search).has("probe") ? ((window as unknown as { __head: { angles: number[]; q: number[] } }).__head = { angles: [] as number[], q: [] as number[] }) : null;
@@ -94,6 +103,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
   }
   const aircraft = buildAircraft(aniso);
   const bank = new THREE.Group(); bank.add(aircraft); sceneB.add(bank);
+  aircraft.traverse((o) => { o.castShadow = o.receiveShadow = true; });
 
   const labels = new Map<string, HTMLElement>();
   root.querySelectorAll<HTMLElement>("[data-label]").forEach((el) => labels.set(el.dataset.label!, el));
@@ -282,7 +292,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       const q = ss(0.5, 0.86, p);
       const roll = lerp(-0.42, -0.08, ss(0.0, 0.7, q));
       bank.rotation.set(roll, 0, lerp(0.05, 0.02, q));
-      deckMat.uniforms.uOff.value.set(p * 9.0, 0.6);
+      cloudOff.value.set(p * 150, 20);
       const inside = p > 0.865;
       aircraft.visible = !inside;
       if (!inside) {
@@ -306,8 +316,9 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
       skyGroup.children.forEach((o, i) => { o.renderOrder = inside ? 6 - i : i - 1; });
       if (city.at) city.at.group.children.forEach((o) => o.traverse((m) => { m.renderOrder = inside ? 4 : 0; }));
       SUN.copy(inside ? sunInside : sunOutside); DUSK.value = inside ? 1 : 0.62;
-      sunLight.intensity = inside ? 0 : 3.2; fill.intensity = inside ? 0 : 1.15; hemi.intensity = inside ? 0 : 0.6;
-      sceneB.environmentIntensity = inside ? 0.14 : 0.55;
+      sunLight.visible = !inside; renderer.toneMappingExposure = inside ? 1 : OUT.exposure;
+      sceneB.environment = inside ? envRoom : envOut; sceneB.environmentIntensity = inside ? 0.14 : OUT.env;
+      camB.updateMatrixWorld(); clouds.draw(renderer, camB, W, H, inside);
       renderer.render(sceneB, camB);
       // Iris on the cockpit side window (match cut)
       const w = winLocal.clone().applyEuler(bank.rotation).project(camB);
@@ -351,7 +362,7 @@ export function mountFilm(root: HTMLElement, cities: City[], base: string, place
     destroy: () => {
       ro.disconnect(); seen.disconnect(); clearTimeout(beat); unfence(); removeEventListener("scroll", schedule); stage.removeEventListener("pointermove", onMove); stage.removeEventListener("pointerleave", onLeave); stage.removeEventListener("click", onTap); SUN.copy(sunOutside); document.removeEventListener("visibilitychange", schedule); cancelAnimationFrame(raf);
       for (const sc of [sceneA, sceneB]) sc.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
-      pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      pmrem.dispose(); clouds.dispose(); renderer.dispose(); renderer.forceContextLoss();
       root.classList.remove("is-live");
       for (const el of [title, flash, iris, cockpit, caption, ...cards, ...labels.values(), ...tags]) { el.removeAttribute("style"); el.removeAttribute("inert"); }
     },
